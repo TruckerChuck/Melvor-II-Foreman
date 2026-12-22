@@ -15,7 +15,7 @@ namespace Melvor.Linux;
 /// </summary>
 internal static class Program
 {
-    private const string Title = "MelvorII Companion";
+    private const string Title = "MelvorII Foreman";
 
     /// <summary>Show the UI in the default browser instead of the app's own window.</summary>
     private const string BrowserFlag = "--browser";
@@ -120,7 +120,7 @@ internal static class Program
     private static HttpClient DownloadClient(string appVersion)
     {
         var http = new HttpClient { Timeout = TimeSpan.FromMinutes(10) };
-        http.DefaultRequestHeaders.UserAgent.ParseAdd($"MelvorIICompanion/{appVersion}");
+        http.DefaultRequestHeaders.UserAgent.ParseAdd($"MelvorIIForeman/{appVersion}");
         return http;
     }
 

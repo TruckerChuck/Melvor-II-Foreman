@@ -8,6 +8,7 @@ export interface ThemeInfo {
 }
 
 export const THEMES: ThemeInfo[] = [
+  { id: "foreman", name: "Foreman", bg: "#1a0a11", accent: "#ffd447" },
   { id: "ember", name: "Ember forge", bg: "#120c0a", accent: "#ff7a45" },
   { id: "grove", name: "Mossy grove", bg: "#0e1410", accent: "#e0bc5e" },
   { id: "astral", name: "Astral", bg: "#0d0b1a", accent: "#c08bff" },
@@ -22,14 +23,15 @@ export const THEMES: ThemeInfo[] = [
 
 const KEY = "melvor-calc.theme";
 const BASE = "blue";
+const DEFAULT = "foreman";
 
-/** The saved theme (the base blue when none or unknown). */
+/** The saved theme (Foreman when none or unknown). */
 export function loadTheme(): string {
   try {
     const id = localStorage.getItem(KEY);
-    return id && THEMES.some((t) => t.id === id) ? id : BASE;
+    return id && THEMES.some((t) => t.id === id) ? id : DEFAULT;
   } catch {
-    return BASE;
+    return DEFAULT;
   }
 }
 

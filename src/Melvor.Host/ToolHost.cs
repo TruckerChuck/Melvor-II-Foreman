@@ -366,7 +366,7 @@ public static class ToolHost
         else
         {
             app.MapGet("/", () => Results.Content(
-                "<!doctype html><title>MelvorII Companion</title><body style=\"font-family:sans-serif\">" +
+                "<!doctype html><title>MelvorII Foreman</title><body style=\"font-family:sans-serif\">" +
                 "<h1>UI not built</h1><p>Run <code>npm run build</code> in <code>ui/</code> and rebuild, " +
                 "or use the Vite dev server. The API is up: <a href=\"/api/status\">/api/status</a>.</p>",
                 "text/html"));

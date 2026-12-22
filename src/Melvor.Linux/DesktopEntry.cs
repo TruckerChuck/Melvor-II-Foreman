@@ -7,7 +7,7 @@ namespace Melvor.Linux;
 /// </summary>
 internal static class DesktopEntry
 {
-    public const string AppId = "MelvorIICompanion";
+    public const string AppId = "MelvorIIForeman";
 
     private static string DataHome =>
         Environment.GetEnvironmentVariable("XDG_DATA_HOME") is { Length: > 0 } x && Path.IsPathRooted(x) ? x
@@ -59,7 +59,7 @@ internal static class DesktopEntry
     public static string Text(string exe) => $"""
         [Desktop Entry]
         Type=Application
-        Name=MelvorII Companion
+        Name=MelvorII Foreman
         Comment=Calculators, planner and combat simulator for Melvor Idle 2
         Exec={Quote(exe)}
         Icon={IconPath}

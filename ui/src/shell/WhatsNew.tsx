@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
 import { WHATS_NEW, saveWhatsNewHidden, shouldShowWhatsNew } from "../whatsnew/notes";
 
-const REPO = "https://github.com/ForestSquirrel/MelvorII-Companion";
-const STEAM_GUIDE = "https://steamcommunity.com/sharedfiles/filedetails/?id=3849844049";
+const REPO = "https://github.com/TruckerChuck/MelvorII-Foreman";
+/** The project this one is built from: its author gets the credit in the app itself, not only in the licence. */
+const ORIGINAL = "https://github.com/ForestSquirrel/MelvorII-Companion";
 
 /** External link: the app window opens target=_blank links in the default browser. */
 const Ext = ({ href, children }: { href: string; children: string }) => (
@@ -59,11 +60,10 @@ export function WhatsNewDialog({ onClose }: { onClose: () => void }) {
         </div>
         <div className="whatsnew-contribute">
           <p>
-            Want to contribute? Open a <Ext href={`${REPO}/pulls`}>pull request on GitHub</Ext>.
+            Built from <Ext href={ORIGINAL}>MelvorII Companion</Ext> by ForestSquirrel, who wrote the calculators and simulators (MIT licence).
           </p>
           <p>
-            Have a suggestion or found a bug? Open an <Ext href={`${REPO}/issues`}>issue on GitHub</Ext> or leave a comment on the{" "}
-            <Ext href={STEAM_GUIDE}>Steam guide</Ext>.
+            Found a bug in this version? Open an <Ext href={`${REPO}/issues`}>issue here</Ext>, not on the original project.
           </p>
         </div>
         <footer className="whatsnew-actions">

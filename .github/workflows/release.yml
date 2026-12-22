@@ -50,15 +50,15 @@ jobs:
       - name: Upload release executable
         uses: actions/upload-artifact@v4
         with:
-          name: MelvorIICompanion
-          path: publish/MelvorIICompanion.exe
+          name: MelvorIIForeman
+          path: publish/MelvorIIForeman.exe
           if-no-files-found: error
 
       - name: Upload Linux AppImage
         uses: actions/upload-artifact@v4
         with:
-          name: MelvorIICompanion-linux
-          path: publish/MelvorIICompanion-x86_64.AppImage
+          name: MelvorIIForeman-linux
+          path: publish/MelvorIIForeman-x86_64.AppImage
           if-no-files-found: error
 
   release:
@@ -72,13 +72,13 @@ jobs:
       - name: Download executable
         uses: actions/download-artifact@v4
         with:
-          name: MelvorIICompanion
+          name: MelvorIIForeman
           path: release
 
       - name: Download Linux AppImage
         uses: actions/download-artifact@v4
         with:
-          name: MelvorIICompanion-linux
+          name: MelvorIIForeman-linux
           path: release
 
       - name: Create GitHub Release
@@ -86,6 +86,6 @@ jobs:
         with:
           generate_release_notes: true
           files: |
-            release/MelvorIICompanion.exe
-            release/MelvorIICompanion-x86_64.AppImage
+            release/MelvorIIForeman.exe
+            release/MelvorIIForeman-x86_64.AppImage
         

@@ -17,7 +17,7 @@ export function UpdateBanner({ info }: { info: UpdateInfo }) {
         ⬆
       </span>
       <span className="update-banner-text">
-        <strong>MelvorII Companion {info.latest}</strong> is available. You have {info.current}.
+        <strong>MelvorII Foreman {info.latest}</strong> is available. You have {info.current}.
       </span>
       <span className="update-banner-actions">
         <button type="button" className="btn btn--ghost btn--small" onClick={() => setDismissed(info.latest)}>
@@ -121,7 +121,7 @@ function ConfirmUpdate({ info, onClose }: { info: UpdateInfo; onClose: () => voi
           ) : (
             <>
               <p>
-                <strong>MelvorII Companion will download {info.latest} from GitHub</strong>, check its SHA-256, replace this copy of the
+                <strong>MelvorII Foreman will download {info.latest} from GitHub</strong>, check its SHA-256, replace this copy of the
                 app and restart.
               </p>
               <p className="sim-hint">

@@ -65,7 +65,7 @@ export function EnemiesScreen({ hostConnected, onOpenItem, focus }: EnemiesScree
       <div className="screen">
         <div className="empty-state">
           <div className="empty-state-title">Enemies need the tool running</div>
-          <div className="empty-state-text">Start MelvorIICompanion.exe (or `melvor-cli serve`) to load enemy data.</div>
+          <div className="empty-state-text">Start MelvorIIForeman.exe (or `melvor-cli serve`) to load enemy data.</div>
         </div>
       </div>
     );

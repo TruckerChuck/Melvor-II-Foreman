@@ -1,4 +1,8 @@
-# MelvorII Companion
+# MelvorII Foreman
+
+> My own version of [MelvorII Companion](https://github.com/ForestSquirrel/MelvorII-Companion) by **ForestSquirrel**,
+> who wrote the calculators, simulators and planner. This version changes the name, icon, default theme and where
+> updates come from. Report problems with this version here, not on the original project.
 
 A local, offline companion app for **Melvor Idle 2**. It reads the game data straight from your
 own install and your save file automatically, and computes skilling and combat rates with the
@@ -35,7 +39,7 @@ The save file is only ever **read**. The app never writes to it.
 
 ## Download and run (Windows)
 
-1. Get `MelvorIICompanion.exe` from the [Releases](../../releases) page. It's a single standalone exe,
+1. Get `MelvorIIForeman.exe` from the [Releases](../../releases) page. It's a single standalone exe,
    with no install and no .NET needed.
 2. Run it. It finds the game through Steam (or asks you for the folder containing `Melvor2.exe`),
    extracts the game data and icons on first run, and opens the newest save it finds.
@@ -46,19 +50,19 @@ Requirements:
 - The Microsoft Edge **WebView2 Runtime**, which Windows 11 already has; the app tells you if it's missing.
 - Melvor Idle 2 installed through Steam.
 
-Extracted data goes to `%LOCALAPPDATA%\MelvorIICompanion\cache`. For a portable setup, put an empty
+Extracted data goes to `%LOCALAPPDATA%\MelvorIIForeman\cache`. For a portable setup, put an empty
 `portable.txt` next to the exe (or start it with `--portable`); the cache then lives beside the exe.
 
 ## Download and run (Linux)
 
-1. Get `MelvorIICompanion-x86_64.AppImage` from the [Releases](../../releases) page.
+1. Get `MelvorIIForeman-x86_64.AppImage` from the [Releases](../../releases) page.
 2. Double-click it. No install, no .NET and no FUSE needed.
 3. On first start it adds itself to your app menu (with its icon) and finds the game and saves the
    same way as on Windows. Run it with `--remove-menu-entry` to take the menu entry away again.
 
 If double-clicking does nothing, your file manager may not let downloads run: open the AppImage's
 *Properties → Permissions* and tick *Allow executing file as program* (KDE: *Is executable*), or run
-`chmod +x MelvorIICompanion-x86_64.AppImage`.
+`chmod +x MelvorIIForeman-x86_64.AppImage`.
 
 Requirements:
 - x86_64 Linux with a desktop (X11 or Wayland) and **WebKitGTK 4.1** (`libwebkit2gtk-4.1`), which
@@ -68,7 +72,7 @@ Requirements:
   Flatpak (`com.valvesoftware.Steam`). The Linux build of the game is used; saves are found under
   `~/.local/share/Games By Malcs/Melvor Idle 2` or the Flatpak's sandbox.
 
-Extracted data goes to `~/.local/share/MelvorIICompanion/cache`. `--portable` (or a `portable.txt`
+Extracted data goes to `~/.local/share/MelvorIIForeman/cache`. `--portable` (or a `portable.txt`
 next to the AppImage) works as on Windows and writes no menu entry. The AppImage updates itself like
 the Windows exe: when a new release is out, *Update automatically* downloads it, checks its SHA-256
 and restarts into it, keeping the previous version as `.old` until the new one starts.
@@ -87,7 +91,7 @@ tools/publish.sh             # builds the React UI, then publishes the Windows e
 ```
 
 `publish.sh` cross-publishes the Windows exe from Linux/WSL as well as from Windows, and builds
-`publish/MelvorIICompanion-x86_64.AppImage` (it downloads pinned, checksum-verified `appimagetool`
+`publish/MelvorIIForeman-x86_64.AppImage` (it downloads pinned, checksum-verified `appimagetool`
 and AppImage runtime into `~/.cache/melvor-calc-tools`). `MELVOR_SKIP_LINUX=1` skips the AppImage.
 
 To work on the UI with hot reload:
@@ -137,7 +141,7 @@ included here.
 
 ## Declaration of GenAI usage
 
-The author thanks:
+The changes in this version were made with Claude. The original project's author thanks:
 - **Claude Opus 5.5** and **DeepSeek-V4-Pro**, for help with digging through the game data,
   implementation and co-authoring.
 - **Gemini Hydrogen** and **Nano Banana**, for app icon ideas.

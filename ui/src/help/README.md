@@ -65,7 +65,7 @@ more than 12 basic tips, and prints a per-screen coverage table.
 ## Changing text without rebuilding
 
 Put `help.<lang>.json` (e.g. `help.en.json`) in the folder holding `settings.json` (next to the data cache) or next to
-`MelvorIICompanion.exe`. Use the same format; comments and trailing commas are allowed. Its entries are layered over
+`MelvorIIForeman.exe`. Use the same format; comments and trailing commas are allowed. Its entries are layered over
 the built-in ones:
 
 - `"key": "new text"` replaces the tip (and `more`).

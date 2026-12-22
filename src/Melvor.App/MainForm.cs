@@ -11,7 +11,7 @@ internal sealed class MainForm : Form
     public MainForm(Uri start)
     {
         _start = start;
-        Text = "MelvorII Companion";
+        Text = "MelvorII Foreman";
         // Window and taskbar icon (the exe icon itself comes from ApplicationIcon).
         using (var icon = typeof(MainForm).Assembly.GetManifestResourceStream("app.ico"))
             if (icon is not null) Icon = new Icon(icon);
@@ -23,7 +23,7 @@ internal sealed class MainForm : Form
         {
             // User data (cookies, cache) for the WebView lives next to our cache, not next to the exe.
             var env = await Microsoft.Web.WebView2.Core.CoreWebView2Environment.CreateAsync(
-                userDataFolder: Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MelvorIICompanion", "webview"));
+                userDataFolder: Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MelvorIIForeman", "webview"));
             await _web.EnsureCoreWebView2Async(env);
             // Keep navigation inside the tool; external links open in the default browser.
             _web.CoreWebView2.NewWindowRequested += (_, e) =>

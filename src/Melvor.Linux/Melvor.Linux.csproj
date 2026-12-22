@@ -2,7 +2,7 @@
 
   <PropertyGroup>
     <OutputType>Exe</OutputType>
-    <AssemblyName>MelvorIICompanion</AssemblyName>
+    <AssemblyName>MelvorIIForeman</AssemblyName>
     <RootNamespace>Melvor.Linux</RootNamespace>
 
     <!-- One self-contained binary, like the Windows exe (LINUX.md); packaged as an AppImage by tools/publish.sh.

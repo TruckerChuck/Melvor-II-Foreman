@@ -12,10 +12,10 @@ public sealed record UpdatePlan(string Version, string DownloadUrl, string Sha25
 /// </summary>
 public sealed class UpdateChecker
 {
-    public const string Repo = "ForestSquirrel/MelvorII-Companion";
-    public const string AssetName = "MelvorIICompanion.exe";
+    public const string Repo = "TruckerChuck/MelvorII-Foreman";
+    public const string AssetName = "MelvorIIForeman.exe";
     /// <summary>The Linux app's release asset.</summary>
-    public const string LinuxAssetName = "MelvorIICompanion-x86_64.AppImage";
+    public const string LinuxAssetName = "MelvorIIForeman-x86_64.AppImage";
     /// <summary>Downloaded and installed by the running app, progress in its UI (<see cref="InAppUpdate"/>).</summary>
     public const string ModeInApp = "inApp";
     /// <summary>The only place an update may be downloaded from; the updater checks it again.</summary>
@@ -60,7 +60,7 @@ public sealed class UpdateChecker
     public static HttpClient CreateHttpClient(string userAgentVersion)
     {
         var http = new HttpClient { BaseAddress = new Uri("https://api.github.com/"), Timeout = TimeSpan.FromSeconds(15) };
-        http.DefaultRequestHeaders.UserAgent.ParseAdd($"MelvorIICompanion/{userAgentVersion}");
+        http.DefaultRequestHeaders.UserAgent.ParseAdd($"MelvorIIForeman/{userAgentVersion}");
         http.DefaultRequestHeaders.Accept.ParseAdd("application/vnd.github+json");
         http.DefaultRequestHeaders.Add("X-GitHub-Api-Version", "2022-11-28");
         return http;

@@ -29,12 +29,12 @@ public sealed class GameCache(string root)
 
     private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
 
-    /// <summary>%LOCALAPPDATA%\MelvorIICompanion\cache, or next to the exe in portable mode.</summary>
+    /// <summary>%LOCALAPPDATA%\MelvorIIForeman\cache, or next to the exe in portable mode.</summary>
     public static string DefaultRoot(bool portable, string? exeDir = null)
     {
         string baseDir = portable
             ? exeDir ?? AppContext.BaseDirectory
-            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MelvorIICompanion");
+            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MelvorIIForeman");
         return Path.Combine(baseDir, "cache");
     }
 

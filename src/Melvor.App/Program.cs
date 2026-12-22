@@ -25,7 +25,7 @@ internal static class Program
         }
         catch (WebView2RuntimeNotFoundException)
         {
-            MessageBox.Show($"MelvorII Companion needs the Microsoft Edge WebView2 Runtime.\n\nInstall it from:\n{WebView2Download}",
+            MessageBox.Show($"MelvorII Foreman needs the Microsoft Edge WebView2 Runtime.\n\nInstall it from:\n{WebView2Download}",
                 "WebView2 Runtime missing", MessageBoxButtons.OK, MessageBoxIcon.Error);
             return 1;
         }
@@ -79,7 +79,7 @@ internal static class Program
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
             // Unreadable game data starts the setup mode; this is the host itself failing (settings, cache folder).
-            MessageBox.Show($"MelvorII Companion could not start.\n\n{e.Message}", "MelvorII Companion",
+            MessageBox.Show($"MelvorII Foreman could not start.\n\n{e.Message}", "MelvorII Foreman",
                 MessageBoxButtons.OK, MessageBoxIcon.Error);
             return 3;
         }
@@ -102,12 +102,12 @@ internal static class Program
     private static HttpClient DownloadClient(string appVersion)
     {
         var http = new HttpClient { Timeout = TimeSpan.FromMinutes(10) };
-        http.DefaultRequestHeaders.UserAgent.ParseAdd($"MelvorIICompanion/{appVersion}");
+        http.DefaultRequestHeaders.UserAgent.ParseAdd($"MelvorIIForeman/{appVersion}");
         return http;
     }
 
     private const string FinishUpdateFlag = "--finish-update";
-    private const string HelperName = "MelvorIICompanionUpdater";
+    private const string HelperName = "MelvorIIForemanUpdater";
 
     /// <summary>
     /// After an update downloaded and verified <c>exe.new</c> (window closed, host stopped): hands the swap and restart
@@ -143,8 +143,8 @@ internal static class Program
         {
             // Nothing was swapped: this version stays. Drop the download and say so.
             UpdateInstaller.Rollback(exe);
-            MessageBox.Show($"The update could not be installed: {e.Message}\n\nStart MelvorII Companion again to keep using this version.",
-                "MelvorII Companion", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            MessageBox.Show($"The update could not be installed: {e.Message}\n\nStart MelvorII Foreman again to keep using this version.",
+                "MelvorII Foreman", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             return 1;
         }
     }
@@ -213,7 +213,7 @@ internal static class Program
             }, StartProcess);
         }
         if (error is null) return 0;
-        MessageBox.Show($"The update to the new version failed.\n\n{error}", "MelvorII Companion", MessageBoxButtons.OK,
+        MessageBox.Show($"The update to the new version failed.\n\n{error}", "MelvorII Foreman", MessageBoxButtons.OK,
             MessageBoxIcon.Warning);
         return 1;
     }

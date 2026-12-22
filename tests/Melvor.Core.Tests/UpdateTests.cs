@@ -124,7 +124,7 @@ public class UpdateTests
     [Fact]
     public async Task DownloadsOnlyFromThisRepo()
     {
-        var (c, _) = Checker("0.1.0", Release("v0.2.0", url: "https://example.com/MelvorIICompanion.exe"));
+        var (c, _) = Checker("0.1.0", Release("v0.2.0", url: "https://example.com/MelvorIIForeman.exe"));
         Assert.False((await c.CheckAsync(false)).CanAutoUpdate);
         Assert.Null(c.Pending);
     }

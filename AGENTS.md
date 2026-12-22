@@ -23,7 +23,7 @@ about the game, its data, save format and formulas) for full background.
 | Path | What |
 |---|---|
 | `Melvor.slnx` | Solution (new XML `.slnx` format) |
-| `src/Melvor.App` | Windows exe: WinForms + WebView2 window. Single-file publish target (`MelvorIICompanion.exe`, `net10.0-windows`). |
+| `src/Melvor.App` | Windows exe: WinForms + WebView2 window. Single-file publish target (`MelvorIIForeman.exe`, `net10.0-windows`). |
 | `src/Melvor.Core` | Extractor, data model, reverse index, save reader, modifiers. No UI; unit-tested. |
 | `src/Melvor.Calc` | Skilling calculators + combat engine/simulator (depends on Core). |
 | `src/Melvor.Host` | Version lock, save watcher, local HTTP API for the UI, serves cached icons (ASP.NET Core minimal API). |
@@ -180,7 +180,7 @@ is usually one of:
 2. `dotnet test` — see the test tiers and the publish gate above. Tests must pass (or the user has
    signed off on the specific save-dependent failures) before reindexing or publishing.
 3. **Always run `tools/publish.sh` after finishing a coding task.** It builds the React UI
-   (`npm ci && npm run build`) and publishes the standalone `publish/MelvorIICompanion.exe`. Do not end a
+   (`npm ci && npm run build`) and publishes the standalone `publish/MelvorIIForeman.exe`. Do not end a
    coding task without running it.
 4. If the task changed symbols and (2) and (3) both succeed, reindex the source project.
 
