@@ -1,4 +1,4 @@
-# MelvorII Foreman
+# Melvor II Foreman
 
 > My own version of [MelvorII Companion](https://github.com/ForestSquirrel/MelvorII-Companion) by **ForestSquirrel**,
 > who wrote the calculators, simulators and planner. This version changes the name, icon, default theme and where
@@ -39,7 +39,7 @@ The save file is only ever **read**. The app never writes to it.
 
 ## Download and run (Windows)
 
-1. Get `MelvorIIForeman.exe` from the [Releases](../../releases) page. It's a single standalone exe,
+1. Get `Melvor-II-Foreman.exe` from the [Releases](../../releases) page. It's a single standalone exe,
    with no install and no .NET needed.
 2. Run it. It finds the game through Steam (or asks you for the folder containing `Melvor2.exe`),
    extracts the game data and icons on first run, and opens the newest save it finds.

@@ -5,7 +5,7 @@
     <TargetFramework>net10.0-windows</TargetFramework>
     <UseWindowsForms>true</UseWindowsForms>
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
-    <AssemblyName>MelvorIIForeman</AssemblyName>
+    <AssemblyName>Melvor-II-Foreman</AssemblyName>
     <RootNamespace>Melvor.App</RootNamespace>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
     <!-- Exe icon (Explorer, shortcuts); the window loads the same file from resources. -->

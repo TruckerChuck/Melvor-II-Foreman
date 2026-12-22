@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { WHATS_NEW, saveWhatsNewHidden, shouldShowWhatsNew } from "../whatsnew/notes";
 
-const REPO = "https://github.com/TruckerChuck/MelvorII-Foreman";
+const REPO = "https://github.com/TruckerChuck/Melvor-II-Foreman";
 /** The project this one is built from: its author gets the credit in the app itself, not only in the licence. */
 const ORIGINAL = "https://github.com/ForestSquirrel/MelvorII-Companion";
 

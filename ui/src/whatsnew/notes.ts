@@ -22,7 +22,7 @@ export interface WhatsNew {
 
 export const WHATS_NEW: WhatsNew = {
   version: "1.0.0",
-  title: "MelvorII Foreman",
+  title: "Melvor II Foreman",
   intro: "The first release of this version, built from MelvorII Companion 0.7.2 for Melvor Idle 2 0.11.9.",
   sections: [
     {

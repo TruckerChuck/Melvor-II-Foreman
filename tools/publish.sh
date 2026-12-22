@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds the React UI and publishes the standalone Windows exe to ./publish/MelvorIIForeman.exe and the Linux app to
+# Builds the React UI and publishes the standalone Windows exe to ./publish/Melvor-II-Foreman.exe and the Linux app to
 # ./publish/MelvorIIForeman-x86_64.AppImage (LINUX.md). MELVOR_SKIP_LINUX=1 skips the Linux build.
 # Works from WSL/Linux (cross-publish) or Git Bash on Windows.
 # Run it (`tools/publish.sh`); sourcing also works and leaves your shell options untouched.
@@ -44,7 +44,7 @@ _melvor_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
     cat > "$appdir/$name.desktop" <<DESKTOP
 [Desktop Entry]
 Type=Application
-Name=MelvorII Foreman
+Name=Melvor II Foreman
 Comment=Calculators, planner and combat simulator for Melvor Idle 2
 Exec=$name
 Icon=$name

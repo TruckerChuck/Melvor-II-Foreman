@@ -25,7 +25,7 @@ internal static class Program
         }
         catch (WebView2RuntimeNotFoundException)
         {
-            MessageBox.Show($"MelvorII Foreman needs the Microsoft Edge WebView2 Runtime.\n\nInstall it from:\n{WebView2Download}",
+            MessageBox.Show($"Melvor II Foreman needs the Microsoft Edge WebView2 Runtime.\n\nInstall it from:\n{WebView2Download}",
                 "WebView2 Runtime missing", MessageBoxButtons.OK, MessageBoxIcon.Error);
             return 1;
         }
@@ -79,7 +79,7 @@ internal static class Program
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
             // Unreadable game data starts the setup mode; this is the host itself failing (settings, cache folder).
-            MessageBox.Show($"MelvorII Foreman could not start.\n\n{e.Message}", "MelvorII Foreman",
+            MessageBox.Show($"Melvor II Foreman could not start.\n\n{e.Message}", "Melvor II Foreman",
                 MessageBoxButtons.OK, MessageBoxIcon.Error);
             return 3;
         }
@@ -143,8 +143,8 @@ internal static class Program
         {
             // Nothing was swapped: this version stays. Drop the download and say so.
             UpdateInstaller.Rollback(exe);
-            MessageBox.Show($"The update could not be installed: {e.Message}\n\nStart MelvorII Foreman again to keep using this version.",
-                "MelvorII Foreman", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            MessageBox.Show($"The update could not be installed: {e.Message}\n\nStart Melvor II Foreman again to keep using this version.",
+                "Melvor II Foreman", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             return 1;
         }
     }
@@ -213,7 +213,7 @@ internal static class Program
             }, StartProcess);
         }
         if (error is null) return 0;
-        MessageBox.Show($"The update to the new version failed.\n\n{error}", "MelvorII Foreman", MessageBoxButtons.OK,
+        MessageBox.Show($"The update to the new version failed.\n\n{error}", "Melvor II Foreman", MessageBoxButtons.OK,
             MessageBoxIcon.Warning);
         return 1;
     }

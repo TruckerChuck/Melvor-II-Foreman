@@ -1,5 +1,5 @@
 /*
- * MelvorII Foreman themes, a topbar scene per theme, and a bridge for colors styles.css hard-codes.
+ * Melvor II Foreman themes, a topbar scene per theme, and a bridge for colors styles.css hard-codes.
  * Load AFTER styles.css. Pick a theme with <html data-theme="ember">. No data-theme = the base blue dark.
  * Themes: foreman, ember, grove, astral, royal, runic, terminal, frost, sakura.
  */
@@ -503,7 +503,7 @@
 }
 
 /*
- * Heavenly Flame: a Battle Through the Heavens inspired theme for MelvorII Foreman.
+ * Heavenly Flame: a Battle Through the Heavens inspired theme for Melvor II Foreman.
  * Jade lotus fire, alchemist-gold seals, drifting qi mist, and borders that circulate like Dou Qi.
  * Use <html data-theme="heavens"> (picked in the sidebar theme picker, ui/src/data/theme.ts).
  */

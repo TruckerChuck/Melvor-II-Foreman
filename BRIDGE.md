@@ -21,7 +21,7 @@ DTOs, never DOM/React.
 | Mode | UI source | API |
 |---|---|---|
 | **Development** | Vite dev server (`npm run dev`) in a browser | Vite proxies `/api` and `/icons` to `127.0.0.1:5177` (`ui/vite.config.ts`) |
-| **Packaged** | `ui/dist` embedded in `MelvorIIForeman.exe` as resources | Host serves the files itself via `ManifestEmbeddedFileProvider` |
+| **Packaged** | `ui/dist` embedded in `Melvor-II-Foreman.exe` as resources | Host serves the files itself via `ManifestEmbeddedFileProvider` |
 
 The host detects the mode from `ToolHostOptions.UiFiles` (null in dev, an embedded file provider
 in the packaged exe). `src/Melvor.App` builds the embedded provider; `Melvor.Cli` runs the same
@@ -133,8 +133,8 @@ Bad requests return `{ "error": "..." }`; the client surfaces it as `ApiError.me
 
 The exe's version comes from the release tag (`MELVOR_VERSION` → `tools/publish.sh` → `-p:Version`); other
 builds are `0.0.0-dev` and never check. `Melvor.Host/Updates/UpdateChecker` reads
-`/repos/TruckerChuck/MelvorII-Foreman/releases/latest` and only offers an automatic update when the
-`MelvorIIForeman.exe` asset has GitHub's `sha256:` digest and a download URL under that repo. "Update
+`/repos/TruckerChuck/Melvor-II-Foreman/releases/latest` and only offers an automatic update when the
+`Melvor-II-Foreman.exe` asset has GitHub's `sha256:` digest and a download URL under that repo. "Update
 automatically" makes the app copy itself to `%TEMP%\MelvorIIForemanUpdater.exe` and start it with
 `--self-update` (`src/Melvor.App/Updater.cs`): a console window that waits for (then kills) the app, downloads to
 `<exe>.new`, verifies the SHA-256, renames `<exe>` → `<exe>.old` and `<exe>.new` → `<exe>`, and starts the new

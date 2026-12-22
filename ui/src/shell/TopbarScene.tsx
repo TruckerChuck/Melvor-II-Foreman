@@ -258,7 +258,7 @@ export function TopbarScene({ status }: { status: SyncStatus }) {
     ? [status.activeSkill, status.activeAction].filter(Boolean).join(" · ")
     : status.activeSkill
       ? status.activeSkill
-      : "MelvorII Foreman";
+      : "Melvor II Foreman";
 
   let move: Move;
   let left = pos;
@@ -280,7 +280,7 @@ export function TopbarScene({ status }: { status: SyncStatus }) {
       role="button"
       tabIndex={0}
       aria-pressed={paused}
-      aria-label={`MelvorII Foreman: ${label}. ${paused ? "Resume" : "Pause"} animation`}
+      aria-label={`Melvor II Foreman: ${label}. ${paused ? "Resume" : "Pause"} animation`}
       title={`${label} (click to ${paused ? "resume" : "pause"})`}
       onClick={togglePause}
       onKeyDown={(e) => {

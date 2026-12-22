@@ -15,7 +15,7 @@ namespace Melvor.Linux;
 /// </summary>
 internal static class Program
 {
-    private const string Title = "MelvorII Foreman";
+    private const string Title = "Melvor II Foreman";
 
     /// <summary>Show the UI in the default browser instead of the app's own window.</summary>
     private const string BrowserFlag = "--browser";

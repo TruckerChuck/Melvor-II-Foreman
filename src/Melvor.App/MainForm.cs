@@ -11,7 +11,7 @@ internal sealed class MainForm : Form
     public MainForm(Uri start)
     {
         _start = start;
-        Text = "MelvorII Foreman";
+        Text = "Melvor II Foreman";
         // Window and taskbar icon (the exe icon itself comes from ApplicationIcon).
         using (var icon = typeof(MainForm).Assembly.GetManifestResourceStream("app.ico"))
             if (icon is not null) Icon = new Icon(icon);

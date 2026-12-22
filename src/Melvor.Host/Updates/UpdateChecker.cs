@@ -12,8 +12,8 @@ public sealed record UpdatePlan(string Version, string DownloadUrl, string Sha25
 /// </summary>
 public sealed class UpdateChecker
 {
-    public const string Repo = "TruckerChuck/MelvorII-Foreman";
-    public const string AssetName = "MelvorIIForeman.exe";
+    public const string Repo = "TruckerChuck/Melvor-II-Foreman";
+    public const string AssetName = "Melvor-II-Foreman.exe";
     /// <summary>The Linux app's release asset.</summary>
     public const string LinuxAssetName = "MelvorIIForeman-x86_64.AppImage";
     /// <summary>Downloaded and installed by the running app, progress in its UI (<see cref="InAppUpdate"/>).</summary>

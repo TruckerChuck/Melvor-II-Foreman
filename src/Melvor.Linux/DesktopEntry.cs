@@ -59,7 +59,7 @@ internal static class DesktopEntry
     public static string Text(string exe) => $"""
         [Desktop Entry]
         Type=Application
-        Name=MelvorII Foreman
+        Name=Melvor II Foreman
         Comment=Calculators, planner and combat simulator for Melvor Idle 2
         Exec={Quote(exe)}
         Icon={IconPath}
