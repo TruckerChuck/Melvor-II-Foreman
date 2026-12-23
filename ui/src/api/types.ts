@@ -916,6 +916,134 @@ export interface AstroPointEta {
 
 // ---------- Money making ----------
 
+/** The quickest way to get an item; deadly: it can kill you when left running. */
+export interface NextSource {
+  from: ObjectRef;
+  skill?: ObjectRef;
+  /** Hours for one, from scratch. */
+  hours?: number;
+  deadly: boolean;
+}
+
+/** A toolbelt item that makes a skill better. Gains are shares: 0.1 = 10% more an hour. */
+export interface NextTool {
+  skill: string;
+  skillRef: ObjectRef;
+  slot: string;
+  item: ObjectRef;
+  replaces?: ObjectRef;
+  owned: number;
+  usedUp: boolean;
+  xpGain: number;
+  gpGain: number;
+  source?: NextSource;
+}
+
+export interface NextLevel {
+  skill: string;
+  skillRef: ObjectRef;
+  level: number;
+  hours?: number;
+  action: string;
+  xp: number;
+  was: string;
+  xpNow: number;
+}
+
+export interface NextTask {
+  id: string;
+  name: string;
+  points: number;
+  hours: number;
+  progress?: number;
+  max?: number;
+  how?: string;
+}
+
+export interface NextRank {
+  skill: string;
+  skillRef: ObjectRef;
+  rank: string;
+  pointsNeeded: number;
+  /** Absent: too few of its tasks can be timed. */
+  hours?: number;
+  xpGain: number;
+  gpGain: number;
+  rewards: string[];
+  tasks: NextTask[];
+}
+
+export interface NextShop {
+  purchase: ObjectRef;
+  skillRef: ObjectRef;
+  cost: number;
+  xpGain: number;
+  gpGain: number;
+  paybackHours?: number;
+}
+
+/** GET /api/next */
+export interface WhatNext {
+  wear: NextTool[];
+  get: NextTool[];
+  levels: NextLevel[];
+  ranks: NextRank[];
+  shop: NextShop[];
+}
+
+export interface AwayNow {
+  name: string;
+  icon?: IconPath;
+  activity: string;
+  /** How long it lasts: less than asked when outOf runs out first. */
+  hours: number;
+  kills?: number;
+  skills: { skill: ObjectRef; fromLevel: number; toLevel: number; xp: number }[];
+  items: { item: ObjectRef; quantity: number }[];
+  outOf?: ObjectRef;
+  deadly: boolean;
+  /** Why there is no estimate. */
+  note?: string;
+}
+
+/** GET /api/away */
+export interface Away {
+  hours: number;
+  now?: AwayNow;
+  best: { id: string; name: string; icon?: IconPath; skill: ObjectRef; skillKey: string; levelRequired: number; hours: number; runsOut: boolean; xp: number; gp: number }[];
+}
+
+export interface GearSource {
+  from: ObjectRef;
+  skill?: ObjectRef;
+  role: string;
+  chance?: number;
+  perHour?: number;
+  needs?: string;
+  available: boolean;
+  deadly: boolean;
+}
+
+export interface GearItem {
+  item: ObjectRef;
+  owned: number;
+  worn: boolean;
+  requirement?: string;
+  effects: string[];
+  usedUp: boolean;
+  sources: GearSource[];
+  moreSources: number;
+}
+
+/** GET /api/calc/{skill}/gear: a toolbelt slot; sameAs: the slot before it that takes the same items. */
+export interface GearSlot {
+  id: string;
+  name: string;
+  locked?: string;
+  sameAs?: string;
+  items: GearItem[];
+}
+
 export interface MoneyRow {
   id: string;
   name: string;
@@ -933,6 +1061,8 @@ export interface MoneyRow {
   target?: ObjectRef;
   /** Items sold, most GP per hour first. */
   sells: MoneyItem[];
+  /** "deadly": it can kill you when left running. */
+  risk?: "safe" | "careful" | "deadly";
 }
 
 export interface MoneyItem {

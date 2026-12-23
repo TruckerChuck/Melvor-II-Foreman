@@ -377,7 +377,9 @@ public sealed record FoodSourceOptionDto(string Key, string Label, string Group,
 /// <param name="Target">What the row is: the enemy for combat, else the main item it sells (for the jump chip).</param>
 /// <param name="Sells">Each sold item with its amount and GP per hour (final action), most GP first.</param>
 public sealed record MoneyRowDto(string Id, string Name, string? Icon, string Skill, string SkillIcon, string? Detail,
-    double RawGp, double SellGp, double ChainGp, ObjectRefDto? Target, IReadOnlyList<MoneyItemDto> Sells);
+    double RawGp, double SellGp, double ChainGp, ObjectRefDto? Target, IReadOnlyList<MoneyItemDto> Sells,
+    /// <summary>"deadly": it can kill you when left running (see CalcRowDto.Risk).</summary>
+    string? Risk = null);
 
 public sealed record MoneyItemDto(ObjectRefDto Item, double PerHour, double GpPerHour);
 

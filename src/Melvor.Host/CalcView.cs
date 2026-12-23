@@ -95,6 +95,15 @@ internal sealed class CalcView(Lookups lk, SaveWatcher? save)
     }
 
     /// <summary>A copy of the player's modifiers to add calculator options (bait…) to.</summary>
+    /// <summary>The XP bonus on a skill trained by fighting (0.1: +10%), with something added; those have no calculator to run again.</summary>
+    internal double CombatXpBonus(string entity, Action<ModifierSet>? extra = null)
+    {
+        var mods = Copy(Load().Mods);
+        extra?.Invoke(mods);
+        return mods.Query("MelvorBase:Experience", "PercentXPGained", new HashSet<string> { ModifierSet.ComponentKey(entity, "Experience") },
+            new HashSet<string> { ModifierSet.ComponentKey(CombatFight.Entity, "ExperienceGain") }, "GlobalPercentXpGained").Total;
+    }
+
     private static ModifierSet Copy(ModifierSet mods)
     {
         var copy = new ModifierSet();
@@ -160,6 +169,10 @@ internal sealed class CalcView(Lookups lk, SaveWatcher? save)
         Book();
         return _rates!.Value.Producers.TryGetValue(itemId, out var list) ? list : [];
     }
+
+    /// <summary>XP one finished action gives (0: the row doesn't say). Woodcutting's breakdown words it per tree.</summary>
+    internal static double XpPerAction(CalcRowDto r) =>
+        r.Breakdown.FirstOrDefault(b => b.Name is "XP per action" or "XP per tree")?.Value ?? 0;
 
     private int Level(PlayerState? state, string entity) => state is null ? 99 : state.Level(entity);
 
@@ -245,7 +258,8 @@ internal sealed class CalcView(Lookups lk, SaveWatcher? save)
     }
 
     /// <param name="stateOverride">A what-if player (the planner's later levels) for levels and unlocks; modifiers stay the save's.</param>
-    public CalcTableDto? Table(string key, IReadOnlyDictionary<string, string?> options, PlayerState? stateOverride = null)
+    /// <param name="extra">A what-if on the modifiers (a shop upgrade, a guild rank) added to a copy of the save's.</param>
+    public CalcTableDto? Table(string key, IReadOnlyDictionary<string, string?> options, PlayerState? stateOverride = null, Action<ModifierSet>? extra = null)
     {
         var skill = Skills.FirstOrDefault(s => s.Key == key);
         if (skill.Entity is null) return null;
@@ -254,6 +268,11 @@ internal sealed class CalcView(Lookups lk, SaveWatcher? save)
         var tbOver = ToolbeltOverride(options);
         if (tbOver is not null)
             mods = PlayerModifiers.Build(lk.Data, save?.Current, new Dictionary<string, IReadOnlyDictionary<string, string?>> { [skill.Entity] = tbOver });
+        if (extra is not null)
+        {
+            mods = Copy(mods);
+            extra(mods);
+        }
         int level = Level(state, skill.Entity);
         var notModelled = new List<string>();
         var notes = new List<string>();
@@ -633,7 +652,7 @@ internal sealed class CalcView(Lookups lk, SaveWatcher? save)
     {
         double V(string k) => r.Values.TryGetValue(k, out var v) && v is { } d && double.IsFinite(d) ? d : 0;
         double PerHour(double ms) => ms > 0 ? 3_600_000 / ms : 0;
-        double xpPer = r.Breakdown.FirstOrDefault(b => b.Name == "XP per action")?.Value ?? 0;
+        double xpPer = XpPerAction(r);
         double xpEvents = xpPer > 0 ? V("xp") / xpPer : V("crafts");
         var e = new Dictionary<string, double>();
         switch (key)

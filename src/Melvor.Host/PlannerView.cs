@@ -409,7 +409,7 @@ internal sealed class PlannerView(Lookups lk, SaveWatcher? save, CalcView calc, 
     }
 
     /// <summary>Farming category id → plots the save has unlocked in it.</summary>
-    private Dictionary<string, int> UnlockedPlots()
+    internal Dictionary<string, int> UnlockedPlots()
     {
         var counts = new Dictionary<string, int>(StringComparer.Ordinal);
         foreach (var p in save?.Current?.ReadFarmingPlots() ?? [])
@@ -468,7 +468,9 @@ internal sealed class PlannerView(Lookups lk, SaveWatcher? save, CalcView calc, 
             x.BankInputs, x.Variant == PlanRow.NoPotion, x.Gives is { Count: > 0 } g ? Quantities(g) : null, x.Costs is { Count: > 0 } c ? Quantities(c) : null,
             x.Reason)).ToList(),
         s.Skills.Select(Skill).ToList(), Quantities(s.Consumed), Quantities(s.Produced), Quantities(s.Missing), Quantities(s.FromBank),
-        s.Notes, s.Children.Select(c => Step(c, rates, options)).ToList(), HuntingOptions(s, rates, options?.GetValueOrDefault("hunting")),
+        [.. s.Segments.Where(x => rates.Deadly(x.Skill, x.RowId)).Select(x => x.Name).Distinct()
+                .Select(n => $"{n} can kill you if you leave it running: its hits get past your auto-eat."), .. s.Notes],
+        s.Children.Select(c => Step(c, rates, options)).ToList(), HuntingOptions(s, rates, options?.GetValueOrDefault("hunting")),
         Quantities(s.Free), Quantities(s.Currencies), s.Wait, s.Lane, s.Quantity, s.Advances.Count > 0 ? s.Advances : null);
 
     /// <summary>Source kind: the key's prefix (row, enemy, shop, open, upgrade); passive producers: farm or ranch.</summary>
@@ -526,6 +528,15 @@ internal sealed class PlannerView(Lookups lk, SaveWatcher? save, CalcView calc, 
     {
         if (mastery.Task(taskId) is not { } found) return null;
         var (skill, task) = found;
+        return new PlanTaskDto(task.Id, task.Name, SkillRef(skill), task.Points, MasteryGoals(skill, task));
+    }
+
+    private static readonly HashSet<string> Uncounted = new(StringComparer.Ordinal)
+        { "ArtisanPreserveItem", "PreserveCookingItem", "PreserveHerbloreItem", "RanchingAnimalStatistic", "AstrologyEventStatistic" };
+
+    /// <summary>A Mastery Guild task's unfinished requirements as plan goals.</summary>
+    internal IReadOnlyList<PlanGoalDto> MasteryGoals(string skill, MasteryTaskDto task)
+    {
         var goals = new List<PlanGoalDto>();
         string group = "mt:" + task.Id;
         string groupLabel = $"{Skills.Name(skill)} mastery: {task.Name}";
@@ -533,6 +544,10 @@ internal sealed class PlannerView(Lookups lk, SaveWatcher? save, CalcView calc, 
         string Id() => $"{group}#{n++}";
         string? taskSkill = calc.SkillKey(skill);
         var fight = mastery.CombatGoal(task.Id);
+        var (goalType, goalRecipe, countsOutput) = mastery.GoalOf(task.Id);
+        // The recipe as the task's own skill knows it: ids are shared with items and other skills' recipes.
+        string? ownType = taskSkill is null || goalRecipe is null ? null : calc.SourceType(taskSkill);
+        if (ownType is null || lk.Data.Get(ownType, goalRecipe!) is null || lk.Skills.SkillOf(ownType, goalRecipe!) != skill) goalRecipe = null;
         foreach (var r in task.Requirements)
         {
             if (r.Met == true) continue;
@@ -575,6 +590,20 @@ internal sealed class PlannerView(Lookups lk, SaveWatcher? save, CalcView calc, 
                     goals.Add(new PlanGoalDto(Id(), "technique", Target: nt.Level, Label: r.Label, Group: group, GroupLabel: groupLabel, Technique: t.Id));
                 continue;
             }
+            // Counted by something no goal stands for: materials saved, hours an animal lived, events seen in the sky.
+            if (r.Kind != "trigger" && goalType is not null && Uncounted.Contains(goalType))
+            {
+                goals.Add(new PlanGoalDto(Id(), "note", Text: r.Label + progress, Group: group, GroupLabel: groupLabel));
+                continue;
+            }
+            if (r.Kind == "goal" && goalRecipe is not null && remaining is > 0)
+            {
+                goals.Add(countsOutput && lk.Index.MainOutputOf(ownType!, goalRecipe) is { } made
+                    ? new PlanGoalDto(Id(), "item", Item: made, Quantity: Math.Ceiling(remaining.Value), UseBank: false, Label: r.Label, Group: group, GroupLabel: groupLabel)
+                    : new PlanGoalDto(Id(), "action", Skill: taskSkill, RowId: goalRecipe, RowName: lk.Data.Get(ownType!, goalRecipe)?.DisplayName ?? r.Ref?.Name,
+                        Count: Math.Ceiling(remaining.Value), Label: r.Label, Group: group, GroupLabel: groupLabel));
+                continue;
+            }
             string? rowSkill = r.Ref is { } rf && CalcSourceTypes.Contains(rf.Type) && lk.Skills.SkillOf(rf.Type, rf.Id) is { } ent ? calc.SkillKey(ent) : null;
             List<string>? matching = r.Kind == "goal" && rowSkill is null && taskSkill is not null && r.Ref is { } cat && r.Ref.Type != "Item"
                 ? MatchingRows(taskSkill, [cat.Id, .. r.Extras.Where(e => e.Ref is not null).Select(e => e.Ref!.Id)]) : null;
@@ -602,7 +631,7 @@ internal sealed class PlannerView(Lookups lk, SaveWatcher? save, CalcView calc, 
         }
         if (goals.Count == 0)
             goals.Add(new PlanGoalDto(Id(), "note", Text: task.State == "Complete" ? "Task already complete." : task.Name, Group: group, GroupLabel: groupLabel));
-        return new PlanTaskDto(task.Id, task.Name, SkillRef(skill), task.Points, goals);
+        return goals;
     }
 
     /// <summary>
@@ -720,6 +749,7 @@ internal sealed class PlannerView(Lookups lk, SaveWatcher? save, CalcView calc, 
             var rows = table is null ? [] : table.Rows.Select(r =>
             {
                 _rowInfo[skillKey + "|" + r.Id] = (r.Icon, calc.SourceType(skillKey) ?? "CalcRow");
+                if (r.Risk == "deadly") _deadly.Add(skillKey + "|" + r.Id);
                 return ToRow(r);
             }).ToList();
             if (table is not null) WithRequiredTools(skillKey, options, who, table, rows);
@@ -809,7 +839,7 @@ internal sealed class PlannerView(Lookups lk, SaveWatcher? save, CalcView calc, 
         {
             double V(string k) => r.Values.TryGetValue(k, out var v) && v is { } d && double.IsFinite(d) ? d : 0;
             double xp = V("xp");
-            double xpPer = r.Breakdown.FirstOrDefault(b => b.Name == "XP per action")?.Value ?? 0;
+            double xpPer = CalcView.XpPerAction(r);
             double actions = V("crafts") > 0 ? V("crafts") : V("runs") > 0 ? V("runs") : xpPer > 0 ? xp / xpPer : 0;
             var gives = r.Items.Where(i => i.Item.Type == "Item" && i.PerHour > 0).GroupBy(i => i.Item.Id)
                 .ToDictionary(g => g.Key, g => g.Sum(i => i.PerHour), StringComparer.Ordinal);
@@ -829,6 +859,11 @@ internal sealed class PlannerView(Lookups lk, SaveWatcher? save, CalcView calc, 
         public (string Name, int Cap)? Technique(string techniqueId) =>
             lk.Data.Get("AgilityTechnique", techniqueId) is { } t
                 ? (t.DisplayName ?? t.Id, (int)Math.Max(1, Melvor.Calc.ActionCtx.Num(t.Json, "LevelCap"))) : null;
+
+        private readonly HashSet<string> _deadly = new(StringComparer.Ordinal);
+
+        /// <summary>Whether a row the plan rated can kill you when left running, at the levels the plan had then.</summary>
+        public bool Deadly(string skillKey, string rowId) => _deadly.Contains(skillKey + "|" + rowId);
 
         public ObjectRefDto RowRef(string skillKey, string rowId, string name) =>
             _rowInfo.TryGetValue(skillKey + "|" + rowId, out var i) ? new ObjectRefDto(rowId, i.Type, name, i.Icon) : new ObjectRefDto(rowId, "CalcRow", name, null);

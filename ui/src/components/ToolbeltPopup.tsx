@@ -1,9 +1,12 @@
 import { useEffect } from "react";
 import type { SimSlot } from "../api/types";
+import { GearSources } from "./GearSources";
 import { ItemIcon } from "./ItemIcon";
 import { ToolbeltGrid } from "../screens/SimulatorsScreen";
 
 interface ToolbeltPopupProps {
+  /** Calculator key ("mining"). */
+  skill: string;
   skillName: string;
   skillIcon?: string;
   slots: SimSlot[];
@@ -13,7 +16,7 @@ interface ToolbeltPopupProps {
 }
 
 /** A skill's toolbelt in the game's grid, to equip or remove items for the calculator (the save is never changed). */
-export function ToolbeltPopup({ skillName, skillIcon, slots, overrides, onChange, onClose }: ToolbeltPopupProps) {
+export function ToolbeltPopup({ skill, skillName, skillIcon, slots, overrides, onChange, onClose }: ToolbeltPopupProps) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
     window.addEventListener("keydown", onKey);
@@ -45,6 +48,7 @@ export function ToolbeltPopup({ skillName, skillIcon, slots, overrides, onChange
             Click a slot to equip or remove an item. Changes apply to this calculator only; your save is never written. A newly picked
             consumable counts what your bank holds.
           </p>
+          {slots.length > 0 ? <GearSources skill={skill} /> : null}
         </div>
       </div>
     </div>

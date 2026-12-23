@@ -39,7 +39,7 @@ internal sealed class MoneyView(Lookups lk)
                     if (raw <= 0 && sell <= 0 && chain <= 0) continue;
                     var sells = Sells(r.Items);
                     rows.Add(new MoneyRowDto(r.Id, r.Name, r.Icon, skill.Name, skill.Icon, r.Group, raw, sell, chain,
-                        sells.FirstOrDefault()?.Item, sells));
+                        sells.FirstOrDefault()?.Item, sells, r.Risk));
                 }
             }
 
@@ -54,7 +54,7 @@ internal sealed class MoneyView(Lookups lk)
                     double sell = e.Drops.Sum(d => SellGp(d.Item.Id) * d.PerHour);
                     if (raw <= 0 && sell <= 0) continue;
                     rows.Add(new MoneyRowDto(e.Id, e.Name, e.Icon, "Combat", Melvor.Core.Data.Skills.Icon("MelvorBase:Attack"), e.Area,
-                        raw, sell, sell, lk.Ref("Enemy", e.Id), Sells(e.Drops)));
+                        raw, sell, sell, lk.Ref("Enemy", e.Id), Sells(e.Drops), e.Risk));
                 }
             }
             catch { /* combat needs a save; skip when there isn't one */ }
@@ -68,7 +68,7 @@ internal sealed class MoneyView(Lookups lk)
     /// currency rewards only Gold Pieces count. Rows without a currency entry (Fishing's junk → GP) keep
     /// their "gp" value, which is GP by construction.
     /// </summary>
-    private static double RawGp(CalcRowDto r)
+    internal static double RawGp(CalcRowDto r)
     {
         var currencies = r.Items.Where(i => i.Item.Type == "Currency").ToList();
         if (currencies.Count > 0)

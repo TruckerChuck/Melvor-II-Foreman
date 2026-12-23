@@ -108,6 +108,8 @@ public static class ToolHost
         var mastery = new MasteryView(lookups, watcher, enemies);
         var astrology = new AstrologyView(lookups) { Calc = calc };
         var planner = new PlannerView(lookups, watcher, calc, view, sim, mastery, combat);
+        var next = new NextView(lookups, watcher, calc, view, mastery, planner) { Combat = combat };
+        var away = new AwayView(lookups, watcher, calc, live);
         var updates = new UpdateChecker(o.UpdateHttp ?? UpdateChecker.CreateHttpClient(o.AppVersion ?? "dev"), o.AppVersion,
             canInstall: o.StartUpdate is not null, assetName: o.UpdateAsset,
             installMode: UpdateChecker.ModeInApp);
@@ -170,6 +172,11 @@ public static class ToolHost
         api.MapGet("/quests", () => quests.List());
         api.MapGet("/live", () => live.Get());
         api.MapGet("/money", () => money.Get());
+        // What next: the quickest wins from the save (gear, levels, guild ranks, shop); 404 without a save. Takes a few seconds.
+        api.MapGet("/next", () => next.Get() is { } n ? Results.Ok(n) : Results.NotFound());
+        // While you're away: the current activity over ?hours= (at most 24), and what to leave running (?skill= ranks by its XP, else GP).
+        api.MapGet("/away", (double? hours, string? skill) =>
+            away.Get(hours ?? 8, string.IsNullOrEmpty(skill) ? null : skill) is { } a ? Results.Ok(a) : Results.NotFound());
         api.MapGet("/food", () => food.Get());
         // The food list with the player's source list (Food → Sources); without one, the default list.
         api.MapPost("/food", (FoodRequestDto req) => food.Get(req.Sources, req.Groups));
@@ -186,6 +193,9 @@ public static class ToolHost
             mastery.Detail(GameData.Qualify("MelvorBase", skill)) is { } d ? Results.Ok(d) : Results.NotFound());
         api.MapGet("/calc/{skill}", (string skill, HttpRequest req) =>
             calc.Table(skill, req.Query.ToDictionary(q => q.Key, q => (string?)q.Value.ToString())) is { } t ? Results.Ok(t) : Results.NotFound());
+
+        // Every item for each toolbelt slot of the skill: what it does and where to get it.
+        api.MapGet("/calc/{skill}/gear", (string skill) => next.Gear(skill) is { } g ? Results.Ok(g) : Results.NotFound());
 
         api.MapPost("/combat/setup", (CombatRequest req) => combat.SetupFor(req));
         // The fight against every enemy (All enemies tab): a background job (one at a time), polled for progress and the result; DELETE cancels.
