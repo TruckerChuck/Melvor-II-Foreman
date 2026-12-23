@@ -8988,3 +8988,129 @@ button.sync-badge:focus-visible,
   gap: 6px;
   margin-left: auto;
 }
+
+/* ---------- What next, While you're away, Where to get each piece ---------- */
+
+.next-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 4px 22px 40px;
+}
+
+.next-heading {
+  margin: 22px 0 8px;
+  font-size: 15px;
+  font-weight: 650;
+}
+
+.next-line {
+  margin: 4px 0;
+  max-width: 72ch;
+}
+
+.next-moves {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.next-move {
+  display: flex;
+  gap: 12px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.next-move-title {
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.next-from,
+.next-skill {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+}
+
+.next-rank {
+  border-bottom: 1px solid var(--border);
+}
+
+.next-rank-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 9px 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.next-rank-body {
+  padding: 0 0 12px 20px;
+}
+
+.next-task {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto 34px 64px auto;
+  align-items: center;
+  gap: 12px;
+  padding: 5px 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.next-table tbody tr,
+.away-table tbody tr {
+  cursor: default;
+}
+
+.away-card {
+  margin-top: 14px;
+}
+
+.gear-slot {
+  border-top: 1px solid var(--border);
+}
+
+.gear-slot > summary {
+  padding: 8px 0;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.gear-item {
+  padding: 8px 0 8px 14px;
+}
+
+.gear-item p {
+  margin: 4px 0;
+}
+
+.gear-source {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+/* The popup's body doesn't scroll (its slot pickers open past it), so the list of sources does. */
+.toolbelt-modal > .modal-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.toolbelt-modal .gear-sources {
+  min-height: 0;
+  overflow-y: auto;
+}

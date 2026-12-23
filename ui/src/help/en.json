@@ -10,6 +10,7 @@
     "combatsim": {"title": "Combat sim", "about": "Your gear, stats and fights. It starts from what you wear in game (or a saved loadout); changes stay in the tool, your save is never edited.\n\n**Simulate** fights the chosen enemy or dungeon tick by tick with your loadout, food and setup. **Best loadout** searches your items for the gear that kills it fastest. **Training** finds the enemies where you'd train chosen combat skills fastest, each with its best loadout.\n\nPin a slot to keep it as it is during searches. Scope decides which items count: only those you own, or also ones you could get soon."},
     "quests": {"title": "Quests", "about": "Every quest's steps and what each needs, with what your save has already done.\n\nHide completed quests to see only what's left."},
     "live": {"title": "Live & Stats", "about": "What your save is doing right now, followed live as the game writes it, and your collections: pets, openables, masteries, astrology and auroras.\n\nHover a pet or openable for its chance and what's inside. Mastery tasks can be searched by any word they show."},
+    "next": {"title": "What next", "about": "Your quickest wins, worked out from your save: gear you own but aren't wearing, items worth getting, levels that open something faster, the closest guild ranks and shop upgrades that pay off.\n\nEvery gain is measured: the skill's calculator runs again with the item, rank or upgrade added, and your best XP and GP an hour are compared, counting the time to get materials."},
     "money": {"title": "Money making", "about": "The best GP per hour at your levels, overall or within one skill.\n\n**Full chain** counts the whole production chain from raw materials, not only the last step, so a recipe whose inputs take hours to gather ranks where it really belongs."},
     "food": {"title": "Food", "about": "Which food keeps a fight going for the least time spent making it.\n\n**Full chain:** every combat food ranked by HP healed per hour of making it from scratch, fishing and every ingredient included, at your levels and with your bonuses.\n\n**From bank:** what the food in your bank is worth, how much more your bank's ingredients cook, how long that takes and what runs out first.\n\n**Sources:** where each ingredient comes from. By default an ingredient is got its fastest way (bread is stolen, not baked); your source list (seeded from the default one, editable, resettable) can name a skill, one action, or Free instead. Ranching counts your pastures as they are (their animals and care, as the Planner does), not one animal.\n\nThe Combat sim's All enemies tab uses the top food for its Food upkeep column."},
     "planner": {"title": "Planner", "about": "Goals in order, worked out from your save: how long each takes and what it needs, as a checklist.\n\n**Goals run in order.** Each starts from the levels and bank the goals before it leave. Drag the tabs to reorder; the Overview adds every goal up.\n\n**Count bank:** on, what your bank holds (as the earlier goals leave it) counts toward a goal and its inputs; off, the goal is planned from scratch.\n\n**Sources:** each item is got the fastest way, inputs included, unless you pick another source on its step. Items no step makes go on the shopping list.\n\n**Whitelist / Blacklist** (Plan options): items taken as free and unlimited, and items the planner never uses. Progress follows your save live; Re-plan when your save has moved on. Turn on Show advanced below for every detail."}
@@ -32,6 +33,7 @@
   "nav.combatsim": {"hover": "Gear, fights, best loadout, training", "side": "right"},
   "nav.quests": {"hover": "Quest steps and what each needs", "side": "right"},
   "nav.live": {"hover": "What you're doing now; collections", "side": "right"},
+  "nav.next": {"hover": "Your quickest wins, from your save", "side": "right"},
   "nav.money": {"hover": "Best GP per hour at your levels", "side": "right"},
   "nav.food": {"hover": "Which food heals the most per hour spent making it", "side": "right"},
   "nav.planner": {"hover": "Goals in order: how long, what it takes. The badge counts goals.", "side": "right"},
@@ -68,6 +70,7 @@
 
   "calc.tabs": {"screen": "calc", "tip": "One calculator per skill; the number is your level."},
   "calc.toolbelt": {"screen": "calc", "tip": "Try other toolbelt items: the rates update. Reset goes back to your save."},
+  "calc.gearSources": {"screen": "calc", "tip": "What every item for each slot does and the best ways to get it, with your rates.", "side": "top"},
   "calc.item": {"screen": "calc", "tip": "Sort the actions by how many of this item they give per hour.", "side": "top"},
   "calc.unlocked": {"screen": "calc", "tip": "Hide actions your levels or requirements don't allow yet.", "side": "right"},
   "calc.table": {"screen": "calc", "tip": "Rates per hour for every action. Click a row for what it gives and spends, and how the rate is worked out.", "side": "bottom"},
@@ -103,13 +106,18 @@
 
   "quests.hideDone": {"screen": "quests", "tip": "Hide quests you've completed."},
 
+  "live.away": {"screen": "live", "tip": "What your character will have done when you're back, and what would bring the most in that time.", "more": "It works level by level at your rates and stops when your bank runs out of something. It's an estimate: luck and lag aren't in it."},
   "live.collections": {"screen": "live", "tip": "Your collections: pets, openables, masteries, astrology and auroras."},
   "live.masteryHeld": {"screen": "live", "tip": "All this task lacks is equipping an item your bank holds, but you can't equip it yet: here is what the item needs.", "more": "A level, a quest… Once you have it, the task turns into \"equip it to complete\"."},
   "live.masterySearch": {"screen": "live", "tip": "Search this skill's mastery tasks by any word they show: an item, recipe, enemy, area…", "more": "e.g. \"Shrimp\" lists every Shrimp task from Novice to the hardest tier. Every word must match. Groups with a match open while you search."},
   "live.masteryCollapseAll": {"screen": "live", "tip": "Open or close every task group at once. Closed groups stay closed across skills and restarts."},
   "live.masteryGroup": {"screen": "live", "tip": "Click a group name to show or hide its tasks.", "target": ".mastery-group-toggle"},
 
+  "next.top": {"screen": "next", "tip": "The best gain for the time it takes comes first. Potions count for less, as they get used up."},
+  "next.ranks": {"screen": "next", "tip": "Your next Mastery Guild rank in each skill and the quickest tasks to it. Click a rank for its tasks.", "more": "Kill tasks are timed with the gear you have on. Damage, evade and stance tasks can't be timed here: the Planner can plan some of them."},
+  "next.refresh": {"screen": "next", "tip": "Work it out again from the newest save. It takes a few seconds."},
   "money.tabs": {"screen": "money", "tip": "Overall, or the best ways to make money within one skill."},
+  "money.safeOnly": {"screen": "money", "tip": "Leave out fights and heists whose hits get past your auto-eat, so they can kill you when left running."},
   "money.fullChain": {"screen": "money", "tip": "Count the whole production chain from raw materials, not just the last step."},
 
   "food.table": {"screen": "food", "tip": "Every combat food, best first: HP one item heals per hour of making it from scratch at your levels.", "more": "The HP one item heals (with your bonuses and food preservation) divided by the time to make it along its fastest chain at your levels (fishing, cooking, every ingredient).\n\nThe top one is what to make to keep a fight going for the least time."},

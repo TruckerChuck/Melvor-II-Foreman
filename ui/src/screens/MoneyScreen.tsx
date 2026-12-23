@@ -40,16 +40,17 @@ export function MoneyScreen({ hostConnected }: { hostConnected: boolean }) {
   const [count, setCount] = useState<number>(10);
   const [fullChain, setFullChain] = useState(true);
   const [skill, setSkill] = useState<string>(OVERALL);
+  const [safeOnly, setSafeOnly] = useState(true);
 
   const value = useCallback(
     (r: MoneyRow) => (mode === "raw" ? r.rawGp : fullChain ? r.chainGp + r.rawGp : r.sellGp + r.rawGp),
     [mode, fullChain],
   );
   const rows = useMemo(() => {
-    const all = money.value?.rows ?? [];
+    const all = (money.value?.rows ?? []).filter((r) => !safeOnly || r.risk !== "deadly");
     const list = mode === "raw" ? all.filter((r) => r.rawGp > 0) : all;
     return [...list].sort((a, b) => value(b) - value(a) || a.name.localeCompare(b.name));
-  }, [money.value, mode, value]);
+  }, [money.value, mode, value, safeOnly]);
 
   // One chip per skill, best earner first (rows are already sorted, so list[0] is each skill's best).
   const skills = useMemo(() => {
@@ -152,6 +153,10 @@ export function MoneyScreen({ hostConnected }: { hostConnected: boolean }) {
               Full chain
             </label>
           ) : null}
+          <label className="toggle" data-help="money.safeOnly">
+            <input type="checkbox" checked={safeOnly} onChange={(e) => setSafeOnly(e.target.checked)} />
+            Hide what can kill you
+          </label>
           <span className="money-showing">
             {shown.length} of {list.length}
           </span>
@@ -228,6 +233,7 @@ function MoneyTable({ rows, mode, fullChain, showSkill }: { rows: MoneyRow[]; mo
                 <span className="money-action">
                   {showSkill ? <ItemIcon icon={r.skillIcon} name={r.skill} size={14} /> : null}
                   <ObjectRefChip objectRef={a.objectRef} jump={a.jump} />
+                  {r.risk === "deadly" ? <span className="risk risk--deadly">Can kill you</span> : null}
                 </span>
                 {selling && where ? <span className="calc-group money-where">{where}</span> : null}
               </td>

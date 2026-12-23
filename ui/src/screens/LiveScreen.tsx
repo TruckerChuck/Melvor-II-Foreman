@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { api } from "../api/client";
 import { AuroraBadge, AurorasCard } from "../components/Auroras";
+import { AwayCard } from "../components/AwayCard";
 import { ItemIcon } from "../components/ItemIcon";
 import { ObjectRefChip } from "../components/ObjectRefChip";
 import { RateList } from "./CalculatorsScreen";
@@ -130,6 +131,8 @@ export function LiveScreen({ hostConnected }: { hostConnected: boolean }) {
             </div>
           </>
         )}
+
+        <AwayCard version={version} />
 
         <div className="tabs tabs--inline live-collection-tabs" role="tablist" aria-label="Collection" data-help="live.collections">
           <button

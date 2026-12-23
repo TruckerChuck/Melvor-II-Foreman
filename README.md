@@ -23,7 +23,11 @@ game's own formulas (ported from the game code).
 - **Quests**: steps and requirements, checked against your save.
 - **Live & Stats**: what your character is doing right now, rates for that activity, auroras,
   pets, openables, masteries and astrology.
-- **Money making**: the best GP per hour you can make right now.
+- **Money making**: the best GP per hour you can make right now, without what could kill you.
+- **What next**: your quickest wins. Gear to put on, levels that open something faster, the closest guild ranks with
+  their quickest tasks, and shop upgrades that pay off.
+- **While you're away** (on Live & Stats): what your character will have done when you're back, and what to leave running.
+- **Where to get each piece**: in a skill's toolbelt, the best ways to get every item that fits.
 - Themes, including two light ones.
 
 | | |
@@ -148,5 +152,7 @@ The changes in this version were made with Claude. The original project's author
 
 ## Acknowledgements
 
+- [melvor-idle-2-companion](https://github.com/badoomtch/melvor-idle-2-companion) by **badoomtch** (MIT): the approach to
+  picking the cheapest guild tasks for a rank, and to leaving out what can kill you while you're away.
 - Sam Altman, for leaving some DRAM for non-OpenAI models and in my PC.
 - Jensen Huang, for facilitating ~~vibe~~ agentic coding with his GPUs.

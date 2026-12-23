@@ -21,17 +21,21 @@ export interface WhatsNew {
 }
 
 export const WHATS_NEW: WhatsNew = {
-  version: "1.0.0",
-  title: "Melvor II Foreman",
-  intro: "The first release of this version, built from MelvorII Companion 0.7.2 for Melvor Idle 2 0.11.9.",
+  version: "1.1.0",
+  title: "Melvor II Foreman 1.1.0",
+  intro: "New: the app tells you what to do next, and what to leave running.",
   sections: [
     {
       items: [
-        "Everything in MelvorII Companion 0.7.2 is here: calculators, combat sim, planner, quests, items and money making.",
-        "New Foreman theme, picked by default. The original themes are still in the sidebar.",
-        "It keeps its own data folder, so it can sit beside the original app without mixing settings.",
-        "Updates come from this version's own GitHub page.",
+        "What next, a new tab: your quickest wins from your save. Gear you own but aren't wearing, levels that open something faster, the closest guild ranks with their quickest tasks, and shop upgrades that pay off.",
+        "While you're away, on Live & Stats: what your character will have done when you're back, when your materials run out, and what would bring the most in that time.",
+        "Open Toolbelt in a calculator now lists where to get every piece, with the odds.",
+        "Money making and the Planner now warn about anything that can kill you while it's left running. The calculators already did.",
       ],
+    },
+    {
+      heading: "Fixed",
+      items: ["The Planner can time \"cut N trees\" goals. It used to say no woodcutting action was usable."],
     },
   ],
 };

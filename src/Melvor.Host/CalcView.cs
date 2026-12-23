@@ -161,6 +161,10 @@ internal sealed class CalcView(Lookups lk, SaveWatcher? save)
         return _rates!.Value.Producers.TryGetValue(itemId, out var list) ? list : [];
     }
 
+    /// <summary>XP one finished action gives (0: the row doesn't say). Woodcutting's breakdown words it per tree.</summary>
+    internal static double XpPerAction(CalcRowDto r) =>
+        r.Breakdown.FirstOrDefault(b => b.Name is "XP per action" or "XP per tree")?.Value ?? 0;
+
     private int Level(PlayerState? state, string entity) => state is null ? 99 : state.Level(entity);
 
     /// <summary>The player state the calculators use (null without a save), for what-ifs on it.</summary>
@@ -245,7 +249,8 @@ internal sealed class CalcView(Lookups lk, SaveWatcher? save)
     }
 
     /// <param name="stateOverride">A what-if player (the planner's later levels) for levels and unlocks; modifiers stay the save's.</param>
-    public CalcTableDto? Table(string key, IReadOnlyDictionary<string, string?> options, PlayerState? stateOverride = null)
+    /// <param name="extra">A what-if on the modifiers (a shop upgrade, a guild rank) added to a copy of the save's.</param>
+    public CalcTableDto? Table(string key, IReadOnlyDictionary<string, string?> options, PlayerState? stateOverride = null, Action<ModifierSet>? extra = null)
     {
         var skill = Skills.FirstOrDefault(s => s.Key == key);
         if (skill.Entity is null) return null;
@@ -254,6 +259,11 @@ internal sealed class CalcView(Lookups lk, SaveWatcher? save)
         var tbOver = ToolbeltOverride(options);
         if (tbOver is not null)
             mods = PlayerModifiers.Build(lk.Data, save?.Current, new Dictionary<string, IReadOnlyDictionary<string, string?>> { [skill.Entity] = tbOver });
+        if (extra is not null)
+        {
+            mods = Copy(mods);
+            extra(mods);
+        }
         int level = Level(state, skill.Entity);
         var notModelled = new List<string>();
         var notes = new List<string>();
@@ -633,7 +643,7 @@ internal sealed class CalcView(Lookups lk, SaveWatcher? save)
     {
         double V(string k) => r.Values.TryGetValue(k, out var v) && v is { } d && double.IsFinite(d) ? d : 0;
         double PerHour(double ms) => ms > 0 ? 3_600_000 / ms : 0;
-        double xpPer = r.Breakdown.FirstOrDefault(b => b.Name == "XP per action")?.Value ?? 0;
+        double xpPer = XpPerAction(r);
         double xpEvents = xpPer > 0 ? V("xp") / xpPer : V("crafts");
         var e = new Dictionary<string, double>();
         switch (key)

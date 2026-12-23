@@ -254,6 +254,7 @@ function SkillCalc({ skill, version, focusRow }: { skill: string; version: strin
       <ToolbeltBar calc={table} overrides={toolbelt} onOpen={() => setToolbeltOpen(true)} onReset={() => setToolbelt({})} />
       {toolbeltOpen ? (
         <ToolbeltPopup
+          skill={skill}
           skillName={table.name}
           skillIcon={table.icon}
           slots={table.toolbelt ?? []}

@@ -95,7 +95,10 @@ How to handle it:
 | `GET /api/enemies`, `GET /api/enemies/{id}`, `GET /api/areas` | Enemies and combat areas/dungeons |
 | `GET /api/tags`, `GET /api/equipment`, `GET /api/quests` | Tags, gear state, quests |
 | `GET /api/calc`, `GET /api/calc/{skill}` | Skilling calculators |
-| `GET /api/live`, `GET /api/money` | Live activity, money-making |
+| `GET /api/live`, `GET /api/money` | Live activity, money-making (`risk: "deadly"`: it can kill you when left running) |
+| `GET /api/next` | What next (`WhatNext`): gear to put on or get, levels that open faster training, the closest Mastery Guild ranks with their quickest tasks, shop upgrades. Each gain is the skill's calculator run again with the change (`CalcView.Table`'s `tb:` options and `extra` modifiers). Takes a few seconds; kept until the save is read again; 404 without a save |
+| `GET /api/away?hours=&skill=` | While you're away (`Away`): the current activity over up to 24 hours, level by level until the bank runs out, and what to leave running (by the skill's XP, else GP; deadly rows left out) |
+| `GET /api/calc/{skill}/gear` | Every item for each toolbelt slot of the skill (`GearSlot[]`): effects, owned or worn, the three best sources with your rates |
 | `GET /api/mastery`, `GET /api/mastery/{skill}` | Mastery guild: per-skill tasks/progress/ranks |
 | `GET /api/mastery-task/enemies?task=` | Enemies a combat mastery task can be done on (`EligibleEnemy[]`), with their never-found loot |
 | `GET /api/astrology` | Astrology nodes per constellation: taken, free points, requirements, time to next point |
