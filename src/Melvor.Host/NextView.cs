@@ -219,13 +219,14 @@ internal sealed class NextView(Lookups lookups, SaveWatcher? watcher, CalcView c
                 if (v.mastery.Detail(skill.Id) is not { NextRank: not null } guild || guild.Ranks.FirstOrDefault(r => !r.Reached) is not { } next) continue;
                 int needed = next.PointsRequired - guild.Points;
                 if (needed <= 0) continue;
-                var timed = new List<TimedTask<NextTaskDto>>();
-                foreach (var t in guild.Tasks.Where(t => t.State != "Complete"))
-                    if (Time(skill.Id, t) is { } x)
-                        timed.Add(new TimedTask<NextTaskDto>(new NextTaskDto(t.Id, t.Name, t.Points, x.Hours, t.Progress, t.Max, x.How), t.Points, x.Hours, x.Activity));
-                var plan = NextMath.ToRank(timed, needed);
-                var (xp, gp) = calc.SkillKey(skill.Id) is { } key && !Passive(key) && plan is not null
-                    ? Gain(key, skill.Id, calc.Table(key, None, extra: RankBonus(next.Id))) : (0, 0);
+                var timed = guild.Tasks.Where(t => t.State != "Complete").Select(t => (Task: t, Time: Time(skill.Id, t))).Where(t => t.Time is not null)
+                    .Select(t => (Dto: new NextTaskDto(t.Task.Id, t.Task.Name, t.Task.Points, t.Time!.Hours, t.Task.Progress, t.Task.Max, t.Time.How), t.Time)).ToList();
+                var plan = calc.SkillKey(skill.Id) == "farming"
+                    ? NextMath.ToRankGrowing(timed.Select(t => new GrowingTask<NextTaskDto>(t.Dto, t.Dto.Points, t.Time.Hours, t.Time.Plot, t.Time.PlotHours, t.Time.Plots)).ToList(), needed)
+                    : NextMath.ToRank(timed.Select(t => new TimedTask<NextTaskDto>(t.Dto, t.Dto.Points, t.Time.Hours, t.Time.Activity)).ToList(), needed);
+                var (xp, gp) = plan is null ? (0, 0)
+                    : calc.SkillKey(skill.Id) is not { } key ? (Level(skill.Id) >= MaxLevel ? 0 : (1 + calc.CombatXpBonus(skill.Id, RankBonus(next.Id))) / (1 + calc.CombatXpBonus(skill.Id)) - 1, 0)
+                    : Passive(key) ? (0, 0) : Gain(key, skill.Id, calc.Table(key, None, extra: RankBonus(next.Id)));
                 list.Add(new NextRankDto(skill.Id, SkillRef(skill.Id), next.Name, needed, plan?.Hours, Math.Max(0, xp), Math.Max(0, gp),
                     next.Rewards.Select(r => r.Text).ToList(), plan?.Tasks ?? []));
             }
@@ -244,68 +245,100 @@ internal sealed class NextView(Lookups lookups, SaveWatcher? watcher, CalcView c
 
         /// <summary>
         /// Hours for what's left of a task, from the goals the Planner makes of it: actions, items and levels at your rates, and
-        /// kills with the gear you have on. Null when any part can't be timed (damage dealt, evasions, a stance you're not in…).
+        /// kills with the gear you have on. Null when any part can't be timed (damage dealt, evasions, a stance you're not in, animals…).
         /// </summary>
-        private (double Hours, string? How, string? Activity)? Time(string skill, MasteryTaskDto task)
+        private Timing? Time(string skill, MasteryTaskDto task)
         {
-            if (task.Ready) return (0, "Equip it: you have it", null);
+            if (task.Ready) return new Timing(0, "Equip it: you have it");
             var goals = v.planner.MasteryGoals(skill, task);
             if (goals.Count == 0) return null;
-            double hours = 0;
-            string? how = null, activity = null;
+            var all = new Timing(0);
+            var (type, _, countsOutput) = v.mastery.GoalOf(task.Id);
+            // A craft can take several steps, and some tasks count those.
+            double PerHour(CalcRowDto r) => NextMath.ActionsPerHour(r) * (type == "ArtisanCompleteStep" ? Math.Max(1, NextMath.Value(r, "steps")) : 1);
             foreach (var g in goals)
             {
-                (double Hours, string? How, string? Activity)? part = g.Kind switch
+                Timing? part = g.Kind switch
                 {
-                    "action" when g.Skill is { } key && Table(key) is { } t =>
-                        Quickest(t.Rows.Where(r => g.RowId is { } id ? r.Id == id : g.Rows?.Contains(r.Id) == true), key, NextMath.ActionsPerHour, g.Count ?? 0),
-                    "item" when g.Item is { } item => ItemHours(item, g.Quantity ?? 0),
-                    "level" when g.Skill is { } key && SkillEntity(key) is { } entity && g.Target is { } target
-                        && Now(key) is { Xp: > 0 } now => (HoursTo(entity, target, now.Xp) ?? 0, now.XpRow?.Name, $"{key}|{now.XpRow?.Id}"),
+                    "action" when g.Skill == "farming" => Grow(r => g.RowId is { } id ? r.Id == id : g.Rows?.Contains(r.Id) == true, _ => 1, g.Count ?? 0),
+                    "action" when g.Skill is { } key && !Passive(key) && Table(key) is { } t =>
+                        Quickest(t.Rows.Where(r => g.RowId is { } id ? r.Id == id : g.Rows?.Contains(r.Id) == true), key, PerHour, g.Count ?? 0),
+                    // "Gain Silk (Ranching)" counts only what that skill makes.
+                    "item" when g.Item is { } item => ItemHours(item, g.Quantity ?? 0, g.UseBank == true ? null : SkillNamed(g.Label) ?? (countsOutput ? calc.SkillKey(skill) : null)),
+                    "level" when g.Skill is { } key && !Passive(key) && SkillEntity(key) is { } entity && g.Target is { } target
+                        && Now(key) is { Xp: > 0 } now => new Timing(HoursTo(entity, target, now.Xp) ?? 0, now.XpRow?.Name, $"{key}|{now.XpRow?.Id}"),
                     "kill" when g is { Enemies: { } enemies, Measure: "kills" } => KillHours(enemies, g.Style, g.Stance, g.Count ?? 0),
                     _ => null,
                 };
                 if (part is not { } p || !double.IsFinite(p.Hours)) return null;
-                hours += p.Hours;
-                how ??= p.How;
-                activity = goals.Count == 1 ? p.Activity : null;
+                all = goals.Count == 1 ? p : new Timing(all.Hours + p.Hours, all.How ?? p.How);
             }
-            return (hours, how, activity);
+            return all;
         }
 
-        private static string? SkillEntity(string key) => CalcView.SkillKeys.FirstOrDefault(s => s.Key == key).Entity;
+        /// <summary>How long a task takes, on what, and what it shares with others: an activity, or plots of one kind.</summary>
+        private sealed record Timing(double Hours, string? How = null, string? Activity = null, string? Plot = null, double PlotHours = 0, int Plots = 0);
 
-        private (double, string?, string?)? Quickest(IEnumerable<CalcRowDto> rows, string key, Func<CalcRowDto, double> perHour, double count)
+        /// <summary>The calculator key of the skill a goal ends with in brackets ("Gain Ash ×5,000 (Firemaking)"), or null.</summary>
+        private static string? SkillNamed(string? label) =>
+            CalcView.SkillKeys.FirstOrDefault(s => label?.EndsWith($"({Skills.Name(s.Entity)})", StringComparison.Ordinal) == true).Key;
+
+        private readonly Dictionary<string, int> plots = v.planner.UnlockedPlots();
+
+        /// <summary>A crop's harvests: whole growing cycles on every plot you have for it, and getting the seeds you're short of.</summary>
+        private Timing? Grow(Func<CalcRowDto, bool> fits, Func<CalcRowDto, double> perHarvest, double count)
         {
-            (double Hours, string? How, string? Activity)? best = null;
-            foreach (var r in rows.Where(NextMath.LeaveRunning))
+            Timing? best = null;
+            foreach (var r in Table("farming")?.Rows.Where(r => r.Unlocked && fits(r)) ?? [])
             {
-                if (perHour(r) is not (> 0 and var rate) || NextMath.MaterialHours(r, InBank, UnitHours) is not { } wait) continue;
-                double hours = count / rate * (1 + wait);
-                if (best is null || hours < best.Value.Hours) best = (hours, r.Name, $"{key}|{r.Id}");
+                double cycle = NextMath.Value(r, "cycle"), perCycle = Math.Max(1, NextMath.Value(r, "harvests"));
+                if (cycle <= 0 || perHarvest(r) is not (> 0 and var each) || lk.Data.Get("FarmingRecipe", r.Id) is not { } recipe
+                    || ActionCtx.Str(recipe.Json, "Category") is not { } kind || plots.GetValueOrDefault(kind) is not (> 0 and var mine)) continue;
+                double harvests = Math.Ceiling(count / each), planted = Math.Ceiling(harvests / perCycle), seeds = 0;
+                foreach (var c in r.Costs.Where(c => c.Item.Type == "Item" && !NextMath.IsTool(c)))
+                    seeds += Math.Max(0, planted * c.Quantity - InBank(c.Item.Id)) is > 0 and var shortBy ? shortBy * (UnitHours(c.Item.Id) ?? double.PositiveInfinity) : 0;
+                double hours = NextMath.GrowHours(harvests, perCycle, cycle, mine) + seeds;
+                if (double.IsFinite(hours) && (best is null || hours < best.Hours)) best = new Timing(hours, r.Name, null, kind, planted * cycle, mine);
             }
             return best;
         }
 
-        private (double, string?, string?)? ItemHours(string item, double count)
+        private static string? SkillEntity(string key) => CalcView.SkillKeys.FirstOrDefault(s => s.Key == key).Entity;
+
+        private Timing? Quickest(IEnumerable<CalcRowDto> rows, string key, Func<CalcRowDto, double> perHour, double count)
         {
-            (double Hours, string? How, string? Activity)? best = null;
-            foreach (var e in calc.Producers(item).Where(e => e.Unlocked && !Passive(e.Skill)))
+            Timing? best = null;
+            foreach (var r in rows.Where(NextMath.LeaveRunning))
+            {
+                if (perHour(r) is not (> 0 and var rate) || NextMath.MaterialHours(r, InBank, UnitHours) is not { } wait) continue;
+                double hours = count / rate * (1 + wait);
+                if (best is null || hours < best.Hours) best = new Timing(hours, r.Name, $"{key}|{r.Id}");
+            }
+            return best;
+        }
+
+        /// <param name="only">Calculator key of the only skill that counts (null: any).</param>
+        private Timing? ItemHours(string item, double count, string? only)
+        {
+            if (only == "farming")
+                return Grow(r => r.Items.Any(i => i.Item.Id == item), r => r.Items.Where(i => i.Item.Id == item).Sum(i => i.Quantity * i.Chance), count);
+            Timing? best = null;
+            foreach (var e in calc.Producers(item).Where(e => e.Unlocked && !Passive(e.Skill) && (only is null || e.Skill == only)))
                 if (Table(e.Skill) is { } t && Quickest(t.Rows.Where(r => r.Id == e.RowId), e.Skill,
                         r => r.Items.Where(i => i.Item.Id == item && double.IsFinite(i.PerHour)).Sum(i => i.PerHour), count) is { } q
-                    && (best is null || q.Item1 < best.Value.Hours)) best = q;
+                    && (best is null || q.Hours < best.Hours)) best = q;
             return best;
         }
 
         private CombatDto? fights;
         private bool noFights;
 
-        private (double, string?, string?)? KillHours(IReadOnlyList<string> enemies, string? style, string? stance, double count)
+        private Timing? KillHours(IReadOnlyList<string> enemies, string? style, string? stance, double count)
         {
             if (stance is not null || Fights() is not { } f || (style is not null && (Style() is not { } mine || Skills.Name(mine) != Skills.Name(style)))) return null;
             var best = f.Enemies.Where(e => enemies.Contains(e.Id) && e.Risk != "deadly" && e.Values.GetValueOrDefault("kills") is > 0)
                 .MaxBy(e => e.Values.GetValueOrDefault("kills"));
-            return best is null ? null : (count / best.Values.GetValueOrDefault("kills")!.Value, best.Name, $"fight|{best.Id}");
+            return best is null ? null : new Timing(count / best.Values.GetValueOrDefault("kills")!.Value, best.Name, $"fight|{best.Id}");
         }
 
         private string? Style()

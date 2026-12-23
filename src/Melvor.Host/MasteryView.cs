@@ -120,9 +120,13 @@ internal sealed class MasteryView(Lookups lk, SaveWatcher? save, EnemyView enemi
         return new MasteryCategoryDto(id, cat?.DisplayName ?? Skills.Name(id), cat?.Icon, basePoints, taskCount, done);
     }
 
+    /// <summary>What the game data carries on every Woodcutting task instead of a description (0.11.9): the goal says more.</summary>
+    private const string PlaceholderDescription = "This is a custom description for a custom task";
+
     private MasteryTaskDto TaskDto(GameObject task, MasteryTaskInfo? info, Func<string, bool> hasUnfound)
     {
         string? custom = task.Json.TryGetProperty("CustomDescription", out var cd) && cd.ValueKind == JsonValueKind.String ? cd.GetString() : null;
+        if (custom == PlaceholderDescription) custom = null;
         var reqs = Requirements(task, info);
         string name = !string.IsNullOrEmpty(custom) ? Lookups.PlainText(custom)!
             : string.Join(" · ", reqs.Select(r => r.Label));
@@ -161,6 +165,23 @@ internal sealed class MasteryView(Lookups lk, SaveWatcher? save, EnemyView enemi
         if (Str(d, "Enemy") is { } id) return Data.Get("Enemy", id) is { } one ? [one] : [];
         var conds = d.TryGetProperty("Conditions", out var c) ? c : default;
         return Data.OfType("Enemy").Where(e => lk.Locations.AreasOf(e.Id).Count > 0 && enemies.MatchesEnemyConditions(e, conds));
+    }
+
+    /// <summary>
+    /// What a task's goal counts ("CookRecipe", "RanchingAnimalStatistic"), the recipe it names, and whether it counts what
+    /// comes out instead of the actions. Recipes of two skills and items can share an id (a teak tree to cut and one to grow).
+    /// </summary>
+    public (string? Type, string? Recipe, bool CountsOutput) GoalOf(string taskId)
+    {
+        if (Data.Get("MasteryGuildTask", taskId) is not { } task) return default;
+        foreach (string key in new[] { "Goal", "ConditionGoal" })
+            if (task.Json.TryGetProperty(key, out var goal) && goal.ValueKind == JsonValueKind.Object && Str(goal, "Type") is { } type)
+            {
+                bool has = goal.TryGetProperty("Data", out var d) && d.ValueKind == JsonValueKind.Object;
+                return (Skills.Name(type), has ? Str(d, "Recipe") : null,
+                    has && d.TryGetProperty("UseOutputQuantity", out var o) && o.ValueKind == JsonValueKind.True);
+            }
+        return default;
     }
 
     /// <summary>

@@ -42,6 +42,13 @@ internal sealed class AwayView(Lookups lk, SaveWatcher? save, CalcView calc, Liv
 
     private double Bank(string item) => save?.Bank.GetValueOrDefault(item) ?? 0;
 
+    /// <summary>How much of a currency you have; no limit when the save can't say.</summary>
+    private double Wallet(string currency)
+    {
+        try { return save?.Current?.ReadWallet() is { Count: > 0 } w ? w.GetValueOrDefault(currency) : double.PositiveInfinity; }
+        catch (Exception e) when (e is IOException or InvalidDataException) { return double.PositiveInfinity; }
+    }
+
     private AwayNowDto? Now(double hours)
     {
         if (live.Get() is not { Kind: not "idle" } l) return null;
@@ -68,14 +75,15 @@ internal sealed class AwayView(Lookups lk, SaveWatcher? save, CalcView calc, Liv
 
     private AwayNowDto Fight(LiveDto l, CalcRowDto row, double hours)
     {
-        // Food is what stops a fight; ammo and runes are partly equipped, which the bank doesn't show.
-        var food = row.Costs.FirstOrDefault(c => c.When == "eaten" && c.PerHour > 0);
-        double lasts = food is null ? hours : Math.Min(hours, Bank(food.Item.Id) / food.PerHour);
+        // Food and prayer points are what a fight runs on; ammo and runes are partly equipped, which the bank doesn't show.
+        var limit = row.Costs.Where(c => c.PerHour > 0 && c.When is ("eaten" or "prayers"))
+            .Select(c => (Cost: c, Lasts: (c.Item.Type == "Currency" ? Wallet(c.Item.Id) : Bank(c.Item.Id)) / c.PerHour)).OrderBy(c => c.Lasts).FirstOrDefault();
+        double lasts = limit.Cost is null ? hours : Math.Min(hours, limit.Lasts);
         var skills = (l.SkillXp ?? []).Select(s => new AwaySkillDto(SkillRef(s.Entity), s.Level,
             Math.Max(s.Level, ExperienceTable.LevelFromXp(s.Xp + s.XpPerHour * lasts, 99)), s.XpPerHour * lasts)).ToList();
         return new AwayNowDto(l.ActionName ?? l.EntityName, l.ActionIcon ?? l.EntityIcon, l.EntityName, lasts, NextMath.Value(row, "kills") * lasts, skills,
             Made(row, row.Items.Where(i => double.IsFinite(i.PerHour)).GroupBy(i => i.Item.Id).ToDictionary(g => g.Key, g => g.Sum(i => i.PerHour) * lasts, StringComparer.Ordinal)),
-            food is not null && lasts < hours - 1e-6 ? food.Item : null, row.Risk == "deadly");
+            limit.Cost is not null && lasts < hours - 1e-6 ? limit.Cost.Item : null, row.Risk == "deadly");
     }
 
     /// <summary>What it made, the most valuable first.</summary>

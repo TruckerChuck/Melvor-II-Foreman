@@ -409,7 +409,7 @@ internal sealed class PlannerView(Lookups lk, SaveWatcher? save, CalcView calc, 
     }
 
     /// <summary>Farming category id → plots the save has unlocked in it.</summary>
-    private Dictionary<string, int> UnlockedPlots()
+    internal Dictionary<string, int> UnlockedPlots()
     {
         var counts = new Dictionary<string, int>(StringComparer.Ordinal);
         foreach (var p in save?.Current?.ReadFarmingPlots() ?? [])
@@ -531,6 +531,9 @@ internal sealed class PlannerView(Lookups lk, SaveWatcher? save, CalcView calc, 
         return new PlanTaskDto(task.Id, task.Name, SkillRef(skill), task.Points, MasteryGoals(skill, task));
     }
 
+    private static readonly HashSet<string> Uncounted = new(StringComparer.Ordinal)
+        { "ArtisanPreserveItem", "PreserveCookingItem", "PreserveHerbloreItem", "RanchingAnimalStatistic", "AstrologyEventStatistic" };
+
     /// <summary>A Mastery Guild task's unfinished requirements as plan goals.</summary>
     internal IReadOnlyList<PlanGoalDto> MasteryGoals(string skill, MasteryTaskDto task)
     {
@@ -541,6 +544,10 @@ internal sealed class PlannerView(Lookups lk, SaveWatcher? save, CalcView calc, 
         string Id() => $"{group}#{n++}";
         string? taskSkill = calc.SkillKey(skill);
         var fight = mastery.CombatGoal(task.Id);
+        var (goalType, goalRecipe, countsOutput) = mastery.GoalOf(task.Id);
+        // The recipe as the task's own skill knows it: ids are shared with items and other skills' recipes.
+        string? ownType = taskSkill is null || goalRecipe is null ? null : calc.SourceType(taskSkill);
+        if (ownType is null || lk.Data.Get(ownType, goalRecipe!) is null || lk.Skills.SkillOf(ownType, goalRecipe!) != skill) goalRecipe = null;
         foreach (var r in task.Requirements)
         {
             if (r.Met == true) continue;
@@ -581,6 +588,20 @@ internal sealed class PlannerView(Lookups lk, SaveWatcher? save, CalcView calc, 
                 foreach (var t in techs.Where(t => Melvor.Core.Saves.MoreProgressReader.TechniqueLevel(t.Xp, t.Cap) < nt.Level && t.Cap >= nt.Level)
                     .OrderBy(t => want - t.Xp).Take(Math.Max(0, nt.Count - have)))
                     goals.Add(new PlanGoalDto(Id(), "technique", Target: nt.Level, Label: r.Label, Group: group, GroupLabel: groupLabel, Technique: t.Id));
+                continue;
+            }
+            // Counted by something no goal stands for: materials saved, hours an animal lived, events seen in the sky.
+            if (r.Kind != "trigger" && goalType is not null && Uncounted.Contains(goalType))
+            {
+                goals.Add(new PlanGoalDto(Id(), "note", Text: r.Label + progress, Group: group, GroupLabel: groupLabel));
+                continue;
+            }
+            if (r.Kind == "goal" && goalRecipe is not null && remaining is > 0)
+            {
+                goals.Add(countsOutput && lk.Index.MainOutputOf(ownType!, goalRecipe) is { } made
+                    ? new PlanGoalDto(Id(), "item", Item: made, Quantity: Math.Ceiling(remaining.Value), UseBank: false, Label: r.Label, Group: group, GroupLabel: groupLabel)
+                    : new PlanGoalDto(Id(), "action", Skill: taskSkill, RowId: goalRecipe, RowName: lk.Data.Get(ownType!, goalRecipe)?.DisplayName ?? r.Ref?.Name,
+                        Count: Math.Ceiling(remaining.Value), Label: r.Label, Group: group, GroupLabel: groupLabel));
                 continue;
             }
             string? rowSkill = r.Ref is { } rf && CalcSourceTypes.Contains(rf.Type) && lk.Skills.SkillOf(rf.Type, rf.Id) is { } ent ? calc.SkillKey(ent) : null;

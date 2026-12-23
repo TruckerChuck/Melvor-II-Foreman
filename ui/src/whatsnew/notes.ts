@@ -35,7 +35,11 @@ export const WHATS_NEW: WhatsNew = {
     },
     {
       heading: "Fixed",
-      items: ["The Planner can time \"cut N trees\" goals. It used to say no woodcutting action was usable."],
+      items: [
+        "The Planner can time \"cut N trees\" goals. It used to say no woodcutting action was usable.",
+        "Guild tasks in the Planner go to the right skill: \"harvest teak trees\" grows them instead of chopping them, \"burn willow logs\" burns them, and tasks about saved materials or an animal's age are no longer planned as items to collect.",
+        "Woodcutting's guild tasks show what they ask for instead of a placeholder text.",
+      ],
     },
   ],
 };

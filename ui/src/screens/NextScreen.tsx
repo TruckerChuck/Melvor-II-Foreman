@@ -193,7 +193,7 @@ function levelMove(l: NextLevel, hours: number): Move {
 function From({ source }: { source: NextSource }) {
   return (
     <span className="next-from">
-      From <ObjectRefChip objectRef={source.from} />
+      From {source.from.type === "ShopPurchase" ? "the shop" : <ObjectRefChip objectRef={source.from} />}
       {source.skill ? ` (${source.skill.name})` : ""}
       {source.deadly ? <span className="risk risk--deadly">Can kill you</span> : null}
     </span>
@@ -217,7 +217,7 @@ function RankRow({ r }: { r: NextRank }) {
         <SkillName icon={r.skillRef.icon} name={`${r.skillRef.name}: ${r.rank}`} />
         <span className="live-sub">
           {r.pointsNeeded} {r.pointsNeeded === 1 ? "point" : "points"}
-          {r.hours !== undefined ? `, about ${formatHours(r.hours)}` : ", can't be timed"}
+          {r.hours !== undefined ? `, about ${formatHours(r.hours)}${r.skill === "MelvorBase:Farming" ? " to grow" : ""}` : ", can't be timed"}
         </span>
       </button>
       {open ? (

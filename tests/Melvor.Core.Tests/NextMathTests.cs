@@ -70,6 +70,26 @@ public class NextMathTests
     }
 
     [Fact]
+    public void Crops_take_whole_growing_cycles()
+    {
+        Assert.Equal(16, NextMath.GrowHours(harvests: 1, perCycle: 1, cycleHours: 16, plots: 6));
+        Assert.Equal(160, NextMath.GrowHours(10, 1, 16, 1));
+        Assert.Equal(32, NextMath.GrowHours(10, 1, 16, 6));
+        Assert.Equal(24, NextMath.GrowHours(6, 4, 12, 1)); // a crop that regrows: four harvests a planting
+    }
+
+    [Fact]
+    public void Growing_tasks_run_side_by_side()
+    {
+        GrowingTask<string> teak = new("teak", 2, 16, "trees", 16, 1), oak = new("oak", 2, 10, "trees", 10, 1), corn = new("corn", 2, 12, "crops", 24, 2);
+        // Trees and crops grow at the same time: as long as the slower of the two.
+        Assert.Equal(12, NextMath.ToRankGrowing([teak, oak, corn], 4)!.Value.Hours);
+        // Two trees on one plot come after each other.
+        Assert.Equal(26, NextMath.ToRankGrowing([teak, oak, corn], 6)!.Value.Hours);
+        Assert.Null(NextMath.ToRankGrowing([teak, oak], 5));
+    }
+
+    [Fact]
     public void Away_goes_level_by_level()
     {
         // 100 XP an hour at level 1, 200 from level 2 on; level 2 at 100 XP, level 3 at 500.

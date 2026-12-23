@@ -15,6 +15,9 @@ internal sealed record BestRates(CalcRowDto? XpRow, double Xp, CalcRowDto? GpRow
 /// <summary>A task that can be timed: its points, hours, and the activity it shares with others (null: none).</summary>
 internal sealed record TimedTask<T>(T Task, int Points, double Hours, string? Activity);
 
+/// <summary>A task that grows by itself: its hours with every plot of its kind on it, and the plot hours it takes (Kind null: it needs no plot).</summary>
+internal sealed record GrowingTask<T>(T Task, int Points, double Hours, string? Kind, double PlotHours, int Plots);
+
 /// <summary>
 /// The arithmetic behind "What next" and "While you're away", on calculator rows alone (no save, no game data), so it can
 /// be tested on its own.
@@ -99,6 +102,30 @@ internal static class NextMath
         }
         return (hours, picked.OrderBy(t => t.Hours).Select(t => t.Task).ToList());
     }
+
+    /// <summary>
+    /// The same for tasks that grow side by side in plots: the ones done soonest until they give enough points. They take as
+    /// long as the slowest of them, or as long as the busiest kind of plot needs for all of its tasks.
+    /// </summary>
+    public static (double Hours, List<T> Tasks)? ToRankGrowing<T>(IReadOnlyList<GrowingTask<T>> tasks, int needed)
+    {
+        if (needed <= 0) return null;
+        var picked = new List<GrowingTask<T>>();
+        int points = 0;
+        foreach (var t in tasks.Where(t => t.Points > 0).OrderBy(t => t.Hours).ThenByDescending(t => t.Points))
+        {
+            if (points >= needed) break;
+            points += t.Points;
+            picked.Add(t);
+        }
+        if (points < needed) return null;
+        double busiest = picked.Where(t => t.Kind is not null && t.Plots > 0).GroupBy(t => t.Kind).Select(g => g.Sum(t => t.PlotHours / t.Plots)).DefaultIfEmpty(0).Max();
+        return (Math.Max(busiest, picked.Max(t => t.Hours)), picked.Select(t => t.Task).ToList());
+    }
+
+    /// <summary>Hours to harvest a crop some times: whole growing cycles, on every plot of its kind.</summary>
+    public static double GrowHours(double harvests, double perCycle, double cycleHours, int plots) =>
+        Math.Ceiling(harvests / (Math.Max(1, perCycle) * plots)) * cycleHours;
 
     /// <summary>What a row does over some hours, level by level, stopping when the bank runs out of something it spends.</summary>
     internal sealed record Run(double Hours, double Xp, int FromLevel, int ToLevel, IReadOnlyDictionary<string, double> Made, string? OutOf, bool Deadly);

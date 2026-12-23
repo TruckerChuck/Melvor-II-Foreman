@@ -4,6 +4,22 @@ public static class BankReader
 {
     public const string BankEntity = "MelvorBase:Bank";
     public const string InventoryComponent = "Inventory";
+    public const string WalletComponent = "Wallet";
+
+    /// <summary>Currency id → amount (CurrencyWalletComponent.WriteTo: count × (amount, id)). Prayer points are here too.</summary>
+    public static Dictionary<string, long> ReadWallet(this SaveFile save)
+    {
+        var amounts = new Dictionary<string, long>(StringComparer.Ordinal);
+        if (!save.HasComponent(BankEntity, WalletComponent)) return amounts;
+        using var r = save.OpenComponent(BankEntity, WalletComponent);
+        int n = r.ReadInt32();
+        for (int i = 0; i < n; i++)
+        {
+            long amount = r.ReadInt64();
+            amounts[r.ReadString()] = amount;
+        }
+        return amounts;
+    }
 
     /// <summary>
     /// Item id → total quantity in the bank (BankInventoryComponent.ReadFrom → tabs →

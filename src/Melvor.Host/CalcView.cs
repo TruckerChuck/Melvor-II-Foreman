@@ -95,6 +95,15 @@ internal sealed class CalcView(Lookups lk, SaveWatcher? save)
     }
 
     /// <summary>A copy of the player's modifiers to add calculator options (bait…) to.</summary>
+    /// <summary>The XP bonus on a skill trained by fighting (0.1: +10%), with something added; those have no calculator to run again.</summary>
+    internal double CombatXpBonus(string entity, Action<ModifierSet>? extra = null)
+    {
+        var mods = Copy(Load().Mods);
+        extra?.Invoke(mods);
+        return mods.Query("MelvorBase:Experience", "PercentXPGained", new HashSet<string> { ModifierSet.ComponentKey(entity, "Experience") },
+            new HashSet<string> { ModifierSet.ComponentKey(CombatFight.Entity, "ExperienceGain") }, "GlobalPercentXpGained").Total;
+    }
+
     private static ModifierSet Copy(ModifierSet mods)
     {
         var copy = new ModifierSet();
