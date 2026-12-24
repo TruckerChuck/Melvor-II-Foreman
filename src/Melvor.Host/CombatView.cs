@@ -108,6 +108,35 @@ internal sealed class CombatView(Lookups lk, EnemyView enemies, SaveWatcher? sav
         return style;
     }
 
+    /// <summary>
+    /// The save's gear in a stance: as it is when the weapon you have on allows it, else with the strongest melee weapon you
+    /// own that does. Null when none does (other styles need ammo or a spell too, so those aren't tried).
+    /// </summary>
+    internal CombatRequest? InStance(string stance, IEnumerable<string> owned, Func<string, bool> canEquip)
+    {
+        const string slot = "MelvorBase:Weapon";
+        var gear = save?.Current?.ReadEquipment()?.Slots.Where(s => s.ItemId is not null && !s.IsOccupied).ToDictionary(s => s.SlotId, s => s.ItemId!) ?? [];
+        bool Allows(Dictionary<string, string> g) => CombatFight.Stances(Data, new CombatLoadout(g, null, null, [], null)).Contains(stance);
+        if (Allows(gear)) return new CombatRequest(null, stance, null, null, null);
+        if (Data.Get("AttackStance", stance) is not { } st || ActionCtx.Str(st.Json, "CombatStyle") != "MelvorBase:Melee") return null;
+        Dictionary<string, string>? best = null;
+        double strongest = 0;
+        foreach (string id in owned)
+        {
+            if (Data.Get("Item", id) is not { } item || !item.Json.TryGetProperty("Capabilities", out var caps) || caps.ValueKind != JsonValueKind.Object
+                || !caps.TryGetProperty("MelvorBase:Equipment", out var eq) || eq.ValueKind != JsonValueKind.Object || ActionCtx.Str(eq, "Type") != slot) continue;
+            var with = new Dictionary<string, string>(gear) { [slot] = id };
+            if (eq.TryGetProperty("OccupiesSlots", out var o) && o.ValueKind == JsonValueKind.Array)
+                foreach (var s in o.EnumerateArray()) with.Remove(s.GetString() ?? "");
+            if (!Allows(with) || !eq.TryGetProperty("Stats", out var stats) || !stats.TryGetProperty("PowerRatings", out var p) || p.ValueKind != JsonValueKind.Array) continue;
+            double interval = stats.TryGetProperty("Stats", out var list) && list.ValueKind == JsonValueKind.Array
+                ? list.EnumerateArray().Where(x => ActionCtx.Str(x, "Stat") == "MelvorBase:AttackInterval").Sum(x => ActionCtx.Num(x, "Value")) : 0;
+            double power = p.EnumerateArray().Sum(x => ActionCtx.Num(x, "Value")) / Math.Max(1000, interval);
+            if (power > strongest && canEquip(id)) (best, strongest) = (with, power);
+        }
+        return best is null ? null : new CombatRequest(best, stance, null, null, null);
+    }
+
     internal Resolved Resolve(CombatRequest req, IReadOnlyDictionary<string, string?>? combatToolbelt = null)
     {
         var current = save?.Current;
@@ -176,7 +205,8 @@ internal sealed class CombatView(Lookups lk, EnemyView enemies, SaveWatcher? sav
     /// The player's stats and one tick-by-tick fight per enemy. <paramref name="progress"/> gets (fights done, total)
     /// as they finish (from worker threads); <paramref name="cancel"/> stops between fights.
     /// </summary>
-    public CombatDto Compute(CombatRequest req, CancellationToken cancel = default, Action<int, int>? progress = null)
+    /// <param name="rough">A fifth of the kills per enemy: for how long something takes, not for what a table shows.</param>
+    public CombatDto Compute(CombatRequest req, CancellationToken cancel = default, Action<int, int>? progress = null, bool rough = false)
     {
         var clock = Stopwatch.StartNew();
         var resolved = Resolve(req);
@@ -209,7 +239,7 @@ internal sealed class CombatView(Lookups lk, EnemyView enemies, SaveWatcher? sav
             {
                 var exact = CombatFight.Fight(Data, enemyList[i], levels, loadout, mods, areas[i], cl[i], imbuement);
                 results[i] = CombatFight.Simulate(exact, new CombatSetupInput(Data, levels, loadout, mods, enemyList[i], areas[i], combatFood, imbuement,
-                    Toolbelt: resolved.Toolbelt), SimKills, SimHours, cancel: cancel);
+                    Toolbelt: resolved.Toolbelt), rough ? SimKills / 5 : SimKills, rough ? SimHours / 5 : SimHours, cancel: cancel);
             }
             catch (OperationCanceledException) when (cancel.IsCancellationRequested) { throw; }
             catch (Exception) { }
@@ -236,7 +266,7 @@ internal sealed class CombatView(Lookups lk, EnemyView enemies, SaveWatcher? sav
                 Col("deaths", "Deaths / h", "number", true),
             ],
             rows.OfType<CombatEnemyRowDto>().ToList(), NotModelled, clock.Elapsed.TotalMilliseconds);
-        lock (_cacheLock) { _lastSignature = signature; _last = dto; }
+        if (!rough) lock (_cacheLock) { _lastSignature = signature; _last = dto; }
         return dto;
     }
 

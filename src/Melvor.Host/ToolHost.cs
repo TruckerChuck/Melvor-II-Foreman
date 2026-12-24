@@ -172,7 +172,7 @@ public static class ToolHost
         api.MapGet("/quests", () => quests.List());
         api.MapGet("/live", () => live.Get());
         api.MapGet("/money", () => money.Get());
-        // What next: the quickest wins from the save (gear, levels, guild ranks, shop); 404 without a save. Takes a few seconds.
+        // What next: the next goals from the save (gear, levels, guild ranks, shop); 404 without a save. Takes a few seconds.
         api.MapGet("/next", () => next.Get() is { } n ? Results.Ok(n) : Results.NotFound());
         // While you're away: the current activity over ?hours= (at most 24), and what to leave running (?skill= ranks by its XP, else GP).
         api.MapGet("/away", (double? hours, string? skill) =>
@@ -193,6 +193,9 @@ public static class ToolHost
             mastery.Detail(GameData.Qualify("MelvorBase", skill)) is { } d ? Results.Ok(d) : Results.NotFound());
         api.MapGet("/calc/{skill}", (string skill, HttpRequest req) =>
             calc.Table(skill, req.Query.ToDictionary(q => q.Key, q => (string?)q.Value.ToString())) is { } t ? Results.Ok(t) : Results.NotFound());
+
+        // The fastest way from the save's XP to level ?to= of the skill, materials counted (404: no save, passive skill, or a level you have).
+        api.MapGet("/calc/{skill}/route", (string skill, int to) => next.Route(skill, to) is { } r ? Results.Ok(r) : Results.NotFound());
 
         // Every item for each toolbelt slot of the skill: what it does and where to get it.
         api.MapGet("/calc/{skill}/gear", (string skill) => next.Gear(skill) is { } g ? Results.Ok(g) : Results.NotFound());

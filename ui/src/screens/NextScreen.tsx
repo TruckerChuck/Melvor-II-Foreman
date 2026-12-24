@@ -1,10 +1,11 @@
 import { useMemo, useState, type ReactNode } from "react";
 import { api } from "../api/client";
-import type { NextLevel, NextRank, NextSource, NextTool, WhatNext } from "../api/types";
+import type { NextLevel, NextRank, NextTool, WhatNext } from "../api/types";
 import { AddToPlanButton } from "../components/AddToPlanButton";
 import { BusyBar } from "../components/BusyBar";
 import { ItemIcon } from "../components/ItemIcon";
 import { ObjectRefChip } from "../components/ObjectRefChip";
+import { SourceNote } from "../components/SourceNote";
 import { useGameData } from "../data/GameDataContext";
 import { useFetch } from "../data/useFetch";
 import { formatHours, formatNumber } from "../lib/format";
@@ -21,13 +22,21 @@ interface Move {
   key: string;
   icon?: string;
   title: string;
+  /** A level to get to: the title opens the fastest way there. */
+  level?: NextLevel;
   when: string;
   worth: number;
   hours: number;
   body: ReactNode;
 }
 
-export function NextScreen({ hostConnected }: { hostConnected: boolean }) {
+interface NextScreenProps {
+  hostConnected: boolean;
+  /** Opens the skill's calculator (its key) on the fastest way to a level. */
+  onOpenLevel: (skill: string, level: number) => void;
+}
+
+export function NextScreen({ hostConnected, onOpenLevel }: NextScreenProps) {
   const { version } = useGameData();
   // The game writes the save every few seconds and this takes a while: worked out for the save, then again when asked.
   const save = version.split("@")[0];
@@ -66,7 +75,7 @@ export function NextScreen({ hostConnected }: { hostConnected: boolean }) {
       <header className="screen-header">
         <div>
           <h1 className="screen-title">What next</h1>
-          <p className="screen-subtitle">Your quickest wins, measured with your own rates. Anything that can kill you while you're away is marked.</p>
+          <p className="screen-subtitle">Your next goals, quickest first, timed with your own rates. Anything that can kill you while you're away is marked.</p>
         </div>
         <button type="button" className="btn btn--small" data-help="next.refresh" disabled={next.loading} onClick={() => setAsked((a) => a + 1)}>
           {next.loading ? "Working it out…" : "Work it out again"}
@@ -75,14 +84,14 @@ export function NextScreen({ hostConnected }: { hostConnected: boolean }) {
       <div className="next-scroll">
         <section data-help="next.top">
           <h2 className="next-heading">Start with these</h2>
-          {top.length === 0 ? <p className="empty-inline">No quick wins right now: you're wearing the best you can get.</p> : null}
+          {top.length === 0 ? <p className="empty-inline">No goals close by right now, and you're wearing the best you can get.</p> : null}
           <ol className="next-moves">
             {top.map((m) => (
               <li key={m.key} className="next-move">
                 <ItemIcon icon={m.icon} name={m.title} size={30} />
                 <div>
                   <div className="next-move-title">
-                    {m.title} <span className="live-sub">{m.when}</span>
+                    {m.level ? <LevelLink l={m.level} onOpen={onOpenLevel} text={m.title} /> : m.title} <span className="live-sub">{m.when}</span>
                   </div>
                   {m.body}
                 </div>
@@ -110,17 +119,19 @@ export function NextScreen({ hostConnected }: { hostConnected: boolean }) {
         </section>
 
         {n.levels.length > 0 ? (
-          <Table
-            title="A few levels away"
-            head={["Level", "Opens", "XP / h", "Now", "Takes about"]}
-            rows={n.levels.map((l) => [
-              <SkillName key="s" icon={l.skillRef.icon} name={`${l.skillRef.name} ${l.level}`} />,
-              l.action,
-              formatNumber(Math.round(l.xp)),
-              `${formatNumber(Math.round(l.xpNow))} (${l.was})`,
-              l.hours !== undefined ? formatHours(l.hours) : "—",
-            ])}
-          />
+          <section data-help="next.levels">
+            <h2 className="next-heading">A few levels away</h2>
+            <p className="next-line live-sub">Click one for the fastest way there.</p>
+            {n.levels.map((l) => (
+              <div key={`${l.skill}${l.level}`} className="next-level">
+                <span className="next-skill">
+                  <ItemIcon icon={l.skillRef.icon} name={l.skillRef.name} size={16} /> <LevelLink l={l} onOpen={onOpenLevel} text={`${l.skillRef.name} to ${l.level}`} />
+                </span>
+                <LevelGain l={l} />
+                <span className="route-time">{formatHours(l.hours)}</span>
+              </div>
+            ))}
+          </section>
         ) : null}
 
         {n.wear.length > 0 ? <Tools title="Put these on: you own them" tools={n.wear} owned /> : null}
@@ -153,7 +164,7 @@ function gains({ xpGain, gpGain }: { xpGain: number; gpGain: number }): string {
   return gpGain <= -0.005 && xp ? `${xp}, ${percent(-gpGain)} less GP` : xp || "—";
 }
 
-/** Every quick win, best first: how much better it makes things for the time it takes. */
+/** Every goal, best first: how much better it makes things for the time it takes. */
 function ranked(n: WhatNext): Move[] {
   const worthOf = (t: { xpGain: number; gpGain: number }) => Math.max(t.xpGain, t.gpGain);
   const moves: Move[] = [];
@@ -169,11 +180,10 @@ function ranked(n: WhatNext): Move[] {
     moves.push({
       key: `get|${t.item.id}`, icon: t.item.icon, title: `Get ${t.item.name}`, when: t.usedUp ? "gets used up" : `about ${formatHours(t.source.hours)}`,
       worth: worthOf(t) * (t.usedUp ? USED_UP : 1), hours: t.source.hours,
-      body: <p className="next-line">{gains(t)} in {t.skillRef.name}{t.usedUp ? " while it lasts" : ""}. <From source={t.source} /></p>,
+      body: <p className="next-line">{gains(t)} in {t.skillRef.name}{t.usedUp ? " while it lasts" : ""}. <SourceNote source={t.source} /></p>,
     });
   }
-  for (const l of n.levels)
-    if (l.hours !== undefined) moves.push(levelMove(l, l.hours));
+  for (const l of n.levels) moves.push(levelMove(l));
   for (const r of n.ranks)
     if (r.hours !== undefined && worthOf(r) >= 0.005)
       moves.push({
@@ -183,20 +193,44 @@ function ranked(n: WhatNext): Move[] {
   return moves.sort((a, b) => b.worth / (b.hours + SETTLE_HOURS) - a.worth / (a.hours + SETTLE_HOURS));
 }
 
-function levelMove(l: NextLevel, hours: number): Move {
+function levelMove(l: NextLevel): Move {
   return {
-    key: `level|${l.skill}`, icon: l.skillRef.icon, title: `${l.skillRef.name} to ${l.level}`, when: `about ${formatHours(hours)}`, worth: l.xp / l.xpNow - 1, hours,
-    body: <p className="next-line">Opens {l.action}: {formatNumber(Math.round(l.xp))} XP an hour, up from {formatNumber(Math.round(l.xpNow))}.</p>,
+    key: `level|${l.skill}|${l.level}`, icon: l.skillRef.icon, title: `Get ${l.skillRef.name} to ${l.level}`, level: l, when: `about ${formatHours(l.hours)}`, hours: l.hours,
+    worth: Math.max(l.train ? l.train.xp / l.train.xpNow - 1 : 0, ...l.items.map((t) => Math.max(t.xpGain, t.gpGain) * (t.usedUp ? USED_UP : 1))),
+    body: <LevelGain l={l} />,
   };
 }
 
-function From({ source }: { source: NextSource }) {
+/** What a level is good for: the faster training it opens and the items it lets you get. */
+function LevelGain({ l }: { l: NextLevel }) {
   return (
-    <span className="next-from">
-      From {source.from.type === "ShopPurchase" ? "the shop" : <ObjectRefChip objectRef={source.from} />}
-      {source.skill ? ` (${source.skill.name})` : ""}
-      {source.deadly ? <span className="risk risk--deadly">Can kill you</span> : null}
-    </span>
+    <div>
+      {l.train ? (
+        <p className="next-line">
+          Opens {l.train.action}: {formatNumber(Math.round(l.train.xp))} XP an hour, up from {formatNumber(Math.round(l.train.xpNow))}.
+        </p>
+      ) : null}
+      {l.items.length > 0 ? (
+        <p className="next-line">
+          Lets you get{" "}
+          {l.items.slice(0, 5).map((t, i) => (
+            <span key={t.item.id}>
+              {i > 0 ? ", " : ""}
+              <ObjectRefChip objectRef={t.item} /> ({gains(t)} in {t.skillRef.name}{t.usedUp ? " while it lasts" : ""})
+            </span>
+          ))}
+          .
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+function LevelLink({ l, text, onOpen }: { l: NextLevel; text: string; onOpen: (skill: string, level: number) => void }) {
+  return (
+    <button type="button" className="next-link" title="See the fastest way there" onClick={() => onOpen(l.skill, l.level)}>
+      {text}
+    </button>
   );
 }
 
@@ -253,7 +287,7 @@ function Tools({ title, tools, owned = false }: { title: string; tools: NextTool
         <ObjectRefChip key="i" objectRef={t.item} />,
         <SkillName key="s" icon={t.skillRef.icon} name={t.skillRef.name} />,
         `${gains(t)}${t.usedUp ? " while it lasts" : ""}`,
-        owned ? (t.replaces?.name ?? "an empty slot") : t.source ? <From key="f" source={t.source} /> : "—",
+        owned ? (t.replaces?.name ?? "an empty slot") : t.source ? <SourceNote key="f" source={t.source} /> : "—",
       ])}
     />
   );

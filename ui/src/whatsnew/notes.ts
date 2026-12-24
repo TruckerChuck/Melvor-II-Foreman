@@ -21,37 +21,35 @@ export interface WhatsNew {
 }
 
 export const WHATS_NEW: WhatsNew = {
-  version: "1.1.2",
-  title: "Melvor II Foreman 1.1.2",
-  intro: "New: the app tells you what to do next, and what to leave running.",
+  version: "1.2.0",
+  title: "Melvor II Foreman 1.2.0",
+  intro: "New: click a level on What next to see the fastest way there.",
   sections: [
     {
-      heading: "Fixed in 1.1.2",
-      tone: "hotfix",
-      items: ["While you're away says which number is the total and which is an hour: \"276 kills in all, 122 an hour\"."],
-    },
-    {
-      heading: "Fixed in 1.1.1",
-      items: ["In a dungeon, Live & Stats and While you're away showed the numbers of some other, much harder enemy. They now show whole runs of the dungeon: runs an hour, XP, chests, food, prayer points and whether it can kill you."],
-    },
-    {
-      heading: "New in 1.1.1",
-      items: ["The app updates itself: when there's a newer version as you open it, it downloads it, checks it and restarts. Turn that off at the bottom of the menu."],
-    },
-    {
+      heading: "New in 1.2.0",
       items: [
-        "What next, a new tab: your quickest wins from your save. Gear you own but aren't wearing, levels that open something faster, the closest guild ranks with their quickest tasks, and shop upgrades that pay off.",
-        "While you're away, on Live & Stats: what your character will have done when you're back, when your materials run out, and what would bring the most in that time.",
-        "Open Toolbelt in a calculator now lists where to get every piece, with the odds.",
-        "Money making and the Planner now warn about anything that can kill you while it's left running. The calculators already did.",
+        "Click a level on What next, like \"Get Herblore to 30\", and its calculator opens with the fastest way there: what to do from which level, how many, what to get first and how long it takes.",
+        "Every calculator has it on top. Type any level you like, and + Plan hands it to the Planner.",
+        "What next also tells you when a level lets you make something useful, like a better Mining potion.",
+        "Guild ranks can be timed with damage tasks and other melee stances. It tells you which of your weapons to swap to.",
       ],
     },
     {
-      heading: "Fixed",
+      heading: "Fixed in 1.2.0",
       items: [
-        "The Planner can time \"cut N trees\" goals. It used to say no woodcutting action was usable.",
-        "Guild tasks in the Planner go to the right skill: \"harvest teak trees\" grows them instead of chopping them, \"burn willow logs\" burns them, and tasks about saved materials or an animal's age are no longer planned as items to collect.",
-        "Woodcutting's guild tasks show what they ask for instead of a placeholder text.",
+        "What next picked the quickest place to get an item even if it could kill you, and then left the tip out. Now it picks the quickest safe place.",
+        "It no longer suggests gear that costs you more gold than the XP it brings.",
+        "Times count everything in your bank: with bars in the bank, you don't have to mine ore for them first.",
+      ],
+    },
+    {
+      heading: "New in 1.1",
+      items: [
+        "What next, a new tab: your next goals, from your save. Gear you own but aren't wearing, levels that open something faster, the closest guild ranks with their quickest tasks, and shop upgrades that pay off.",
+        "While you're away, on Live & Stats: what your character will have done when you're back, when your materials run out, and what would bring the most in that time.",
+        "Open Toolbelt in a calculator now lists where to get every piece, with the odds.",
+        "The app updates itself when you open it. You can turn that off at the bottom of the menu.",
+        "Money making and the Planner now warn about anything that can kill you while it's left running. The calculators already did.",
       ],
     },
   ],

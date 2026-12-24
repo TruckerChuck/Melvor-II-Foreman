@@ -260,9 +260,10 @@ internal sealed class MasteryView(Lookups lk, SaveWatcher? save, EnemyView enemi
     /// The item's equip requirements (as gear or on a toolbelt) the save doesn't meet, described ("Defence level 60");
     /// null when they are met (or unknown: no save).
     /// </summary>
-    internal string? EquipBlock(string itemId)
+    /// <param name="at">Another state to ask for, such as the save's at a higher level.</param>
+    internal string? EquipBlock(string itemId, PlayerState? at = null)
     {
-        if (State() is not { } state || Data.Get("Item", itemId) is not { } item
+        if ((at ?? State()) is not { } state || Data.Get("Item", itemId) is not { } item
             || !item.Json.TryGetProperty("Capabilities", out var caps) || caps.ValueKind != JsonValueKind.Object) return null;
         foreach (var cap in new[] { "MelvorBase:Equipment", "MelvorBase:Toolbelt" })
             if (caps.TryGetProperty(cap, out var c) && c.ValueKind == JsonValueKind.Object
