@@ -1,15 +1,18 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api } from "../api/client";
 import type { UpdateInfo, UpdateProgress } from "../api/types";
+import { loadAutoUpdate, saveAutoUpdate, takeAutoUpdate } from "../data/updates";
 
 /**
  * "A new version is available" strip under the top bar: dismiss (this session), open the releases page, or update
  * automatically after a confirmation (the app downloads and verifies the new version, with its progress in the dialog,
- * swaps it in and restarts).
+ * swaps it in and restarts). A version that is there as the app opens installs without asking, unless that's turned off.
  */
 export function UpdateBanner({ info }: { info: UpdateInfo }) {
   const [dismissed, setDismissed] = useState<string>();
-  const [confirming, setConfirming] = useState(false);
+  // This mounts with the first answer after the app opened; versions found later only show the strip.
+  const [auto] = useState(() => takeAutoUpdate(info));
+  const [confirming, setConfirming] = useState(auto);
   if (!info.available || !info.latest || dismissed === info.latest) return null;
   return (
     <div className="update-banner" role="status">
@@ -42,7 +45,7 @@ export function UpdateBanner({ info }: { info: UpdateInfo }) {
           Update automatically
         </button>
       </span>
-      {confirming ? <ConfirmUpdate info={info} onClose={() => setConfirming(false)} /> : null}
+      {confirming ? <ConfirmUpdate info={info} auto={auto} onClose={() => setConfirming(false)} /> : null}
     </div>
   );
 }
@@ -56,7 +59,7 @@ const PHASES: Record<UpdateProgress["phase"], string> = {
   failed: "Failed",
 };
 
-function ConfirmUpdate({ info, onClose }: { info: UpdateInfo; onClose: () => void }) {
+function ConfirmUpdate({ info, auto, onClose }: { info: UpdateInfo; auto: boolean; onClose: () => void }) {
   const [state, setState] = useState<"idle" | "starting" | "started">("idle");
   const [error, setError] = useState<string>();
   const [progress, setProgress] = useState<UpdateProgress>();
@@ -101,8 +104,14 @@ function ConfirmUpdate({ info, onClose }: { info: UpdateInfo; onClose: () => voi
       setState("idle");
     }
   };
+  const begun = useRef(false);
+  useEffect(() => {
+    if (!auto || begun.current) return;
+    begun.current = true;
+    void start();
+  });
   return (
-    <div className="modal-backdrop" onMouseDown={state === "idle" ? onClose : undefined}>
+    <div className="modal-backdrop update-backdrop" onMouseDown={state === "idle" ? onClose : undefined}>
       <div
         className="modal update-modal"
         role="alertdialog"
@@ -112,7 +121,7 @@ function ConfirmUpdate({ info, onClose }: { info: UpdateInfo; onClose: () => voi
       >
         <header className="modal-head">
           <h2 className="panel-title" id="update-modal-title">
-            Update to {info.latest}?
+            {state === "idle" ? `Update to ${info.latest}?` : `Updating to ${info.latest}`}
           </h2>
         </header>
         <div className="modal-body">
@@ -173,7 +182,7 @@ function InAppProgress({ progress }: { progress?: UpdateProgress }) {
   );
 }
 
-/** Sidebar footer: the app's version and the "Check for updates" switch. */
+/** Sidebar footer: the app's version, the "Check for updates" switch and whether a new version installs by itself. */
 export function UpdateSettings({
   version,
   checkUpdates,
@@ -186,6 +195,7 @@ export function UpdateSettings({
   info?: UpdateInfo;
 }) {
   const dev = !version || version.endsWith("-dev") || version.startsWith("0.0.0");
+  const [auto, setAuto] = useState(loadAutoUpdate);
   return (
     <div className="update-settings">
       <div className="update-settings-version">{version ? `Version ${dev ? "dev build" : version}` : null}</div>
@@ -193,6 +203,19 @@ export function UpdateSettings({
         <label className="update-settings-check" title="Ask GitHub once in a while whether a newer release exists">
           <input type="checkbox" checked={checkUpdates} onChange={(e) => onChange(e.target.checked)} />
           Check for updates
+        </label>
+      )}
+      {dev || !checkUpdates ? null : (
+        <label className="update-settings-check" title="A newer release found as the app opens is downloaded, checked and installed, and the app restarts">
+          <input
+            type="checkbox"
+            checked={auto}
+            onChange={(e) => {
+              saveAutoUpdate(e.target.checked);
+              setAuto(e.target.checked);
+            }}
+          />
+          Install when the app opens
         </label>
       )}
       {!dev && checkUpdates && info?.error ? <div className="update-settings-error">{info.error}</div> : null}
