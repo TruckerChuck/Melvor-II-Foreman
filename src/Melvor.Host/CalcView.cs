@@ -311,14 +311,17 @@ internal sealed class CalcView(Lookups lk, SaveWatcher? save)
             case "fishing":
             {
                 var baits = Fishing.Baits(lk.Data).ToList();
-                string? baitId = options.GetValueOrDefault("bait");
+                // The bait in use in the game counts while you have some; "off" or another one is a what-if.
+                string? baitId = options.GetValueOrDefault("bait"), saved = save?.Current?.ReadFishingBait();
+                if (saved is not null && (save?.Bank.GetValueOrDefault(saved) ?? 0) <= 0) saved = null;
                 var fmods = mods;
-                if (baitId is not null && baits.FirstOrDefault(b => b.Id == baitId) is { } bait)
+                if (baits.FirstOrDefault(b => b.Id == (baitId ?? saved)) is { } bait)
                 {
                     fmods = Copy(mods);
                     Fishing.AddBait(fmods, bait);
                 }
-                opts.Add(new CalcOptionDto("bait", "Bait", baits.Select(b => lk.Ref("Item", b.Id)).ToList(), baitId));
+                opts.Add(new CalcOptionDto("bait", "Bait", [Choice("off", "No bait"), .. baits.Select(b => lk.Ref("Item", b.Id))], baitId,
+                    saved is null ? "From save (none)" : $"From save ({lk.NameOf("Item", saved)})"));
 
                 // Priority fish: the save's per spot (the game keeps a saved one even if the rank is lost), or a what-if fish.
                 string? prioOpt = options.GetValueOrDefault("priority");

@@ -8,6 +8,7 @@ import { EffectText } from "../components/EffectText";
 import { useNavigation } from "../data/Navigation";
 import { formatFound, formatNumber, formatOwned, formatPrice } from "../lib/format";
 import { useItemDetail } from "../data/GameDataContext";
+import { ObjectRefChip } from "../components/ObjectRefChip";
 import { AddToPlanButton } from "../components/AddToPlanButton";
 import { newGoalId } from "../data/planStore";
 
@@ -228,6 +229,21 @@ export function ItemDetailScreen({ item, onShowTree, onBack }: ItemDetailScreenP
 
         {!isPet ? (
           <div className="detail-sections">
+            {detail.quests ? (
+              <section className="panel item-quests">
+                <header className="panel-head">
+                  <h2 className="panel-title">For quests</h2>
+                </header>
+                <ul className="panel-body">
+                  {detail.quests.map((q, i) => (
+                    <li key={i} className={q.done ? "is-done" : undefined}>
+                      <ObjectRefChip objectRef={q.quest} /> <span>{q.text}</span>
+                      {q.done ? <span className="live-sub"> (done)</span> : null}
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            ) : null}
             <EdgeSection
               title="How to get it"
               description="Every way the game gives this item, with where to find it."
@@ -238,7 +254,7 @@ export function ItemDetailScreen({ item, onShowTree, onBack }: ItemDetailScreenP
               title="Used in"
               description="Recipes, actions, and equipment slots that consume it."
               groups={useGroups}
-              emptyText={loaded ? "Nothing uses this item." : (error ?? "Loading…")}
+              emptyText={loaded ? (detail.quests ? "Only quests use this item." : "Nothing uses this item.") : (error ?? "Loading…")}
             />
           </div>
         ) : null}

@@ -71,6 +71,21 @@ public class NextMathTests
     }
 
     [Fact]
+    public void A_recipe_you_hold_everything_for_beats_the_way_that_is_quickest_from_nothing()
+    {
+        // Dough: stolen in 2 min each, or mixed in 1 min from flour that takes 10 min to get.
+        var flour = new ItemWay(1 / 60.0, new Dictionary<string, double> { ["flour"] = 1 });
+        ItemWay? way(string item) => item == "dough" ? new(2 / 60.0, new Dictionary<string, double>()) : new(10 / 60.0, new Dictionary<string, double>());
+        double? hours(double have) => new Stock(i => i == "flour" ? have : 0, way, i => i == "dough" ? [flour] : []).Hours([("dough", 60)]);
+        Assert.Equal(1, hours(60)!.Value, 6);
+        // Not enough flour for all of it: back to stealing.
+        Assert.Equal(2, hours(59)!.Value, 6);
+        Assert.Equal(2, hours(0)!.Value, 6);
+        // The flour is only there once.
+        Assert.Equal(1 + 2, new Stock(i => i == "flour" ? 60 : 0, way, i => i == "dough" ? [flour] : []).Hours([("dough", 60), ("dough", 60)])!.Value, 6);
+    }
+
+    [Fact]
     public void Taking_from_the_stock_leaves_less_and_asking_does_not()
     {
         var stock = Bank(_ => 10, _ => 1);

@@ -179,7 +179,8 @@ internal sealed class ItemView(Lookups lk, SaveWatcher? save)
             Equipment(i),
             Toolbelt(i),
             Contents(id),
-            Food: Food(i));
+            Food: Food(i),
+            Quests: lk.QuestNeeds.ByItem.Contains(id) ? lk.QuestNeeds.For(id, lk, save?.Current?.ReadQuests()) : null);
     }
 
     /// <summary>Food capability: base healing, combat healing per food with the save's bonuses, and its food bonuses.</summary>

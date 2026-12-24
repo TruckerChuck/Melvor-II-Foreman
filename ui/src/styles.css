@@ -9066,6 +9066,45 @@ button.sync-badge:focus-visible,
   margin: 0 0 2px;
 }
 
+.sell-row {
+  display: grid;
+  grid-template-columns: 250px minmax(0, 1fr) 96px;
+  align-items: baseline;
+  gap: 14px;
+  padding: 7px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.sell-row .next-line {
+  margin: 0 0 2px;
+}
+
+.sell-gold {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.sell-total {
+  margin: 14px 0 0;
+  font-size: 17px;
+  font-weight: 650;
+}
+
+.item-quests ul {
+  margin: 0;
+  padding: 10px 14px 14px;
+  list-style: none;
+}
+
+.item-quests li {
+  padding: 4px 0;
+}
+
+.item-quests .is-done {
+  color: var(--text-muted);
+}
+
 .route {
   margin: 14px 0;
   padding: 12px 14px;

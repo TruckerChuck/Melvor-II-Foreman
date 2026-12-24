@@ -21,25 +21,32 @@ export interface WhatsNew {
 }
 
 export const WHATS_NEW: WhatsNew = {
-  version: "1.2.0",
-  title: "Melvor II Foreman 1.2.0",
-  intro: "New: click a level on What next to see the fastest way there.",
+  version: "1.3.0",
+  title: "Melvor II Foreman 1.3.0",
+  intro: "New: Sell or keep sorts your bank into what you're done with and what you still need.",
   sections: [
     {
-      heading: "New in 1.2.0",
+      heading: "New in 1.3.0",
+      items: [
+        "Sell or keep, a new tab: everything in your bank you can sell, what it's worth and why. Something is only held back for a quest or guild task you haven't finished, something you've never made, an upgrade you haven't bought or built, or because you'd still use it.",
+        "It weighs time against gold: a pile you'd get back about as fast as you'd earn its gold goes on the sell list.",
+        "Item pages have a For quests panel: which quest wants the item, how many, and whether you've done it. Before, many quest items looked like they had no use.",
+      ],
+    },
+    {
+      heading: "Fixed in 1.3.0",
+      items: [
+        "What next and the fastest way to a level missed that you can make something from what's in your bank. With the flour, eggs and milk for Sweet Dough, it still told you to go steal the dough.",
+        "Fishing counts the bait you have on in the game. You can still pick another one, or none, in the calculator.",
+      ],
+    },
+    {
+      heading: "New in 1.2",
       items: [
         "Click a level on What next, like \"Get Herblore to 30\", and its calculator opens with the fastest way there: what to do from which level, how many, what to get first and how long it takes.",
         "Every calculator has it on top. Type any level you like, and + Plan hands it to the Planner.",
         "What next also tells you when a level lets you make something useful, like a better Mining potion.",
         "Guild ranks can be timed with damage tasks and other melee stances. It tells you which of your weapons to swap to.",
-      ],
-    },
-    {
-      heading: "Fixed in 1.2.0",
-      items: [
-        "What next picked the quickest place to get an item even if it could kill you, and then left the tip out. Now it picks the quickest safe place.",
-        "It no longer suggests gear that costs you more gold than the XP it brings.",
-        "Times count everything in your bank: with bars in the bank, you don't have to mine ore for them first.",
       ],
     },
     {

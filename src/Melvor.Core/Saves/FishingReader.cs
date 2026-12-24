@@ -37,4 +37,16 @@ public static class FishingReader
         catch (EndOfStreamException) { /* keep what was read */ }
         return result;
     }
+
+    /// <summary>The bait selected (null: none, or an old save). FishingBaitComponent.WriteTo: bool HasBait [item].</summary>
+    public static string? ReadFishingBait(this SaveFile save)
+    {
+        if (!save.HasComponent(FishingEntity, "BaitComponent")) return null;
+        try
+        {
+            using var r = save.OpenComponent(FishingEntity, "BaitComponent");
+            return r.ReadBoolean() ? r.ReadString() : null;
+        }
+        catch (EndOfStreamException) { return null; }
+    }
 }

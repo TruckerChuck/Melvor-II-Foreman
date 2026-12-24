@@ -15,6 +15,8 @@ internal sealed partial class Lookups(GameData data, ReverseIndex index)
     public EffectText Effects { get; } = new(data, data.PackageRoots);
     private Locations? _locations;
     public Locations Locations => _locations ??= new Locations(Data, Index, Skills);
+    private QuestNeeds? _questNeeds;
+    public QuestNeeds QuestNeeds => _questNeeds ??= new QuestNeeds(this);
 
     public ObjectRefDto Ref(string type, string id)
     {

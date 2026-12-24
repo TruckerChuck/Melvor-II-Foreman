@@ -176,7 +176,9 @@ public sealed record ItemDetailDto(
     /// <summary>Set for pets (type "Pet"): what the pet does and how it is obtained.</summary>
     PetInfoDto? Pet = null,
     /// <summary>Food items: healing and the bonuses while it is the selected food.</summary>
-    FoodDto? Food = null);
+    FoodDto? Food = null,
+    /// <summary>The quests that want it, also through what only a quest has you make (null: none do).</summary>
+    IReadOnlyList<ItemQuestDto>? Quests = null);
 
 /// <summary>
 /// Food capability: base healing, HP per food eaten in combat with the save's bonuses (null without a save),

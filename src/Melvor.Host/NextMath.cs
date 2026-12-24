@@ -23,9 +23,10 @@ internal sealed record ItemWay(double Hours, IReadOnlyDictionary<string, double>
 
 /// <summary>
 /// The bank, and how to get what it lacks. A shortfall is made from what the bank does hold, all the way down: spears from the
-/// bars you have, and only then from ore.
+/// bars you have, and only then from ore. <paramref name="way"/> is the quickest starting from nothing; <paramref name="crafts"/>
+/// are the recipes for it, for when you already hold everything one of them takes (dough you'd steal, but have the flour for).
 /// </summary>
-internal sealed class Stock(Func<string, double> bank, Func<string, ItemWay?> way)
+internal sealed class Stock(Func<string, double> bank, Func<string, ItemWay?> way, Func<string, IReadOnlyList<ItemWay>>? crafts = null)
 {
     private const int Deepest = 12;
     private readonly Dictionary<string, double> left = new(StringComparer.Ordinal);
@@ -50,7 +51,11 @@ internal sealed class Stock(Func<string, double> bank, Func<string, ItemWay?> wa
         double have = now.TryGetValue(item, out double q) ? q : Math.Max(0, bank(item)), used = Math.Min(have, quantity), rest = quantity - used;
         now[item] = have - used;
         if (rest <= 1e-6) return 0;
-        if (depth > Deepest || way(item) is not { } w || !double.IsFinite(w.Hours)) return null;
+        ItemWay? ready = null;
+        foreach (var c in crafts?.Invoke(item) ?? [])
+            if (c.Hours < (ready?.Hours ?? double.PositiveInfinity) && c.Inputs.All(i => (now.TryGetValue(i.Key, out double left) ? left : Math.Max(0, bank(i.Key))) >= rest * i.Value)) ready = c;
+        var usual = depth > Deepest ? null : way(item);
+        if ((ready is not null && ready.Hours <= (usual?.Hours ?? double.PositiveInfinity) ? ready : usual) is not { } w || !double.IsFinite(w.Hours)) return null;
         double hours = rest * w.Hours;
         foreach (var (input, each) in w.Inputs)
         {

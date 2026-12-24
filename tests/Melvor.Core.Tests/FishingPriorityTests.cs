@@ -13,6 +13,32 @@ public class FishingPriorityTests
         return ms.ToArray();
     }
 
+    /// <summary>A save whose only entity is Fishing, with one component.</summary>
+    private static SaveFile Save(string component, byte[] content)
+    {
+        byte[] raw = Region(w =>
+        {
+            w.Write(33);
+            w.Write(Guid.NewGuid().ToByteArray()); w.Write("Tester"); w.Write("Standard");
+            w.Write(new DateTime(2026, 12, 2, 0, 0, 0, DateTimeKind.Utc).ToBinary());
+            w.Write("Fishing"); w.Write(""); w.Write(""); w.Write("");
+            w.Write(42); w.Write(1000L); w.Write(5L); w.Write(false);
+            w.Write(1);
+            byte[] body = Region(e => { e.Write(1); e.Write(component); e.Write(content.Length); e.Write(content); });
+            w.Write(FishingReader.FishingEntity); w.Write(body.Length); w.Write(body);
+            w.Write(new byte[16]);
+        });
+        return SaveFile.Parse(raw);
+    }
+
+    [Fact]
+    public void Reads_the_bait_in_use()
+    {
+        Assert.Equal("MelvorBase:GlowfinBait", Save("BaitComponent", Region(w => { w.Write(true); w.Write("MelvorBase:GlowfinBait"); })).ReadFishingBait());
+        Assert.Null(Save("BaitComponent", Region(w => w.Write(false))).ReadFishingBait());
+        Assert.Null(Save("Action", Region(w => w.Write(false))).ReadFishingBait());
+    }
+
     [Fact]
     public void Reads_priority_fish_per_recipe()
     {
@@ -32,19 +58,7 @@ public class FishingPriorityTests
                 w.Write(r.Length); w.Write(r);
             }
         });
-        byte[] raw = Region(w =>
-        {
-            w.Write(33);
-            w.Write(Guid.NewGuid().ToByteArray()); w.Write("Tester"); w.Write("Standard");
-            w.Write(new DateTime(2026, 12, 2, 0, 0, 0, DateTimeKind.Utc).ToBinary());
-            w.Write("Fishing"); w.Write(""); w.Write(""); w.Write("");
-            w.Write(42); w.Write(1000L); w.Write(5L); w.Write(false);
-            w.Write(1);
-            byte[] body = Region(e => { e.Write(1); e.Write("Action"); e.Write(action.Length); e.Write(action); });
-            w.Write(FishingReader.FishingEntity); w.Write(body.Length); w.Write(body);
-            w.Write(new byte[16]);
-        });
-        var prio = SaveFile.Parse(raw).ReadFishingPriorities();
+        var prio = Save("Action", action).ReadFishingPriorities();
         Assert.Equal(new Dictionary<string, string> { ["MelvorBase:CalmShallows"] = "MelvorBase:RawSardine" }, prio);
     }
 
