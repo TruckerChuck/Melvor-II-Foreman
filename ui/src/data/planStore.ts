@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from "react";
 import { api } from "../api/client";
 import type { JobStatus, PlanGoal, PlanResult, PlanFarming, PlanLoadout, PlanTrack } from "../api/types";
+import { NOT_ITEMS } from "./notItems";
 import { plannerLayout } from "./plannerLayout";
 
 /**
@@ -64,7 +65,8 @@ function load(): PlanGoal[] {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     const parsed = raw ? (JSON.parse(raw) as unknown) : [];
-    return Array.isArray(parsed) ? (parsed as PlanGoal[]) : [];
+    // "Get Fists" used to be added by the tree of no item at all, and could never be finished.
+    return Array.isArray(parsed) ? (parsed as PlanGoal[]).filter((g) => !(g.kind === "item" && g.item && NOT_ITEMS.has(g.item))) : [];
   } catch {
     return [];
   }

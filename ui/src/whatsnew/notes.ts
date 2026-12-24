@@ -21,12 +21,18 @@ export interface WhatsNew {
 }
 
 export const WHATS_NEW: WhatsNew = {
-  version: "1.3.0",
-  title: "Melvor II Foreman 1.3.0",
+  version: "1.3.1",
+  title: "Melvor II Foreman 1.3.1",
   intro: "New: Sell or keep sorts your bank into what you're done with and what you still need.",
   sections: [
     {
-      heading: "New in 1.3.0",
+      heading: "Fixed in 1.3.1",
+      items: [
+        "Fists are gone. Item detail and the Acquisition tree opened on them when you hadn't picked an item, and + Plan there put \"get Fists\" in your Planner. If they're still in your plan, they come out by themselves.",
+      ],
+    },
+    {
+      heading: "New in 1.3",
       items: [
         "Sell or keep, a new tab: everything in your bank you can sell, what it's worth and why. Something is only held back for a quest or guild task you haven't finished, something you've never made, an upgrade you haven't bought or built, or because you'd still use it.",
         "It weighs time against gold: a pile you'd get back about as fast as you'd earn its gold goes on the sell list.",
@@ -34,7 +40,7 @@ export const WHATS_NEW: WhatsNew = {
       ],
     },
     {
-      heading: "Fixed in 1.3.0",
+      heading: "Fixed in 1.3",
       items: [
         "What next and the fastest way to a level missed that you can make something from what's in your bank. With the flour, eggs and milk for Sweet Dough, it still told you to go steal the dough.",
         "Fishing counts the bait you have on in the game. You can still pick another one, or none, in the calculator.",

@@ -6,6 +6,7 @@ import type { AcquisitionNode, ItemDetail, ItemSummary, StatInfo, SyncStatus, Tr
 import { getItemDetail } from "../mock/itemDetail";
 import { items as mockItems } from "../mock/items";
 import { acquisitionTree as mockTree } from "../mock/tree";
+import { NOT_ITEMS } from "./notItems";
 
 export interface GameData {
   items: ItemSummary[];
@@ -74,11 +75,13 @@ export function GameDataProvider({ mode, status, children }: { mode: HostMode; s
     };
   }, [mode]);
 
-  const items = useMemo(
+  const everything = useMemo(
     () => (mode === "host" ? (hostItems ?? []) : mode === "mock" ? mockItems : []),
     [mode, hostItems],
   );
-  const byId = useMemo(() => new Map(items.map((i) => [`${i.type}:${i.id}`, i])), [items]);
+  // Lists leave out what isn't really an item; looked up by id (the weapon of a fight without one), it still has its name.
+  const items = useMemo(() => everything.filter((i) => !NOT_ITEMS.has(i.id)), [everything]);
+  const byId = useMemo(() => new Map(everything.map((i) => [`${i.type}:${i.id}`, i])), [everything]);
   const categories = useMemo(() => Array.from(new Set(items.map((i) => i.category))).sort(), [items]);
   const lookup = useCallback((id: string, type: "Item" | "Pet" = "Item") => byId.get(`${type}:${id}`), [byId]);
 

@@ -13,6 +13,7 @@ import { LiveScreen } from "./screens/LiveScreen";
 import { MoneyScreen } from "./screens/MoneyScreen";
 import { NextScreen } from "./screens/NextScreen";
 import { FoodScreen } from "./screens/FoodScreen";
+import { PickItem } from "./screens/PickItem";
 import { PlannerScreen } from "./screens/PlannerScreen";
 import { useHost } from "./api/useHost";
 import { GameDataProvider, useGameData } from "./data/GameDataContext";
@@ -39,7 +40,7 @@ export default function App() {
 }
 
 function Main({ host }: { host: ReturnType<typeof useHost> }) {
-  const { items, lookup } = useGameData();
+  const { lookup } = useGameData();
   const [screen, setScreen] = useState<ScreenId>("items");
   const [selected, setSelected] = useState<{ id: string; type: "Item" | "Pet" } | undefined>();
   const [pickingSave, setPickingSave] = useState(false);
@@ -57,7 +58,7 @@ function Main({ host }: { host: ReturnType<typeof useHost> }) {
     setScreen("calc");
   }, []);
 
-  const selectedItem = (selected ? lookup(selected.id, selected.type) : undefined) ?? items[0];
+  const selectedItem = selected ? lookup(selected.id, selected.type) : undefined;
 
   const handleSelect = (item: ItemSummary) => {
     setSelected({ id: item.id, type: item.type });
@@ -139,6 +140,9 @@ function Main({ host }: { host: ReturnType<typeof useHost> }) {
       ) : null}
       {!pickingSave && !pickingFolders && screen === "items" ? (
         <ItemsScreen selectedId={selected?.id} onSelect={handleSelect} />
+      ) : null}
+      {!pickingSave && !pickingFolders && (screen === "detail" || screen === "tree") && !selectedItem ? (
+        <PickItem title={screen === "detail" ? "Item detail" : "Acquisition tree"} onItems={() => setScreen("items")} />
       ) : null}
       {!pickingSave && !pickingFolders && screen === "detail" && selectedItem ? (
         <ItemDetailScreen
