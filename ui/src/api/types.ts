@@ -994,6 +994,8 @@ export interface SellOrKeep {
   bestGp: number;
   bestRow?: string;
   sell: (BankPile & { why: string; note?: string })[];
+  /** Nothing in the game uses these yet. */
+  later: { item: ObjectRef; quantity: number; gold: number }[];
   keep: (BankPile & { why: KeepReason[] })[];
 }
 

@@ -44,6 +44,7 @@ function Lists({ s }: { s: SellOrKeep }) {
   const q = find.trim().toLowerCase();
   const match = <T extends { item: { name: string } }>(list: T[]) => (q ? list.filter((x) => x.item.name.toLowerCase().includes(q)) : list);
   const sell = match(s.sell);
+  const later = match(s.later);
   const keep = match(s.keep);
   const shown = all || q ? keep : keep.slice(0, KEEP_SHOWN);
 
@@ -69,6 +70,25 @@ function Lists({ s }: { s: SellOrKeep }) {
                 <p className="next-line">{x.why}</p>
                 {x.note ? <p className="next-line live-sub">{x.note}</p> : null}
               </div>
+              <span className="sell-gold">{formatNumber(Math.round(x.gold))}</span>
+            </div>
+          ))}
+        </section>
+      ) : null}
+
+      {later.length > 0 ? (
+        <section data-help="sell.later">
+          <h2 className="next-heading">Save for later</h2>
+          <p className="next-line live-sub">
+            Nothing uses these yet, but the game is still in early access, so they may get a use. If you need the gold, they're the first to go
+            {q ? "" : `: ${formatNumber(Math.round(s.later.reduce((t, x) => t + x.gold, 0)))} in all`}.
+          </p>
+          {later.map((x) => (
+            <div key={x.item.id} className="sell-row">
+              <span>
+                <ObjectRefChip objectRef={x.item} /> <span className="live-sub">× {formatNumber(x.quantity)}</span>
+              </span>
+              <p className="next-line">No use in the game yet</p>
               <span className="sell-gold">{formatNumber(Math.round(x.gold))}</span>
             </div>
           ))}
@@ -101,7 +121,7 @@ function Lists({ s }: { s: SellOrKeep }) {
           ) : null}
         </section>
       ) : null}
-      {q && sell.length + keep.length === 0 ? <p className="empty-inline">Nothing in your bank by that name that sells for gold.</p> : null}
+      {q && sell.length + later.length + keep.length === 0 ? <p className="empty-inline">Nothing in your bank by that name that sells for gold.</p> : null}
     </>
   );
 }

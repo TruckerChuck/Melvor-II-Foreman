@@ -254,7 +254,7 @@ export function ItemDetailScreen({ item, onShowTree, onBack }: ItemDetailScreenP
               title="Used in"
               description="Recipes, actions, and equipment slots that consume it."
               groups={useGroups}
-              emptyText={loaded ? (detail.quests ? "Only quests use this item." : "Nothing uses this item.") : (error ?? "Loading…")}
+              emptyText={loaded ? (detail.quests ? "Only quests use this item." : "Nothing uses this item yet.") : (error ?? "Loading…")}
             />
           </div>
         ) : null}

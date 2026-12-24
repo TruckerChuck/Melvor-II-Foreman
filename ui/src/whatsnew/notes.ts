@@ -29,6 +29,7 @@ export const WHATS_NEW: WhatsNew = {
       heading: "Fixed in 1.3.1",
       items: [
         "Fists are gone. Item detail and the Acquisition tree opened on them when you hadn't picked an item, and + Plan there put \"get Fists\" in your Planner. If they're still in your plan, they come out by themselves.",
+        "Sell or keep has a Save for later list. Items nothing uses yet, like nests and some seeds, went on the sell list, but the game is still in early access and they may get a use.",
       ],
     },
     {
