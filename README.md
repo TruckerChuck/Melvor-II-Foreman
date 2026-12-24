@@ -78,8 +78,9 @@ Requirements:
 
 Extracted data goes to `~/.local/share/MelvorIIForeman/cache`. `--portable` (or a `portable.txt`
 next to the AppImage) works as on Windows and writes no menu entry. The AppImage updates itself like
-the Windows exe: when a new release is out, *Update automatically* downloads it, checks its SHA-256
-and restarts into it, keeping the previous version as `.old` until the new one starts.
+the Windows exe: a new release that is out as the app opens is downloaded, checked against its SHA-256
+and restarted into, keeping the previous version as `.old` until the new one starts. Turn off *Install when
+the app opens* (bottom of the menu) to be asked first, or *Check for updates* to never contact GitHub.
 
 ## Building from source
 

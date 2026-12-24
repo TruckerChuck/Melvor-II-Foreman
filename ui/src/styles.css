@@ -6051,6 +6051,11 @@ button.sync-badge:focus-visible,
   text-decoration: none;
 }
 
+/* Over What's new, which also opens with the app. */
+.update-backdrop {
+  z-index: 60;
+}
+
 .update-modal {
   width: min(560px, calc(100vw - 48px));
 }

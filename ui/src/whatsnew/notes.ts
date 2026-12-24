@@ -31,6 +31,10 @@ export const WHATS_NEW: WhatsNew = {
       items: ["In a dungeon, Live & Stats and While you're away showed the numbers of some other, much harder enemy. They now show whole runs of the dungeon: runs an hour, XP, chests, food, prayer points and whether it can kill you."],
     },
     {
+      heading: "New in 1.1.1",
+      items: ["The app updates itself: when there's a newer version as you open it, it downloads it, checks it and restarts. Turn that off at the bottom of the menu."],
+    },
+    {
       items: [
         "What next, a new tab: your quickest wins from your save. Gear you own but aren't wearing, levels that open something faster, the closest guild ranks with their quickest tasks, and shop upgrades that pay off.",
         "While you're away, on Live & Stats: what your character will have done when you're back, when your materials run out, and what would bring the most in that time.",
