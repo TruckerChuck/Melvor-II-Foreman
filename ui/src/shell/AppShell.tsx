@@ -32,7 +32,7 @@ const NAV_ITEMS: NavItem[] = [
   { id: "combatsim", label: "Combat sim", icon: "⚔", hint: "Gear, stats, fights, best loadout" },
   { id: "quests", label: "Quests", icon: "❖", hint: "Steps and requirements" },
   { id: "live", label: "Live & Stats", icon: "◉", hint: "What you're doing now" },
-  { id: "next", label: "What next", icon: "➜", hint: "Your quickest wins" },
+  { id: "next", label: "What next", icon: "➜", hint: "Your next goals" },
   { id: "money", label: "Money making", icon: "◈", hint: "Best GP per hour" },
   { id: "food", label: "Food", icon: "♨", hint: "Best HP per hour of cooking" },
   { id: "planner", label: "Planner", icon: "☰", hint: "Goals: time & resources" },

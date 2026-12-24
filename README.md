@@ -24,8 +24,9 @@ game's own formulas (ported from the game code).
 - **Live & Stats**: what your character is doing right now, rates for that activity, auroras,
   pets, openables, masteries and astrology.
 - **Money making**: the best GP per hour you can make right now, without what could kill you.
-- **What next**: your quickest wins. Gear to put on, levels that open something faster, the closest guild ranks with
-  their quickest tasks, and shop upgrades that pay off.
+- **What next**: your next goals, quickest first. Gear to put on, levels that open something better (click one for the fastest
+  way there), the closest guild ranks with their quickest tasks, and shop upgrades that pay off.
+- **Fastest way to a level**, on top of every calculator: what to do from which level, what to get for it first and how long it takes.
 - **While you're away** (on Live & Stats): what your character will have done when you're back, and what to leave running.
 - **Where to get each piece**: in a skill's toolbelt, the best ways to get every item that fits.
 - Themes, including two light ones.

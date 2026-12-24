@@ -15,8 +15,23 @@ public sealed record NextSourceDto(ObjectRefDto From, ObjectRefDto? Skill, doubl
 public sealed record NextToolDto(string Skill, ObjectRefDto SkillRef, string Slot, ObjectRefDto Item, ObjectRefDto? Replaces, long Owned, bool UsedUp,
     double XpGain, double GpGain, NextSourceDto? Source);
 
-/// <summary>The next level that opens a clearly faster way to train: the action, its XP an hour and what you'd do until then.</summary>
-public sealed record NextLevelDto(string Skill, ObjectRefDto SkillRef, int Level, double? Hours, string Action, double Xp, string Was, double XpNow);
+/// <summary>A clearly faster way to train: the action, its XP an hour, and the best you have until then.</summary>
+public sealed record NextTrainDto(string Action, double Xp, string Was, double XpNow);
+
+/// <summary>A level worth getting: the faster training it opens, the toolbelt items it lets you get, or both. Hours: the fastest way there.</summary>
+public sealed record NextLevelDto(string Skill, ObjectRefDto SkillRef, int Level, double Hours, NextTrainDto? Train, IReadOnlyList<NextToolDto> Items);
+
+/// <summary>Something to get first for a stretch of a route: how many, the hours for them all, and from where.</summary>
+public sealed record RouteGetDto(ObjectRefDto Item, double Quantity, double Hours, NextSourceDto? Source);
+
+/// <summary>One stretch of a route: do Row from one level to the next. Hours count getting its materials first.</summary>
+public sealed record RouteLegDto(ObjectRefDto Row, int From, int To, double Actions, double Hours, IReadOnlyList<RouteGetDto> Get);
+
+/// <summary>
+/// The fastest way from the save's XP to a level. GetHours: the part of Hours spent on materials the bank is short of. NeedsItems:
+/// some action of the skill spends any. Stuck: the level the bank gets you to when nothing after it can be kept up.
+/// </summary>
+public sealed record RouteDto(int From, int To, double Hours, double GetHours, bool NeedsItems, int? Stuck, IReadOnlyList<RouteLegDto> Legs);
 
 public sealed record NextTaskDto(string Id, string Name, int Points, double Hours, double? Progress, double? Max, string? How);
 
@@ -40,7 +55,7 @@ public sealed record GearItemDto(ObjectRefDto Item, long Owned, bool Worn, strin
 public sealed record GearSlotDto(string Id, string Name, string? Locked, string? SameAs, IReadOnlyList<GearItemDto> Items);
 
 /// <summary>
-/// "What next": the quickest wins from the save. Every gain is measured, not guessed: the skill's calculator is run again
+/// "What next": the next goals from the save, quickest first. Every gain is measured, not guessed: the skill's calculator is run again
 /// with the item, purchase or guild rank added, and its best XP and profit (counting the time to get materials) compared.
 /// </summary>
 internal sealed class NextView(Lookups lookups, SaveWatcher? watcher, CalcView calculators, ItemView itemView, MasteryView masteryView, PlannerView plannerView)
@@ -65,6 +80,24 @@ internal sealed class NextView(Lookups lookups, SaveWatcher? watcher, CalcView c
 
     private readonly object _gate = new();
     private (SaveFile Save, NextDto Dto)? _cache;
+    private (SaveFile Save, Pass Pass)? _pass;
+
+    /// <summary>The working-out for this read of the save, shared by What next and the routes.</summary>
+    private Pass PassFor(SaveFile current, PlayerState state)
+    {
+        if (_pass is { } p && ReferenceEquals(p.Save, current)) return p.Pass;
+        var made = new Pass(this, state);
+        _pass = (current, made);
+        return made;
+    }
+
+    /// <summary>The fastest way to a level of a skill (null: no save, no such skill, one that isn't trained by the hour, or a level you have).</summary>
+    public RouteDto? Route(string skillKey, int to)
+    {
+        if (save?.Current is not { } current || calc.State is not { } state || Passive(skillKey)
+            || CalcView.SkillKeys.FirstOrDefault(s => s.Key == skillKey).Entity is not { } entity) return null;
+        lock (_gate) return PassFor(current, state).RouteTo(skillKey, entity, Math.Min(MaxLevel, to));
+    }
 
     /// <summary>Null without a save. Worked out once per save read (it takes a few seconds).</summary>
     public NextDto? Get()
@@ -73,7 +106,7 @@ internal sealed class NextView(Lookups lookups, SaveWatcher? watcher, CalcView c
         lock (_gate)
         {
             if (_cache is { } c && ReferenceEquals(c.Save, current)) return c.Dto;
-            var dto = new Pass(this, state).All();
+            var dto = PassFor(current, state).All();
             _cache = (current, dto);
             return dto;
         }
@@ -108,7 +141,7 @@ internal sealed class NextView(Lookups lookups, SaveWatcher? watcher, CalcView c
             return tables[key] = made;
         }
 
-        private BestRates Best(CalcTableDto? t) => t is null ? BestRates.None : NextMath.Best(t.Rows, InBank, UnitHours, v.Sell);
+        private BestRates Best(CalcTableDto? t) => t is null ? BestRates.None : NextMath.Best(t.Rows, new Stock(InBank, SafeWay), v.Sell);
 
         private BestRates Now(string key) => bests.TryGetValue(key, out var b) ? b : bests[key] = Best(Table(key));
 
@@ -121,14 +154,50 @@ internal sealed class NextView(Lookups lookups, SaveWatcher? watcher, CalcView c
             return (Level(entity) >= MaxLevel ? 0 : xp, gp);
         }
 
-        private bool Deadly(string sourceType, string sourceId) =>
-            CalcView.SkillKeys.Where(s => calc.SourceType(s.Key) == sourceType).Any(s =>
-                Table(s.Key)?.Rows.Any(r => r.Risk == "deadly" && (r.Id == sourceId || r.Id.EndsWith("/" + sourceId, StringComparison.Ordinal))) == true);
+        private HashSet<(string, string)>? deadly;
+
+        private bool Deadly(string sourceType, string sourceId)
+        {
+            if (deadly is null)
+            {
+                deadly = [];
+                foreach (var (key, _) in CalcView.SkillKeys)
+                    foreach (var r in Table(key)?.Rows.Where(r => r.Risk == "deadly") ?? [])
+                        if (calc.SourceType(key) is { } type) { deadly.Add((type, r.Id)); deadly.Add((type, r.Id[(r.Id.IndexOf('/') + 1)..])); }
+            }
+            return deadly.Contains((sourceType, sourceId));
+        }
+
+        private readonly Dictionary<string, (string Type, string Id, ItemWay Way)?> safe = new(StringComparer.Ordinal);
+
+        /// <summary>The fastest way to make or get an item that can't kill you while you're away (null: there is none).</summary>
+        private (string Type, string Id, ItemWay Way)? SafeSource(string item)
+        {
+            if (safe.TryGetValue(item, out var known)) return known;
+            if (!ways.TryGetValue(item, out var way)) return safe[item] = null;
+            if (!Deadly(way.SourceType, way.SourceId)) return safe[item] = (way.SourceType, way.SourceId, new ItemWay(way.OwnHours, way.Inputs));
+            (string, string, ItemWay)? best = null;
+            double quickest = double.MaxValue;
+            foreach (var e in calc.Producers(item).Where(e => e.Unlocked && !Passive(e.Skill)))
+            {
+                if (Table(e.Skill)?.Rows.FirstOrDefault(r => r.Id == e.RowId) is not { } row || !NextMath.LeaveRunning(row) || calc.SourceType(e.Skill) is not { } type
+                    || e.Gives.GetValueOrDefault(item) is not (> 0 and var perHour)) continue;
+                var takes = NextMath.Spends(row).Where(c => c.Item != item).ToDictionary(c => c.Item, c => c.PerHour / perHour, StringComparer.Ordinal);
+                double hours = 1 / perHour + takes.Sum(t => t.Value * (UnitHours(t.Key) ?? double.PositiveInfinity));
+                if (hours < quickest) (best, quickest) = ((type, e.RowId, new ItemWay(1 / perHour, takes)), hours);
+            }
+            return safe[item] = best;
+        }
+
+        private ItemWay? SafeWay(string item) => SafeSource(item)?.Way;
+
+        /// <summary>Better by enough to bother with, and not at the cost of more than it brings in.</summary>
+        private static bool Helps(double xp, double gp) => Math.Max(xp, gp) >= MinGain && xp + gp >= MinGain;
 
         public NextDto All()
         {
             var (wear, get) = Tools();
-            return new NextDto(wear, get, Levels(), Ranks(), Shop());
+            return new NextDto(wear, get, Levels(Soon()), Ranks(), Shop());
         }
 
         // ---------- toolbelt ----------
@@ -157,7 +226,7 @@ internal sealed class NextView(Lookups lookups, SaveWatcher? watcher, CalcView c
                         if (v.mastery.EquipBlock(id) is not null) continue;
                         var with = calc.Table(key, new Dictionary<string, string?> { ["tb:" + slot.Id] = id });
                         var (xp, gp) = Gain(key, entity, with);
-                        if (xp < MinGain && gp < MinGain) continue;
+                        if (!Helps(xp, gp)) continue;
                         var dto = new NextToolDto(key, SkillRef(entity), slot.Name, c.Item, slot.Current, owned, UsedUp(tb), xp, gp, owned > 0 ? null : Source(id));
                         if (owned <= 0) get.Add(dto);
                         else if (own is null || Worth(dto) > Worth(own)) own = dto;
@@ -177,30 +246,107 @@ internal sealed class NextView(Lookups lookups, SaveWatcher? watcher, CalcView c
         private NextSourceDto? Source(string item)
         {
             if (!ways.TryGetValue(item, out var way) || way.SourceType is "Free" or "Bank") return null;
-            string? skill = lk.Skills.SkillOf(way.SourceType, way.SourceId);
-            return new NextSourceDto(v.items.SourceRef(way.SourceType, way.SourceId), skill is null ? null : SkillRef(skill), UnitHours(item),
-                Deadly(way.SourceType, way.SourceId));
+            var (type, id) = SafeSource(item) is { } s ? (s.Type, s.Id) : (way.SourceType, way.SourceId);
+            string? skill = lk.Skills.SkillOf(type, id);
+            return new NextSourceDto(v.items.SourceRef(type, id), skill is null ? null : SkillRef(skill), new Stock(_ => 0, SafeWay).Hours([(item, 1)]) ?? UnitHours(item),
+                Deadly(type, id));
         }
 
         // ---------- levels ----------
 
-        private List<NextLevelDto> Levels()
+        /// <summary>The levels just ahead that open something: clearly faster training, or a toolbelt item that helps a skill.</summary>
+        private List<NextLevelDto> Levels(ILookup<(string Skill, int Level), NextToolDto> soon)
         {
             var list = new List<NextLevelDto>();
             foreach (var (key, entity) in CalcView.SkillKeys.Where(s => !Passive(s.Key)))
             {
                 int level = Level(entity);
+                if (level >= MaxLevel || Table(key) is not { } table) continue;
                 var now = Now(key);
-                if (level >= MaxLevel || now.XpRow is null || Table(key) is not { } table) continue;
+                var train = new Dictionary<int, NextTrainDto>();
                 foreach (int l in table.Rows.Select(r => r.LevelRequired).Where(l => l > level && l <= Math.Min(MaxLevel, level + LevelsAhead)).Distinct().Order())
                 {
-                    var then = Best(calc.Table(key, None, AtLevel(entity, l)));
+                    if (now.XpRow is null) break;
+                    var then = Best(TableAt(key, entity, l));
                     if (then.XpRow is not { } row || row.LevelRequired != l || row.Id == now.XpRow.Id || then.Xp < now.Xp * MinFaster) continue;
-                    list.Add(new NextLevelDto(key, SkillRef(entity), l, HoursTo(entity, l, now.Xp), row.Name, then.Xp, now.XpRow.Name, now.Xp));
+                    train[l] = new NextTrainDto(row.Name, then.Xp, now.XpRow.Name, now.Xp);
                     break;
                 }
+                foreach (int l in soon.Where(g => g.Key.Skill == key).Select(g => g.Key.Level).Union(train.Keys))
+                    if (Way(key, entity, l) is { Stuck: null } way)
+                        list.Add(new NextLevelDto(key, SkillRef(entity), l, way.Hours, train.GetValueOrDefault(l),
+                            soon[(key, l)].OrderByDescending(t => Math.Max(t.XpGain, t.GpGain)).ToList()));
             }
-            return list.OrderBy(x => x.Hours ?? double.MaxValue).ToList();
+            return list.OrderBy(x => x.Hours).ToList();
+        }
+
+        /// <summary>Toolbelt items that would help and that you can't get yet, by the one level that would change that.</summary>
+        private ILookup<(string Skill, int Level), NextToolDto> Soon()
+        {
+            var found = new List<((string, int) At, NextToolDto Tool)>();
+            foreach (var (key, entity) in CalcView.SkillKeys.Where(s => !Passive(s.Key)))
+            {
+                if (Now(key).XpRow is null && Now(key).GpRow is null) continue;
+                var tried = new HashSet<string>(StringComparer.Ordinal);
+                foreach (var slot in (calc.ToolbeltSlotsOf?.Invoke(entity) ?? []).Where(s => s.Locked is null))
+                    foreach (var c in slot.Choices)
+                    {
+                        string id = c.Item.Id;
+                        if (bank.GetValueOrDefault(id) > 0 || slot.Current?.Id == id || !tried.Add(id) || ToolbeltCap(lk.Data.Get("Item", id)) is not { } tb
+                            || !tb.TryGetProperty("Bonuses", out var b) || b.ValueKind != JsonValueKind.Object) continue;
+                        if (OpensAt(id, key, entity) is not { } at) continue;
+                        var (xp, gp) = Gain(key, entity, calc.Table(key, new Dictionary<string, string?> { ["tb:" + slot.Id] = id }));
+                        if (!Helps(xp, gp)) continue;
+                        found.Add((at, new NextToolDto(key, SkillRef(entity), slot.Name, c.Item, slot.Current, 0, UsedUp(tb), xp, gp, null)));
+                    }
+            }
+            return found.ToLookup(f => f.At, f => f.Tool);
+        }
+
+        /// <summary>The level a few ahead that lets you make or get an item, or put it on; null when it's further off or takes more than that.</summary>
+        private (string Skill, int Level)? OpensAt(string item, string key, string entity)
+        {
+            bool canGet = UnitHours(item) is not null;
+            if (v.mastery.EquipBlock(item) is not null)
+            {
+                if (!canGet) return null;
+                for (int l = Level(entity) + 1; l <= Math.Min(MaxLevel, Level(entity) + LevelsAhead); l++)
+                    if (v.mastery.EquipBlock(item, AtLevel(entity, l)) is null) return (key, l);
+                return null;
+            }
+            if (canGet) return null;
+            (string, int)? best = null;
+            double soonest = double.MaxValue;
+            foreach (var e in calc.Producers(item).Where(e => !e.Unlocked && !Passive(e.Skill)))
+            {
+                if (SkillEntity(e.Skill) is not { } skill || Table(e.Skill)?.Rows.FirstOrDefault(r => r.Id == e.RowId)?.LevelRequired is not { } l
+                    || l <= Level(skill) || l > Math.Min(MaxLevel, Level(skill) + LevelsAhead)) continue;
+                if (TableAt(e.Skill, skill, l)?.Rows.FirstOrDefault(r => r.Id == e.RowId) is not { } row || !NextMath.LeaveRunning(row)
+                    || NextMath.MaterialHours(row, new Stock(InBank, SafeWay)) is null || Way(e.Skill, skill, l) is not { Stuck: null } way || way.Hours >= soonest) continue;
+                (best, soonest) = ((e.Skill, l), way.Hours);
+            }
+            return best;
+        }
+
+        private readonly Dictionary<(string, int), CalcTableDto?> tablesAt = [];
+
+        /// <summary>The skill's calculator as it would be at a level.</summary>
+        private CalcTableDto? TableAt(string key, string entity, int level) =>
+            level <= Level(entity) ? Table(key) : tablesAt.TryGetValue((key, level), out var t) ? t : tablesAt[(key, level)] = calc.Table(key, None, AtLevel(entity, level));
+
+        private readonly Dictionary<(string, int), NextMath.Way> routes = [];
+
+        private NextMath.Way Way(string key, string entity, int to) => routes.TryGetValue((key, to), out var w) ? w : routes[(key, to)] =
+            NextMath.Route(l => TableAt(key, entity, l)?.Rows ?? [], Level(entity), Math.Max(state.Xp.GetValueOrDefault(entity), ExperienceTable.XpForLevel(Level(entity))),
+                to, ExperienceTable.XpForLevel, new Stock(InBank, SafeWay));
+
+        public RouteDto? RouteTo(string key, string entity, int to)
+        {
+            if (to <= Level(entity) || Table(key) is not { } table || calc.SourceType(key) is not { } type) return null;
+            var way = Way(key, entity, to);
+            return new RouteDto(Level(entity), to, way.Hours, way.GetHours, table.Rows.Any(r => r.Costs.Any(c => c.Item.Type == "Item" && !NextMath.IsTool(c))), way.Stuck,
+                way.Legs.Select(l => new RouteLegDto(new ObjectRefDto(l.Row.Id, type, l.Row.Name, l.Row.Icon), l.From, l.To, Math.Ceiling(l.Actions - 1e-6), l.Hours + l.GetHours,
+                    l.Get.Select(g => new RouteGetDto(lk.Ref("Item", g.Key), Math.Ceiling(g.Value.Quantity - 1e-6), g.Value.Hours, Source(g.Key))).ToList())).ToList());
         }
 
         private PlayerState AtLevel(string entity, int level) =>
@@ -245,7 +391,8 @@ internal sealed class NextView(Lookups lookups, SaveWatcher? watcher, CalcView c
 
         /// <summary>
         /// Hours for what's left of a task, from the goals the Planner makes of it: actions, items and levels at your rates, and
-        /// kills with the gear you have on. Null when any part can't be timed (damage dealt, evasions, a stance you're not in, animals…).
+        /// kills and damage with the gear you have on, in any stance its weapon has. Null when any part can't be timed (evasions, another
+        /// weapon's stance, animals…).
         /// </summary>
         private Timing? Time(string skill, MasteryTaskDto task)
         {
@@ -267,7 +414,7 @@ internal sealed class NextView(Lookups lookups, SaveWatcher? watcher, CalcView c
                     "item" when g.Item is { } item => ItemHours(item, g.Quantity ?? 0, g.UseBank == true ? null : SkillNamed(g.Label) ?? (countsOutput ? calc.SkillKey(skill) : null)),
                     "level" when g.Skill is { } key && !Passive(key) && SkillEntity(key) is { } entity && g.Target is { } target
                         && Now(key) is { Xp: > 0 } now => new Timing(HoursTo(entity, target, now.Xp) ?? 0, now.XpRow?.Name, $"{key}|{now.XpRow?.Id}"),
-                    "kill" when g is { Enemies: { } enemies, Measure: "kills" } => KillHours(enemies, g.Style, g.Stance, g.Count ?? 0),
+                    "kill" when g is { Enemies: { } enemies, Measure: "kills" or "damage" } => KillHours(enemies, g.Style, g.Stance, g.Measure == "damage", g.Count ?? 0),
                     _ => null,
                 };
                 if (part is not { } p || !double.IsFinite(p.Hours)) return null;
@@ -310,7 +457,7 @@ internal sealed class NextView(Lookups lookups, SaveWatcher? watcher, CalcView c
             Timing? best = null;
             foreach (var r in rows.Where(NextMath.LeaveRunning))
             {
-                if (perHour(r) is not (> 0 and var rate) || NextMath.MaterialHours(r, InBank, UnitHours) is not { } wait) continue;
+                if (perHour(r) is not (> 0 and var rate) || NextMath.MaterialHours(r, new Stock(InBank, SafeWay)) is not { } wait) continue;
                 double hours = count / rate * (1 + wait);
                 if (best is null || hours < best.Hours) best = new Timing(hours, r.Name, $"{key}|{r.Id}");
             }
@@ -330,15 +477,15 @@ internal sealed class NextView(Lookups lookups, SaveWatcher? watcher, CalcView c
             return best;
         }
 
-        private CombatDto? fights;
-        private bool noFights;
-
-        private Timing? KillHours(IReadOnlyList<string> enemies, string? style, string? stance, double count)
+        private Timing? KillHours(IReadOnlyList<string> enemies, string? style, string? stance, bool damage, double count)
         {
-            if (stance is not null || Fights() is not { } f || (style is not null && (Style() is not { } mine || Skills.Name(mine) != Skills.Name(style)))) return null;
-            var best = f.Enemies.Where(e => enemies.Contains(e.Id) && e.Risk != "deadly" && e.Values.GetValueOrDefault("kills") is > 0)
-                .MaxBy(e => e.Values.GetValueOrDefault("kills"));
-            return best is null ? null : new Timing(count / best.Values.GetValueOrDefault("kills")!.Value, best.Name, $"fight|{best.Id}");
+            if (stance is not null) stance = GameData.Qualify("MelvorBase", stance);
+            string? mine = stance is null ? Style() : lk.Data.Get("AttackStance", stance) is { } st ? ActionCtx.Str(st.Json, "CombatStyle") : null;
+            if (style is not null && (mine is null || Skills.Name(mine) != Skills.Name(style))) return null;
+            if (Fights(stance) is not { } f) return null;
+            double PerHour(CombatEnemyRowDto e) => (e.Values.GetValueOrDefault("kills") ?? 0) * (damage ? e.Hp : 1);
+            var best = f.Fights.Enemies.Where(e => enemies.Contains(e.Id) && e.Risk != "deadly" && PerHour(e) > 0).MaxBy(PerHour);
+            return best is null ? null : new Timing(count / PerHour(best), string.Concat(best.Name, stance is null ? "" : $" in {lk.NameOf("AttackStance", stance)} stance", f.With is null ? "" : $", with your {f.With}"), $"fight|{stance}|{best.Id}");
         }
 
         private string? Style()
@@ -347,16 +494,22 @@ internal sealed class NextView(Lookups lookups, SaveWatcher? watcher, CalcView c
             catch (Exception e) when (e is InvalidDataException or InvalidOperationException or KeyNotFoundException or FormatException or JsonException) { return null; }
         }
 
-        /// <summary>The fights with the gear you have on (null when combat can't be worked out from this save).</summary>
-        private CombatDto? Fights()
+        private readonly Dictionary<string, (CombatDto Fights, string? With)?> fights = new(StringComparer.Ordinal);
+
+        /// <summary>
+        /// The fights with the gear you have on, in a stance (null: the one you're in); With: the weapon to swap to for it. Null when
+        /// they can't be worked out, or nothing you own has that stance.
+        /// </summary>
+        private (CombatDto Fights, string? With)? Fights(string? stance)
         {
-            if (fights is not null || noFights || v.Combat is null) return fights;
-            try { return fights = v.Combat.Compute(new CombatRequest(null, null, null, null, null)); }
-            catch (Exception e) when (e is InvalidDataException or InvalidOperationException or KeyNotFoundException or FormatException or JsonException)
+            string key = stance ?? "";
+            if (fights.TryGetValue(key, out var known) || v.Combat is null) return known;
+            try
             {
-                noFights = true;
-                return null;
+                var ask = stance is null ? new CombatRequest(null, null, null, null, null) : v.Combat.InStance(stance, bank.Where(b => b.Value > 0).Select(b => b.Key), id => v.mastery.EquipBlock(id) is null);
+                return fights[key] = ask is null ? null : (v.Combat.Compute(ask, rough: stance is not null), ask.Equipment is { } gear ? lk.NameOf("Item", gear["MelvorBase:Weapon"]) : null);
             }
+            catch (Exception e) when (e is InvalidDataException or InvalidOperationException or KeyNotFoundException or FormatException or JsonException) { return fights[key] = null; }
         }
 
         // ---------- shop ----------

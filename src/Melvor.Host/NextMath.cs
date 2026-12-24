@@ -18,6 +18,49 @@ internal sealed record TimedTask<T>(T Task, int Points, double Hours, string? Ac
 /// <summary>A task that grows by itself: its hours with every plot of its kind on it, and the plot hours it takes (Kind null: it needs no plot).</summary>
 internal sealed record GrowingTask<T>(T Task, int Points, double Hours, string? Kind, double PlotHours, int Plots);
 
+/// <summary>How one of an item is made or got: its own hours, and what it takes of other items.</summary>
+internal sealed record ItemWay(double Hours, IReadOnlyDictionary<string, double> Inputs);
+
+/// <summary>
+/// The bank, and how to get what it lacks. A shortfall is made from what the bank does hold, all the way down: spears from the
+/// bars you have, and only then from ore.
+/// </summary>
+internal sealed class Stock(Func<string, double> bank, Func<string, ItemWay?> way)
+{
+    private const int Deepest = 12;
+    private readonly Dictionary<string, double> left = new(StringComparer.Ordinal);
+
+    public double Have(string item) => left.TryGetValue(item, out double q) ? q : Math.Max(0, bank(item));
+
+    /// <summary>Hours to have all of these, the bank first (null: something can't be had). Taking them leaves less for what comes after.</summary>
+    public double? Hours(IEnumerable<(string Item, double Quantity)> wants, bool take = false)
+    {
+        var now = take ? left : new Dictionary<string, double>(left, StringComparer.Ordinal);
+        double sum = 0;
+        foreach (var (item, quantity) in wants)
+        {
+            if (Get(item, quantity, now, 0) is not { } hours) return null;
+            sum += hours;
+        }
+        return sum;
+    }
+
+    private double? Get(string item, double quantity, Dictionary<string, double> now, int depth)
+    {
+        double have = now.TryGetValue(item, out double q) ? q : Math.Max(0, bank(item)), used = Math.Min(have, quantity), rest = quantity - used;
+        now[item] = have - used;
+        if (rest <= 1e-6) return 0;
+        if (depth > Deepest || way(item) is not { } w || !double.IsFinite(w.Hours)) return null;
+        double hours = rest * w.Hours;
+        foreach (var (input, each) in w.Inputs)
+        {
+            if (Get(input, rest * each, now, depth + 1) is not { } more) return null;
+            hours += more;
+        }
+        return hours;
+    }
+}
+
 /// <summary>
 /// The arithmetic behind "What next" and "While you're away", on calculator rows alone (no save, no game data), so it can
 /// be tested on its own.
@@ -42,34 +85,24 @@ internal static class NextMath
         return Value(r, "crafts") is > 0 and var c ? c : Value(r, "runs") is > 0 and var n ? n : per > 0 ? Value(r, "xp") / per : 0;
     }
 
-    /// <summary>
-    /// Hours to get what one hour of the row spends, beyond what the bank holds; null when something it needs can't be had.
-    /// Toolbelt consumables don't count: without them the action still runs.
-    /// </summary>
-    public static double? MaterialHours(CalcRowDto r, Func<string, double> bank, Func<string, double?> unitHours)
-    {
-        double hours = 0;
-        foreach (var c in r.Costs.Where(c => c.Item.Type == "Item" && c.PerHour > 0 && !IsTool(c)).GroupBy(c => c.Item.Id))
-        {
-            double need = c.Sum(x => x.PerHour), missing = need - bank(c.Key);
-            if (missing <= 0) continue;
-            if (unitHours(c.Key) is not { } unit || !double.IsFinite(unit)) return null;
-            hours += missing * unit;
-        }
-        return hours;
-    }
+    /// <summary>What an hour of the row spends of each item. Toolbelt consumables don't count: without them the action still runs.</summary>
+    public static IEnumerable<(string Item, double PerHour)> Spends(CalcRowDto r) =>
+        r.Costs.Where(c => c.Item.Type == "Item" && c.PerHour > 0 && double.IsFinite(c.PerHour) && !IsTool(c)).GroupBy(c => c.Item.Id).Select(g => (g.Key, g.Sum(c => c.PerHour)));
+
+    /// <summary>Hours to get what one hour of the row spends, beyond what the bank holds; null when something it needs can't be had.</summary>
+    public static double? MaterialHours(CalcRowDto r, Stock stock) => stock.Hours(Spends(r));
 
     /// <summary>GP an hour after the sell value of everything it spends, toolbelt consumables included.</summary>
     public static double Profit(CalcRowDto r, Func<string, double> sell) =>
         MoneyView.RawGp(r) + r.Items.Where(i => i.Item.Type == "Item" && double.IsFinite(i.PerHour)).Sum(i => sell(i.Item.Id) * i.PerHour)
             - r.Costs.Where(c => c.Item.Type == "Item" && double.IsFinite(c.PerHour)).Sum(c => sell(c.Item.Id) * c.PerHour);
 
-    public static BestRates Best(IEnumerable<CalcRowDto> rows, Func<string, double> bank, Func<string, double?> unitHours, Func<string, double> sell)
+    public static BestRates Best(IEnumerable<CalcRowDto> rows, Stock stock, Func<string, double> sell)
     {
         var best = BestRates.None;
         foreach (var r in rows.Where(LeaveRunning))
         {
-            if (MaterialHours(r, bank, unitHours) is not { } wait) continue;
+            if (MaterialHours(r, stock) is not { } wait) continue;
             double xp = Value(r, "xp") / (1 + wait), gp = Profit(r, sell) / (1 + wait);
             if (xp > best.Xp) best = best with { XpRow = r, Xp = xp };
             if (gp > best.Gp) best = best with { GpRow = r, Gp = gp };
@@ -126,6 +159,81 @@ internal static class NextMath
     /// <summary>Hours to harvest a crop some times: whole growing cycles, on every plot of its kind.</summary>
     public static double GrowHours(double harvests, double perCycle, double cycleHours, int plots) =>
         Math.Ceiling(harvests / (Math.Max(1, perCycle) * plots)) * cycleHours;
+
+    /// <summary>One stretch of the way to a level: the row, how often, its own hours, and what to get for it first (item id → how many, and the hours).</summary>
+    internal sealed record Leg(CalcRowDto Row, int From, int To, double Actions, double Hours, IReadOnlyDictionary<string, (double Quantity, double Hours)> Get)
+    {
+        public double GetHours => Get.Values.Sum(g => g.Hours);
+    }
+
+    /// <summary>The way to a level. Stuck: the level the bank gets you to, when nothing after it can be kept up (null: all the way).</summary>
+    internal sealed record Way(IReadOnlyList<Leg> Legs, double Hours, double GetHours, int? Stuck);
+
+    /// <summary>Changing what you do, or getting something first, counts as this much, so a way doesn't hop about to save a minute.</summary>
+    private const double SwitchHours = 5.0 / 60;
+
+    /// <summary>
+    /// The fastest way to a level, unlock by unlock: the row that takes the least time per XP, with the time to get the
+    /// materials the bank is short of, or only as far as the bank lasts when that's better. Nothing that can kill you.
+    /// </summary>
+    /// <param name="rowsAt">Every row at a level (rates and what's unlocked change as you level).</param>
+    /// <param name="stock">The bank as it is now; what the way uses is taken out of it.</param>
+    public static Way Route(Func<int, IReadOnlyList<CalcRowDto>> rowsAt, int level, double xp, int to, Func<int, double> xpFor, Stock stock)
+    {
+        var legs = new List<Leg>();
+        string? prev = null;
+        for (int guard = 0; level < to && guard < 1000; guard++)
+        {
+            var rows = rowsAt(level);
+            int until = rows.Select(r => r.LevelRequired).Where(l => l > level).Append(to).Min();
+            double left = xpFor(until) - xp;
+            (CalcRowDto Row, double Hours, bool Part, double Cost)? best = null;
+            foreach (var r in rows.Where(LeaveRunning))
+            {
+                double rate = Value(r, "xp");
+                if (rate <= 0) continue;
+                double hours = left / rate, lasts = hours;
+                int trips = 0;
+                foreach (var (item, perHour) in Spends(r))
+                {
+                    if (perHour * hours - stock.Have(item) <= 1e-6) continue;
+                    trips++;
+                    lasts = Math.Min(lasts, stock.Have(item) / perHour);
+                }
+                int change = r.Id == prev ? 0 : 1;
+                if (stock.Hours(Spends(r).Select(c => (c.Item, c.PerHour * hours))) is { } get) Consider(r, hours, false, (hours + get + (change + trips) * SwitchHours) / left);
+                if (trips > 0 && lasts * ActionsPerHour(r) >= 1) Consider(r, lasts, true, (lasts + (change + 1) * SwitchHours) / (lasts * rate));
+            }
+            if (best is not { } b) return Done(level);
+            var get1 = new Dictionary<string, (double Quantity, double Hours)>(StringComparer.Ordinal);
+            foreach (var (item, perHour) in Spends(b.Row).ToList())
+            {
+                double need = perHour * b.Hours, missing = need - stock.Have(item);
+                double hours = stock.Hours([(item, b.Part ? need - Math.Max(0, missing) : need)], take: true) ?? 0;
+                if (!b.Part && missing > 1e-6) get1[item] = (missing, hours);
+            }
+            xp = b.Part ? xp + b.Hours * Value(b.Row, "xp") : xpFor(until);
+            int from = level;
+            while (level < to && xp >= xpFor(level + 1) - 1e-6) level++;
+            double actions = ActionsPerHour(b.Row) * b.Hours;
+            if (legs.Count > 0 && legs[^1] is var last && last.Row.Id == b.Row.Id)
+            {
+                var all = new Dictionary<string, (double Quantity, double Hours)>(last.Get, StringComparer.Ordinal);
+                foreach (var (item, g) in get1) all[item] = (all.GetValueOrDefault(item).Quantity + g.Quantity, all.GetValueOrDefault(item).Hours + g.Hours);
+                legs[^1] = last with { To = level, Actions = last.Actions + actions, Hours = last.Hours + b.Hours, Get = all };
+            }
+            else legs.Add(new Leg(b.Row, from, level, actions, b.Hours, get1));
+            prev = b.Row.Id;
+
+            void Consider(CalcRowDto r, double hours, bool part, double cost)
+            {
+                if (double.IsFinite(cost) && (best is null || cost < best.Value.Cost)) best = (r, hours, part, cost);
+            }
+        }
+        return Done(null);
+
+        Way Done(int? stuck) => new(legs, legs.Sum(l => l.Hours + l.GetHours), legs.Sum(l => l.GetHours), stuck);
+    }
 
     /// <summary>What a row does over some hours, level by level, stopping when the bank runs out of something it spends.</summary>
     internal sealed record Run(double Hours, double Xp, int FromLevel, int ToLevel, IReadOnlyDictionary<string, double> Made, string? OutOf, bool Deadly);

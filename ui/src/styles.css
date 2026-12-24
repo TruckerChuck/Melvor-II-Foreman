@@ -9041,6 +9041,91 @@ button.sync-badge:focus-visible,
   gap: 5px;
 }
 
+.next-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  text-align: left;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.next-level {
+  display: grid;
+  grid-template-columns: 190px minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 12px;
+  padding: 7px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.next-level .next-line {
+  margin: 0 0 2px;
+}
+
+.route {
+  margin: 14px 0;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.route-head,
+.route-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.route-head {
+  justify-content: space-between;
+}
+
+.route-title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 650;
+}
+
+.route-goal {
+  width: 64px;
+}
+
+.route-legs {
+  margin: 8px 0;
+  padding: 0;
+  list-style: none;
+}
+
+.route-leg {
+  display: grid;
+  grid-template-columns: 74px minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 12px;
+  padding: 6px 0;
+  border-top: 1px solid var(--border);
+}
+
+.route-levels,
+.route-time {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.route-get {
+  margin-top: 3px;
+  color: var(--text-muted);
+}
+
+.route-note {
+  margin: 0;
+  color: var(--text-muted);
+}
+
 .next-rank {
   border-bottom: 1px solid var(--border);
 }

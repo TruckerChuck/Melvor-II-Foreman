@@ -943,11 +943,43 @@ export interface NextLevel {
   skill: string;
   skillRef: ObjectRef;
   level: number;
-  hours?: number;
-  action: string;
-  xp: number;
-  was: string;
-  xpNow: number;
+  /** The fastest way there, materials counted. */
+  hours: number;
+  /** The clearly faster training it opens. */
+  train?: { action: string; xp: number; was: string; xpNow: number };
+  /** Toolbelt items it lets you get, best first. */
+  items: NextTool[];
+}
+
+/** Something to get first for a stretch of a route; hours: for all of them. */
+export interface RouteGet {
+  item: ObjectRef;
+  quantity: number;
+  hours: number;
+  source?: NextSource;
+}
+
+export interface RouteLeg {
+  row: ObjectRef;
+  from: number;
+  to: number;
+  actions: number;
+  /** With getting its materials first. */
+  hours: number;
+  get: RouteGet[];
+}
+
+/** GET /api/calc/{skill}/route?to= */
+export interface SkillRoute {
+  from: number;
+  to: number;
+  hours: number;
+  /** The part of hours spent on materials the bank is short of. */
+  getHours: number;
+  needsItems: boolean;
+  /** The level the bank gets you to, when nothing after it can be kept up. */
+  stuck?: number;
+  legs: RouteLeg[];
 }
 
 export interface NextTask {

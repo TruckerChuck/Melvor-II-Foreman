@@ -19,10 +19,14 @@ public class NextMathTests
     private static double? NoSource(string item) => null;
     private static double OneGp(string item) => 1;
 
+    /// <summary>A bank, and hours to get one of anything it lacks (null: it can't be had).</summary>
+    private static Stock Bank(Func<string, double> bank, Func<string, double?> hours) =>
+        new(bank, item => hours(item) is { } h ? new ItemWay(h, new Dictionary<string, double>()) : null);
+
     [Fact]
     public void Best_leaves_out_what_can_kill_you_and_what_is_locked()
     {
-        var best = NextMath.Best([Row("deadly", 900, risk: "deadly"), Row("locked", 800, unlocked: false), Row("fine", 500)], NoBank, NoSource, OneGp);
+        var best = NextMath.Best([Row("deadly", 900, risk: "deadly"), Row("locked", 800, unlocked: false), Row("fine", 500)], Bank(NoBank, NoSource), OneGp);
         Assert.Equal("fine", best.XpRow?.Id);
         Assert.Equal(500, best.Xp);
     }
@@ -33,20 +37,95 @@ public class NextMathTests
         // 1,000 XP an hour from 100 ore, which take an hour to mine: 500 XP an hour in the long run, so 600 is better.
         var smelt = Row("smelt", 1000, costs: [Rate("ore", 100)]);
         double? hours(string item) => 0.01;
-        Assert.Equal("chop", NextMath.Best([smelt, Row("chop", 600)], NoBank, hours, OneGp).XpRow?.Id);
+        Assert.Equal("chop", NextMath.Best([smelt, Row("chop", 600)], Bank(NoBank, hours), OneGp).XpRow?.Id);
         // With the hour's ore in the bank there's nothing to wait for.
-        Assert.Equal("smelt", NextMath.Best([smelt, Row("chop", 600)], _ => 100, hours, OneGp).XpRow?.Id);
+        Assert.Equal("smelt", NextMath.Best([smelt, Row("chop", 600)], Bank(_ => 100, hours), OneGp).XpRow?.Id);
         // Ore that can't be had: the row can't be kept up at all.
-        Assert.Equal("chop", NextMath.Best([smelt, Row("chop", 600)], NoBank, NoSource, OneGp).XpRow?.Id);
+        Assert.Equal("chop", NextMath.Best([smelt, Row("chop", 600)], Bank(NoBank, NoSource), OneGp).XpRow?.Id);
     }
 
     [Fact]
     public void A_potion_costs_gp_but_never_stops_the_action()
     {
         var row = Row("mine", 100, gives: [Rate("ore", 50)], costs: [Rate("potion", 20, "toolbelt: 5 in bank, lasts 15 min")]);
-        Assert.Equal(0, NextMath.MaterialHours(row, NoBank, NoSource));
+        Assert.Equal(0, NextMath.MaterialHours(row, Bank(NoBank, NoSource)));
         Assert.Equal(30, NextMath.Profit(row, OneGp));
         Assert.Equal(8, NextMath.Project(_ => row, 8, 1, 0, _ => 1e9, NoBank).Hours);
+    }
+
+    [Fact]
+    public void A_shortfall_is_made_from_what_the_bank_has_all_the_way_down()
+    {
+        // A spear takes a head (6 min), a head two bars (3 min), a bar one ore (1 min to smelt, 1 to mine).
+        var ways = new Dictionary<string, ItemWay>
+        {
+            ["head"] = new(0.1, new Dictionary<string, double> { ["bar"] = 2 }),
+            ["bar"] = new(1 / 60.0, new Dictionary<string, double> { ["ore"] = 1 }),
+            ["ore"] = new(1 / 60.0, new Dictionary<string, double>()),
+        };
+        double? hours(double heads, double bars) => new Stock(i => i == "head" ? heads : i == "bar" ? bars : 0, ways.GetValueOrDefault).Hours([("head", 10)]);
+        Assert.Equal(0, hours(10, 0));
+        Assert.Equal(1, hours(0, 20)!.Value, 6);
+        Assert.Equal(1 + 20 * 2 / 60.0, hours(0, 0)!.Value, 6);
+        Assert.Null(new Stock(NoBank, ways.GetValueOrDefault).Hours([("herb", 1)]));
+    }
+
+    [Fact]
+    public void Taking_from_the_stock_leaves_less_and_asking_does_not()
+    {
+        var stock = Bank(_ => 10, _ => 1);
+        Assert.Equal(0, stock.Hours([("log", 8)]));
+        Assert.Equal(0, stock.Hours([("log", 8)], take: true));
+        Assert.Equal(2, stock.Have("log"));
+        Assert.Equal(6, stock.Hours([("log", 8)]));
+    }
+
+    /// <summary>1,000 XP a level, to keep the sums easy.</summary>
+    private static double Thousand(int level) => (level - 1) * 1000;
+
+    private static CalcRowDto At(CalcRowDto r, int level, int now) => r with { LevelRequired = level, Unlocked = level <= now };
+
+    [Fact]
+    public void A_route_changes_to_what_a_level_opens()
+    {
+        var way = NextMath.Route(l => [At(Row("oak", 1000), 1, l), At(Row("teak", 2000), 3, l)], 1, 500, 5, Thousand, Bank(NoBank, NoSource));
+        Assert.Equal(["oak", "teak"], way.Legs.Select(l => l.Row.Id));
+        Assert.Equal((1, 3, 3, 5), (way.Legs[0].From, way.Legs[0].To, way.Legs[1].From, way.Legs[1].To));
+        Assert.Equal(1.5 + 1, way.Hours, 6);
+        Assert.Null(way.Stuck);
+    }
+
+    [Fact]
+    public void A_route_leaves_out_what_can_kill_you()
+    {
+        var way = NextMath.Route(_ => [Row("deadly", 9000, risk: "deadly"), Row("fine", 1000)], 1, 0, 3, Thousand, Bank(NoBank, NoSource));
+        Assert.Equal("fine", Assert.Single(way.Legs).Row.Id);
+    }
+
+    [Fact]
+    public void A_route_counts_getting_materials()
+    {
+        // 4,000 XP an hour, but its 400 ore take 40 hours to mine: 1,000 XP an hour for nothing wins.
+        var smith = Row("smith", 4000, costs: [Rate("ore", 400)], xpPer: 10);
+        CalcRowDto[] rows = [smith, Row("chop", 1000)];
+        Assert.Equal("chop", Assert.Single(NextMath.Route(_ => rows, 1, 0, 3, Thousand, Bank(NoBank, _ => 0.1)).Legs).Row.Id);
+        // Mined in no time, it's worth getting the ore, and the route says how much.
+        var got = Assert.Single(NextMath.Route(_ => rows, 1, 0, 3, Thousand, Bank(_ => 50, _ => 0.001)).Legs);
+        Assert.Equal(("smith", 200, 150), (got.Row.Id, Math.Round(got.Actions), Math.Round(got.Get["ore"].Quantity)));
+        Assert.Equal(0.15, got.GetHours, 6);
+    }
+
+    [Fact]
+    public void A_route_uses_up_the_bank_then_does_something_else()
+    {
+        // Ore for 1.5 levels, and no more to be had.
+        var smith = Row("smith", 4000, costs: [Rate("ore", 400)], xpPer: 10);
+        var way = NextMath.Route(_ => [smith, Row("chop", 1000)], 1, 0, 6, Thousand, Bank(i => i == "ore" ? 150 : 0, NoSource));
+        Assert.Equal(["smith", "chop"], way.Legs.Select(l => l.Row.Id));
+        Assert.Equal(1500.0 / 4000 + 3.5, way.Hours, 6);
+        Assert.Empty(way.Legs[0].Get);
+        // Nothing else to do: it says how far the bank goes.
+        Assert.Equal(2, NextMath.Route(_ => [smith], 1, 0, 6, Thousand, Bank(i => i == "ore" ? 150 : 0, NoSource)).Stuck);
     }
 
     [Theory]

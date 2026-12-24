@@ -4,6 +4,7 @@ import type { CalcColumn, CalcProgressRate, CalcRow, CalcSurvival, CalcTable, It
 import { IconPicker, itemChoice } from "../components/IconPicker";
 import { ItemIcon } from "../components/ItemIcon";
 import { ObjectRefChip } from "../components/ObjectRefChip";
+import { RoutePanel } from "../components/RoutePanel";
 import { ToolbeltPopup } from "../components/ToolbeltPopup";
 import { useGameData } from "../data/GameDataContext";
 import { useFetch } from "../data/useFetch";
@@ -12,10 +13,11 @@ import { AddToPlanButton } from "../components/AddToPlanButton";
 import { newGoalId } from "../data/planStore";
 import { Select } from "../components/Select";
 
-/** A row to open (from the acquisition tree's "calc" links); seq makes repeated jumps re-trigger. */
+/** A row to open (from the acquisition tree's "calc" links) or a level to get to (What next); seq makes repeated jumps re-trigger. */
 export interface CalcTarget {
   skill: string;
-  row: string;
+  row?: string;
+  to?: number;
   seq: number;
 }
 
@@ -211,11 +213,12 @@ function SkillCalc({ skill, version, focusRow }: { skill: string; version: strin
   const loaded = !!calc.value;
   // Jump from the tree: open the row and scroll to it once the table is there.
   useEffect(() => {
-    if (!focusRow || !loaded) return;
-    setOpen(focusRow.row);
+    const row = focusRow?.row;
+    if (!row || !loaded) return;
+    setOpen(row);
     setCollapsed({});
     requestAnimationFrame(() =>
-      bodyRef.current?.querySelector(`[data-row="${CSS.escape(focusRow.row)}"]`)?.scrollIntoView({ block: "center" }),
+      bodyRef.current?.querySelector(`[data-row="${CSS.escape(row)}"]`)?.scrollIntoView({ block: "center" }),
     );
   }, [focusRow, loaded]);
 
@@ -251,6 +254,7 @@ function SkillCalc({ skill, version, focusRow }: { skill: string; version: strin
 
   return (
     <div className="calc-body" ref={bodyRef}>
+      {skill === "farming" || skill === "ranching" ? null : <RoutePanel skill={skill} level={table.level} version={version} aim={focusRow} />}
       <ToolbeltBar calc={table} overrides={toolbelt} onOpen={() => setToolbeltOpen(true)} onReset={() => setToolbelt({})} />
       {toolbeltOpen ? (
         <ToolbeltPopup
