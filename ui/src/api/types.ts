@@ -998,6 +998,8 @@ export interface AwayNow {
   /** How long it lasts: less than asked when outOf runs out first. */
   hours: number;
   kills?: number;
+  /** Finished dungeon runs, in a dungeon. */
+  runs?: number;
   skills: { skill: ObjectRef; fromLevel: number; toLevel: number; xp: number }[];
   items: { item: ObjectRef; quantity: number }[];
   outOf?: ObjectRef;

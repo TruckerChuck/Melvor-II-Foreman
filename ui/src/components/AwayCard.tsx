@@ -133,7 +133,7 @@ function Now({ a }: { a: Away }) {
       <div className="live-line">
         <span className="live-kv">
           {n.name}, {formatHours(n.hours)}
-          {n.kills ? <strong> {formatNumber(Math.round(n.kills))} kills</strong> : null}
+          {n.runs !== undefined ? <strong> {formatNumber(Math.round(n.runs))} runs</strong> : n.kills ? <strong> {formatNumber(Math.round(n.kills))} kills</strong> : null}
         </span>
         {n.skills.map((s) => (
           <span key={s.skill.id} className="live-kv">

@@ -334,29 +334,40 @@ internal sealed class CombatView(Lookups lk, EnemyView enemies, SaveWatcher? sav
     internal sealed record LiveFight(CombatEnemyRowDto Row, IReadOnlyDictionary<string, double> XpBySkill, string? Food, double FoodPerHour);
 
     /// <summary>
-    /// The save's own loadout against one enemy (matched by display name, else icon): the same seeded
+    /// The save's own loadout against one enemy, or in a dungeon (matched by display name, else by the enemy's icon): the same seeded
     /// simulation as the All enemies table, but only that enemy, so the Live tab stays fast. Cached on the
     /// same signature as <see cref="Compute"/> plus the enemy.
     /// </summary>
     public LiveFight? Live(string? enemyName, string? enemyIcon)
     {
-        var enemy = Data.OfType("Enemy").FirstOrDefault(e => enemyName is not null && string.Equals(e.DisplayName?.Trim(), enemyName.Trim(), StringComparison.OrdinalIgnoreCase))
-            ?? Data.OfType("Enemy").FirstOrDefault(e => enemyIcon is not null && e.Icon == enemyIcon);
-        if (enemy is null) return null;
+        var enemy = Data.OfType("Enemy").FirstOrDefault(e => enemyName is not null && string.Equals(e.DisplayName?.Trim(), enemyName.Trim(), StringComparison.OrdinalIgnoreCase));
+        // In a dungeon the save names the dungeon, not the enemy of the wave.
+        var dungeon = enemy is not null ? null
+            : Data.OfType("Dungeon").FirstOrDefault(d => enemyName is not null && string.Equals(d.DisplayName?.Trim(), enemyName.Trim(), StringComparison.OrdinalIgnoreCase));
+        // An icon says which enemy only when it is its own: the game's "missing artwork" one stands for anything.
+        if (enemy is null && dungeon is null && enemyIcon is not null && enemyIcon != ToolHost.MissingArtwork)
+            enemy = Data.OfType("Enemy").Where(e => e.Icon == enemyIcon).Take(2).ToList() is [var only] ? only : null;
+        if (enemy is null && dungeon is null) return null;
 
         var req = new CombatRequest(null, null, null, null, null);
         var resolved = Resolve(req);
-        string signature = enemy.Id + "|" + Signature(req, resolved, save?.Current is null ? null : save.Found.Count);
+        string signature = (dungeon ?? enemy)!.Id + "|" + Signature(req, resolved, save?.Current is null ? null : save.Found.Count);
         lock (_cacheLock)
             if (_liveSignature == signature)
                 return _live is null ? null : _live with { Row = _live.Row with { SlayerTasks = SlayerTaskDtos(resolved.SlayerTasks, _live.Row.Id) } };
 
         var (_, _, survival) = PlayerStats(resolved);
-        var area = lk.Locations.AreasOf(enemy.Id).FirstOrDefault();
         var combatFood = resolved.Food is null ? null : new CombatFood(resolved.Food, null, resolved.WithoutFood);
         LiveFight? live = null;
         try
         {
+            if (enemy is null)
+            {
+                live = LiveDungeon(dungeon!, resolved, survival, combatFood);
+                lock (_cacheLock) { _liveSignature = signature; _live = live; }
+                return live;
+            }
+            var area = lk.Locations.AreasOf(enemy.Id).FirstOrDefault();
             var exact = CombatFight.Fight(Data, enemy, resolved.Levels, resolved.Loadout, resolved.Mods, area, enemies.CombatLevel(enemy), resolved.Imbuement);
             var r = CombatFight.Simulate(exact, new CombatSetupInput(Data, resolved.Levels, resolved.Loadout, resolved.Mods, enemy, area, combatFood,
                 resolved.Imbuement, Toolbelt: resolved.Toolbelt), SimKills, SimHours);
@@ -369,6 +380,41 @@ internal sealed class CombatView(Lookups lk, EnemyView enemies, SaveWatcher? sav
         catch (Exception) { }
         lock (_cacheLock) { _liveSignature = signature; _live = live; }
         return live;
+    }
+
+    private const int DungeonRuns = 100;
+
+    /// <summary>
+    /// Whole runs of a dungeon, wave after wave, as one row: "runs" next to "kills" per hour, the hardest hit of any wave (its
+    /// risk is the dungeon's), and what finishing a run gives.
+    /// </summary>
+    private LiveFight? LiveDungeon(GameObject dungeon, Resolved r, SurvivalInfo survival, CombatFood? food)
+    {
+        var waves = dungeon.Json.TryGetProperty("Enemies", out var w) && w.ValueKind == JsonValueKind.Array
+            ? w.EnumerateArray().SelectMany(x => x.TryGetProperty("Enemies", out var es) && es.ValueKind == JsonValueKind.Array ? es.EnumerateArray() : [])
+                .Select(x => Data.Get("Enemy", ActionCtx.Str(x, "Enemy") ?? "")).OfType<GameObject>().DistinctBy(e => e.Id).ToList()
+            : [];
+        if (waves.Count == 0) return null;
+        var fights = waves.Select(e => CombatFight.Fight(Data, e, r.Levels, r.Loadout, r.Mods, dungeon, enemies.CombatLevel(e), r.Imbuement)).ToList();
+        var run = CombatFight.Summarize(new CombatSetupInput(Data, r.Levels, r.Loadout, r.Mods, waves[0], dungeon, food, r.Imbuement, Toolbelt: r.Toolbelt),
+            DungeonRuns, SimHours);
+        var risk = fights.Select(f => survival.Risk(f.EnemyMaxHit, f.EnemyHitChance > 0)).Append(run.DeathsPerHour > 0 ? HitRisk.Deadly : HitRisk.None).Max();
+        double runs = run.DungeonsPerHour;
+        var row = new CombatEnemyRowDto(dungeon.Id, dungeon.DisplayName ?? dungeon.Id, waves[^1].Icon, "Dungeon", waves.Max(enemies.CombatLevel), fights.Sum(f => f.EnemyHp),
+            Finite(new Dictionary<string, double?>
+            {
+                ["runs"] = runs, ["kills"] = run.KillsPerHour, ["xp"] = run.XpPerHour, ["maxhit"] = fights.Max(f => f.EnemyMaxHit),
+                ["taken"] = run.DamageTakenPerHour, ["food"] = food is null ? null : run.FoodPerHour, ["prayer"] = run.PrayerPointsPerHour,
+                ["deaths"] = run.DeathsPerHour, ["gp"] = run.DropsPerHour.GetValueOrDefault("MelvorBase:GoldPieces"),
+            }),
+            risk switch { HitRisk.Safe => "safe", HitRisk.Careful => "careful", HitRisk.Deadly => "deadly", _ => null },
+            run.DropsPerHour.Where(d => Data.Get("Item", d.Key) is not null)
+                .Select(d => new ItemRateDto(lk.Ref("Item", d.Key), d.Value, runs > 0 ? Math.Min(1, d.Value / runs) : 0, 1, "per run")).ToList(),
+            [], [], true, [],
+            run.UsedPerHour.Where(u => Data.Get("Item", u.Key) is not null).Select(u => new ItemRateDto(lk.Ref("Item", u.Key), u.Value, 1, 1, "used")).ToList(), []);
+        var xp = new Dictionary<string, double>(run.XpBySkill, StringComparer.Ordinal);
+        if (run.PrayerXpPerHour > 0) xp["MelvorBase:Prayer"] = xp.GetValueOrDefault("MelvorBase:Prayer") + run.PrayerXpPerHour;
+        return new LiveFight(row, xp, r.Food, double.IsFinite(run.FoodPerHour) ? run.FoodPerHour : 0);
     }
 
     private string? _liveSignature;
