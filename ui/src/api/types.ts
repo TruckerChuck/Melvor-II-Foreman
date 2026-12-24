@@ -252,6 +252,8 @@ export interface ItemDetail extends ItemSummary {
   toolbelt?: ToolbeltInfo;
   /** Present for food. */
   food?: FoodInfo;
+  /** The quests that want it, also through what only a quest has you make. */
+  quests?: { quest: ObjectRef; text: string; done: boolean }[];
   /** Openable items: what one opening gives (one roll on the table + guaranteed items). */
   contents?: Drop[];
   /** Present for pets: what the pet does and how it is obtained. */
@@ -967,6 +969,32 @@ export interface RouteLeg {
   /** With getting its materials first. */
   hours: number;
   get: RouteGet[];
+}
+
+/** What something is still needed for; quantity missing: no set number. */
+export interface KeepReason {
+  kind: "quest" | "make" | "build" | "guild" | "use";
+  text: string;
+  quantity?: number;
+}
+
+/** A pile in the bank. backHours: what getting it again costs you; goldHours: earning its gold the best way you have. */
+interface BankPile {
+  item: ObjectRef;
+  quantity: number;
+  owned: number;
+  gold: number;
+  backHours?: number;
+  goldHours?: number;
+}
+
+/** GET /api/sell */
+export interface SellOrKeep {
+  gold: number;
+  bestGp: number;
+  bestRow?: string;
+  sell: (BankPile & { why: string; note?: string })[];
+  keep: (BankPile & { why: KeepReason[] })[];
 }
 
 /** GET /api/calc/{skill}/route?to= */

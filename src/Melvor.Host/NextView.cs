@@ -58,7 +58,7 @@ public sealed record GearSlotDto(string Id, string Name, string? Locked, string?
 /// "What next": the next goals from the save, quickest first. Every gain is measured, not guessed: the skill's calculator is run again
 /// with the item, purchase or guild rank added, and its best XP and profit (counting the time to get materials) compared.
 /// </summary>
-internal sealed class NextView(Lookups lookups, SaveWatcher? watcher, CalcView calculators, ItemView itemView, MasteryView masteryView, PlannerView plannerView)
+internal sealed partial class NextView(Lookups lookups, SaveWatcher? watcher, CalcView calculators, ItemView itemView, MasteryView masteryView, PlannerView plannerView)
 {
     private readonly Lookups lk = lookups;
     private readonly SaveWatcher? save = watcher;
@@ -68,6 +68,9 @@ internal sealed class NextView(Lookups lookups, SaveWatcher? watcher, CalcView c
     private readonly PlannerView planner = plannerView;
 
     public CombatView? Combat { get; set; }
+
+    /// <summary>What the character is doing right now (skill entity and action), when there's a save.</summary>
+    public Func<(string? Entity, string? Action)>? Doing { get; set; }
 
     private const double MinGain = 0.005;     // under half a percent isn't worth a trip
     private const double MinFaster = 1.08;    // a new action has to train at least this much faster to be worth naming
@@ -121,7 +124,7 @@ internal sealed class NextView(Lookups lookups, SaveWatcher? watcher, CalcView c
         && c.TryGetProperty("MelvorBase:Toolbelt", out var t) && t.ValueKind == JsonValueKind.Object ? t : null;
 
     /// <summary>One pass over one save: what several parts need is worked out once.</summary>
-    private sealed class Pass(NextView v, PlayerState state)
+    private sealed partial class Pass(NextView v, PlayerState state)
     {
         private readonly Lookups lk = v.lk;
         private readonly CalcView calc = v.calc;
@@ -141,7 +144,7 @@ internal sealed class NextView(Lookups lookups, SaveWatcher? watcher, CalcView c
             return tables[key] = made;
         }
 
-        private BestRates Best(CalcTableDto? t) => t is null ? BestRates.None : NextMath.Best(t.Rows, new Stock(InBank, SafeWay), v.Sell);
+        private BestRates Best(CalcTableDto? t) => t is null ? BestRates.None : NextMath.Best(t.Rows, new Stock(InBank, SafeWay, Crafts), v.Sell);
 
         private BestRates Now(string key) => bests.TryGetValue(key, out var b) ? b : bests[key] = Best(Table(key));
 
@@ -169,6 +172,15 @@ internal sealed class NextView(Lookups lookups, SaveWatcher? watcher, CalcView c
         }
 
         private readonly Dictionary<string, (string Type, string Id, ItemWay Way)?> safe = new(StringComparer.Ordinal);
+
+        private readonly Dictionary<string, IReadOnlyList<ItemWay>> crafts = new(StringComparer.Ordinal);
+
+        /// <summary>The recipes for an item you can make now.</summary>
+        private IReadOnlyList<ItemWay> Crafts(string item) => crafts.TryGetValue(item, out var known) ? known : crafts[item] =
+            calc.Producers(item).Where(e => e.Unlocked && !Passive(e.Skill) && calc.SourceType(e.Skill) is { } type && Makes.Contains(type) && type != "FiremakingRecipe")
+                .Select(e => (Row: Table(e.Skill)?.Rows.FirstOrDefault(r => r.Id == e.RowId), PerHour: e.Gives.GetValueOrDefault(item)))
+                .Where(e => e.Row is not null && e.PerHour > 0 && NextMath.LeaveRunning(e.Row))
+                .Select(e => new ItemWay(1 / e.PerHour, NextMath.Spends(e.Row!).Where(c => c.Item != item).GroupBy(c => c.Item).ToDictionary(g => g.Key, g => g.Sum(c => c.PerHour) / e.PerHour, StringComparer.Ordinal))).ToList();
 
         /// <summary>The fastest way to make or get an item that can't kill you while you're away (null: there is none).</summary>
         private (string Type, string Id, ItemWay Way)? SafeSource(string item)
@@ -322,7 +334,7 @@ internal sealed class NextView(Lookups lookups, SaveWatcher? watcher, CalcView c
                 if (SkillEntity(e.Skill) is not { } skill || Table(e.Skill)?.Rows.FirstOrDefault(r => r.Id == e.RowId)?.LevelRequired is not { } l
                     || l <= Level(skill) || l > Math.Min(MaxLevel, Level(skill) + LevelsAhead)) continue;
                 if (TableAt(e.Skill, skill, l)?.Rows.FirstOrDefault(r => r.Id == e.RowId) is not { } row || !NextMath.LeaveRunning(row)
-                    || NextMath.MaterialHours(row, new Stock(InBank, SafeWay)) is null || Way(e.Skill, skill, l) is not { Stuck: null } way || way.Hours >= soonest) continue;
+                    || NextMath.MaterialHours(row, new Stock(InBank, SafeWay, Crafts)) is null || Way(e.Skill, skill, l) is not { Stuck: null } way || way.Hours >= soonest) continue;
                 (best, soonest) = ((e.Skill, l), way.Hours);
             }
             return best;
@@ -338,7 +350,7 @@ internal sealed class NextView(Lookups lookups, SaveWatcher? watcher, CalcView c
 
         private NextMath.Way Way(string key, string entity, int to) => routes.TryGetValue((key, to), out var w) ? w : routes[(key, to)] =
             NextMath.Route(l => TableAt(key, entity, l)?.Rows ?? [], Level(entity), Math.Max(state.Xp.GetValueOrDefault(entity), ExperienceTable.XpForLevel(Level(entity))),
-                to, ExperienceTable.XpForLevel, new Stock(InBank, SafeWay));
+                to, ExperienceTable.XpForLevel, new Stock(InBank, SafeWay, Crafts));
 
         public RouteDto? RouteTo(string key, string entity, int to)
         {
@@ -457,7 +469,7 @@ internal sealed class NextView(Lookups lookups, SaveWatcher? watcher, CalcView c
             Timing? best = null;
             foreach (var r in rows.Where(NextMath.LeaveRunning))
             {
-                if (perHour(r) is not (> 0 and var rate) || NextMath.MaterialHours(r, new Stock(InBank, SafeWay)) is not { } wait) continue;
+                if (perHour(r) is not (> 0 and var rate) || NextMath.MaterialHours(r, new Stock(InBank, SafeWay, Crafts)) is not { } wait) continue;
                 double hours = count / rate * (1 + wait);
                 if (best is null || hours < best.Hours) best = new Timing(hours, r.Name, $"{key}|{r.Id}");
             }

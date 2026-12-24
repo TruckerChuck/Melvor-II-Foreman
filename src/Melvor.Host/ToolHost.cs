@@ -108,7 +108,7 @@ public static class ToolHost
         var mastery = new MasteryView(lookups, watcher, enemies);
         var astrology = new AstrologyView(lookups) { Calc = calc };
         var planner = new PlannerView(lookups, watcher, calc, view, sim, mastery, combat);
-        var next = new NextView(lookups, watcher, calc, view, mastery, planner) { Combat = combat };
+        var next = new NextView(lookups, watcher, calc, view, mastery, planner) { Combat = combat, Doing = () => live.Get() is { } l ? (l.EntityId, l.ActionId) : (null, null) };
         var away = new AwayView(lookups, watcher, calc, live);
         var updates = new UpdateChecker(o.UpdateHttp ?? UpdateChecker.CreateHttpClient(o.AppVersion ?? "dev"), o.AppVersion,
             canInstall: o.StartUpdate is not null, assetName: o.UpdateAsset,
@@ -193,6 +193,9 @@ public static class ToolHost
             mastery.Detail(GameData.Qualify("MelvorBase", skill)) is { } d ? Results.Ok(d) : Results.NotFound());
         api.MapGet("/calc/{skill}", (string skill, HttpRequest req) =>
             calc.Table(skill, req.Query.ToDictionary(q => q.Key, q => (string?)q.Value.ToString())) is { } t ? Results.Ok(t) : Results.NotFound());
+
+        // Sell or keep: the bank, sorted into what you're done with and what you still need; 404 without a save.
+        api.MapGet("/sell", () => next.SellOrKeep() is { } s ? Results.Ok(s) : Results.NotFound());
 
         // The fastest way from the save's XP to level ?to= of the skill, materials counted (404: no save, passive skill, or a level you have).
         api.MapGet("/calc/{skill}/route", (string skill, int to) => next.Route(skill, to) is { } r ? Results.Ok(r) : Results.NotFound());

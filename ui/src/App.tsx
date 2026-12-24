@@ -8,6 +8,7 @@ import { EnemiesScreen } from "./screens/EnemiesScreen";
 import { SimulatorsScreen } from "./screens/SimulatorsScreen";
 import { CombatSimScreen } from "./screens/CombatSimScreen";
 import { QuestsScreen } from "./screens/QuestsScreen";
+import { SellScreen } from "./screens/SellScreen";
 import { LiveScreen } from "./screens/LiveScreen";
 import { MoneyScreen } from "./screens/MoneyScreen";
 import { NextScreen } from "./screens/NextScreen";
@@ -171,6 +172,7 @@ function Main({ host }: { host: ReturnType<typeof useHost> }) {
       {!pickingSave && !pickingFolders && screen === "live" ? <LiveScreen hostConnected={host.mode === "host"} /> : null}
       {!pickingSave && !pickingFolders && screen === "next" ? <NextScreen hostConnected={host.mode === "host"} onOpenLevel={openRoute} /> : null}
       {!pickingSave && !pickingFolders && screen === "money" ? <MoneyScreen hostConnected={host.mode === "host"} /> : null}
+      {!pickingSave && !pickingFolders && screen === "sell" ? <SellScreen hostConnected={host.mode === "host"} /> : null}
       {!pickingSave && !pickingFolders && screen === "food" ? <FoodScreen hostConnected={host.mode === "host"} /> : null}
       {!pickingSave && !pickingFolders && screen === "planner" ? <PlannerScreen hostConnected={host.mode === "host"} onOpenCalc={openCalc} /> : null}
     </AppShell>
