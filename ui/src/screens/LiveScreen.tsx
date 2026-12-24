@@ -85,7 +85,11 @@ export function LiveScreen({ hostConnected }: { hostConnected: boolean }) {
                 </div>
                 <div className="live-sub">
                   {s.kind === "combat"
-                    ? [s.activity?.group, s.activity?.values.kills != null ? `${formatNumber(Math.round(s.activity.values.kills))} kills / h` : null]
+                    ? [
+                        s.activity?.group,
+                        s.activity?.values.runs != null ? `${formatNumber(Math.round(s.activity.values.runs))} runs / h` : null,
+                        s.activity?.values.kills != null ? `${formatNumber(Math.round(s.activity.values.kills))} kills / h` : null,
+                      ]
                         .filter(Boolean)
                         .join(" · ") || "Combat"
                     : `Level ${s.level}`}
@@ -114,7 +118,8 @@ export function LiveScreen({ hostConnected }: { hostConnected: boolean }) {
                 )}
                 {s.activityNote ? (
                   <span className="live-kv">
-                    Next unlock <strong>{s.activityNote}</strong>
+                    {s.kind === "combat" ? "" : "Next unlock "}
+                    <strong>{s.activityNote}</strong>
                   </span>
                 ) : null}
               </div>

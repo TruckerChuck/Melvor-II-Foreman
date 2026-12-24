@@ -38,7 +38,7 @@ internal sealed class LiveView(Lookups lk, SaveWatcher? save)
         string? skillKey = null;
         double? xpPerHour = null;
         string? activityNote = null;
-        string? actionId = null;
+        string? actionId = null, actionIcon = StripRes(header.ActiveActionIcon);
 
         // XP per hour by skill entity: the active skill, or every skill a combat fight trains.
         var xpRates = new Dictionary<string, double>(StringComparer.Ordinal);
@@ -49,11 +49,12 @@ internal sealed class LiveView(Lookups lk, SaveWatcher? save)
             // The save's "active action" in combat is the enemy being fought.
             var fight = Combat.Live(header.ActiveActionName, StripRes(header.ActiveActionIcon));
             if (fight is null)
-                activityNote = $"No rates: \"{header.ActiveActionName}\" isn't an enemy the combat calculator knows.";
+                activityNote = $"No rates: \"{header.ActiveActionName}\" isn't an enemy or a dungeon the combat calculator knows.";
             else
             {
                 var row = fight.Row;
                 actionId = row.Id;
+                actionIcon = row.Icon ?? actionIcon;
                 xpPerHour = row.Values.GetValueOrDefault("xp");
                 var costs = new List<ItemRateDto>();
                 if (fight.Food is { } food && fight.FoodPerHour > 0)
@@ -107,7 +108,7 @@ internal sealed class LiveView(Lookups lk, SaveWatcher? save)
 
         return new LiveDto(
             entityId, entityName, StripRes(header.ActiveEntityIcon),
-            actionId, header.ActiveActionName, StripRes(header.ActiveActionIcon), kind,
+            actionId, header.ActiveActionName, actionIcon, kind,
             skillKey, level, xp, xpPerHour, hoursToNext, activityNote,
             Loadout(current, entityId), Pets(state, xpRates), activity, Openables(current), skillXp,
             Auroras.Live(lk, current, state, entityId), save?.WrittenAtUtc);

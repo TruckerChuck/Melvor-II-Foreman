@@ -14,7 +14,7 @@ public sealed record AwaySkillDto(ObjectRefDto Skill, int FromLevel, int ToLevel
 /// kill you, which stops it; Note: why there is no estimate.
 /// </summary>
 public sealed record AwayNowDto(string Name, string? Icon, string Activity, double Hours, double? Kills, IReadOnlyList<AwaySkillDto> Skills,
-    IReadOnlyList<AwayItemDto> Items, ObjectRefDto? OutOf, bool Deadly, string? Note = null);
+    IReadOnlyList<AwayItemDto> Items, ObjectRefDto? OutOf, bool Deadly, string? Note = null, double? Runs = null);
 
 /// <summary>Something to leave running: what it brings over the whole time, and how long your materials last.</summary>
 public sealed record AwayRowDto(string Id, string Name, string? Icon, ObjectRefDto Skill, string SkillKey, int LevelRequired, double Hours, bool RunsOut, double Xp, double Gp);
@@ -83,7 +83,8 @@ internal sealed class AwayView(Lookups lk, SaveWatcher? save, CalcView calc, Liv
             Math.Max(s.Level, ExperienceTable.LevelFromXp(s.Xp + s.XpPerHour * lasts, 99)), s.XpPerHour * lasts)).ToList();
         return new AwayNowDto(l.ActionName ?? l.EntityName, l.ActionIcon ?? l.EntityIcon, l.EntityName, lasts, NextMath.Value(row, "kills") * lasts, skills,
             Made(row, row.Items.Where(i => double.IsFinite(i.PerHour)).GroupBy(i => i.Item.Id).ToDictionary(g => g.Key, g => g.Sum(i => i.PerHour) * lasts, StringComparer.Ordinal)),
-            limit.Cost is not null && lasts < hours - 1e-6 ? limit.Cost.Item : null, row.Risk == "deadly");
+            limit.Cost is not null && lasts < hours - 1e-6 ? limit.Cost.Item : null, row.Risk == "deadly",
+            Runs: row.Values.ContainsKey("runs") ? NextMath.Value(row, "runs") * lasts : null);
     }
 
     /// <summary>What it made, the most valuable first.</summary>
