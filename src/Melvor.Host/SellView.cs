@@ -21,7 +21,10 @@ public sealed record KeepReasonDto(string Kind, string Text, double? Quantity);
 public sealed record KeepItemDto(ObjectRefDto Item, double Quantity, double Owned, double Gold, IReadOnlyList<KeepReasonDto> Why, double? BackHours, double? GoldHours);
 
 /// <summary>Sell or keep: the bank, sorted into what you're done with and what you still need. BestGp: what BestRow earns you an hour.</summary>
-public sealed record SellDto(double Gold, double BestGp, string? BestRow, IReadOnlyList<SellItemDto> Sell, IReadOnlyList<KeepItemDto> Keep);
+public sealed record SellDto(double Gold, double BestGp, string? BestRow, IReadOnlyList<SellItemDto> Sell, IReadOnlyList<LaterItemDto> Later, IReadOnlyList<KeepItemDto> Keep);
+
+/// <summary>Something nothing in the game uses yet: early access may still give it a use, so it isn't on the sell list.</summary>
+public sealed record LaterItemDto(ObjectRefDto Item, double Quantity, double Gold);
 
 /// <summary>
 /// "Sell or keep". An item is held back for what you haven't done yet: unfinished quests and guild tasks, things you never made,
@@ -371,6 +374,7 @@ internal sealed partial class NextView
             var running = Running();
             var sell = new List<SellItemDto>();
             var keep = new List<KeepItemDto>();
+            var later = new List<LaterItemDto>();
             foreach (var (id, count) in bank.Where(b => b.Value > 0))
             {
                 if (lk.Data.Get("Item", id) is not { } item || v.Sell(id) is not (> 0 and var price)) continue;
@@ -410,10 +414,16 @@ internal sealed partial class NextView
                 // Not worth splitting a stack over.
                 if (held > 0 && spare > 0 && spare * price < TooLittle) (held, spare) = (count, 0);
                 var chip = lk.Ref("Item", id);
+                // Nothing to spend it on yet, but the game is still in early access.
+                if (held == 0 && use is null && !gearLike && !lk.Index.UsesOf(id).Any(e => Open(e.SourceType, e.SourceId)))
+                {
+                    later.Add(new LaterItemDto(chip, count, count * price));
+                    continue;
+                }
                 if (spare > 0) sell.Add(new SellItemDto(chip, spare, count, spare * price, reason ?? "Nothing in the game uses it right now", Cooked(id, price), back, earn));
                 if (held > 0) keep.Add(new KeepItemDto(chip, held, count, held * price, why, back, earn));
             }
-            return new SellDto(sell.Sum(s => s.Gold), rate, gold?.GpRow?.Name, sell.OrderByDescending(s => s.Gold).ToList(), keep.OrderByDescending(k => k.Gold).ToList());
+            return new SellDto(sell.Sum(s => s.Gold), rate, gold?.GpRow?.Name, sell.OrderByDescending(s => s.Gold).ToList(), later.OrderByDescending(x => x.Gold).ToList(), keep.OrderByDescending(k => k.Gold).ToList());
         }
 
         /// <summary>What the action you're doing right now uses up.</summary>

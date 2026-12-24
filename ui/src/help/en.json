@@ -121,6 +121,7 @@
   "next.levels": {"screen": "next", "tip": "Levels a few ahead that open faster training or a useful item. Click one for the fastest way there.", "side": "top"},
   "next.refresh": {"screen": "next", "tip": "Work it out again from the newest save. It takes a few seconds."},
   "sell.list": {"screen": "sell", "tip": "Nothing you have left to do needs these, or you can get them back as fast as you'd earn the gold.", "side": "top"},
+  "sell.later": {"screen": "sell", "tip": "Nothing in the game uses these yet. They stay off the sell list in case an update gives them a use.", "side": "top"},
   "sell.keep": {"screen": "sell", "tip": "What each pile is still for, most valuable first. The times compare getting it again with earning its gold.", "side": "top"},
   "sell.find": {"screen": "sell", "tip": "Type an item to see why it's on either list."},
   "money.tabs": {"screen": "money", "tip": "Overall, or the best ways to make money within one skill."},
