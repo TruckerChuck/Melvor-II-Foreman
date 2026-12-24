@@ -119,6 +119,16 @@ export function AwayCard({ version }: { version: string }) {
   );
 }
 
+/** How many in the whole time, and how many that is an hour, so one isn't taken for the other. */
+function Total({ count, what, hours }: { count: number; what: string; hours: number }) {
+  return (
+    <>
+      <strong> {formatNumber(Math.round(count))} {what} in all</strong>
+      {hours > 0 ? <span className="live-sub">{formatNumber(Math.round(count / hours))} an hour</span> : null}
+    </>
+  );
+}
+
 function Now({ a }: { a: Away }) {
   const n = a.now;
   if (!n) return <p className="empty-inline">Your character is idle, so nothing would happen.</p>;
@@ -132,8 +142,8 @@ function Now({ a }: { a: Away }) {
       ) : null}
       <div className="live-line">
         <span className="live-kv">
-          {n.name}, {formatHours(n.hours)}
-          {n.runs !== undefined ? <strong> {formatNumber(Math.round(n.runs))} runs</strong> : n.kills ? <strong> {formatNumber(Math.round(n.kills))} kills</strong> : null}
+          {n.name} for {formatHours(n.hours)}
+          {n.runs != null ? <Total count={n.runs} what="runs" hours={n.hours} /> : n.kills ? <Total count={n.kills} what="kills" hours={n.hours} /> : null}
         </span>
         {n.skills.map((s) => (
           <span key={s.skill.id} className="live-kv">

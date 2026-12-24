@@ -21,13 +21,17 @@ export interface WhatsNew {
 }
 
 export const WHATS_NEW: WhatsNew = {
-  version: "1.1.1",
-  title: "Melvor II Foreman 1.1.1",
+  version: "1.1.2",
+  title: "Melvor II Foreman 1.1.2",
   intro: "New: the app tells you what to do next, and what to leave running.",
   sections: [
     {
-      heading: "Fixed in 1.1.1",
+      heading: "Fixed in 1.1.2",
       tone: "hotfix",
+      items: ["While you're away says which number is the total and which is an hour: \"276 kills in all, 122 an hour\"."],
+    },
+    {
+      heading: "Fixed in 1.1.1",
       items: ["In a dungeon, Live & Stats and While you're away showed the numbers of some other, much harder enemy. They now show whole runs of the dungeon: runs an hour, XP, chests, food, prayer points and whether it can kill you."],
     },
     {
