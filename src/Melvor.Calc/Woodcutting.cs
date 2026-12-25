@@ -172,7 +172,8 @@ public static class Woodcutting
             : new Overgrowth(here.Count > 0, activeHere.Count > 0, stacks,
                 activeHere.Count > 0 && stacks > 0 && cutsPerHour > 0 ? stacks / cutsPerHour : null, stacksPerHour);
 
-        int levelRequired = (int)Num(j, "Level");
+        // Not the recipe's own Level: for some trees it's out of date, or 0 (Hard Oak).
+        int levelRequired = ActionCtx.LevelRequired(recipe, Entity);
         var breakdown = new List<StatBreakdown>
         {
             new("Interval", interval, $"floor(({baseInterval} + flat) × (1 + percent))",

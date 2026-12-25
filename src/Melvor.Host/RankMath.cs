@@ -9,9 +9,10 @@ internal sealed record RankTask<T>(T Task, int Points, double Count = 0, Func<Ca
 
 /// <summary>
 /// A task of a plan: the hours it adds, doing How, from Level on. Along: it takes nothing of its own, what the other tasks and the
-/// training do is enough. In a plan they come in an order in which these hours are right.
+/// training do is enough. In a plan they come in an order in which these hours are right. Row: what it does for RowHours (null: nothing
+/// of the skill's own), for the Left of its count that the steps before it didn't do.
 /// </summary>
-internal sealed record RankStep<T>(T Task, double Hours, string? How, int Level, bool Along);
+internal sealed record RankStep<T>(T Task, double Hours, string? How, int Level, bool Along, CalcRowDto? Row = null, double RowHours = 0, double Left = 0);
 
 /// <summary>The way to a guild rank. TrainTo: the level to train to for some of its tasks (null: none), which takes TrainHours.</summary>
 internal sealed record RankPlan<T>(double Hours, int? TrainTo, double TrainHours, IReadOnlyList<RankStep<T>> Steps);
@@ -113,14 +114,14 @@ internal static class RankMath
         }
 
         /// <summary>What a task adds to the work so far (null: it can't be done).</summary>
-        private (double Hours, CalcRowDto? Row)? Extra(Work work, Option o, bool take)
+        private (double Hours, CalcRowDto? Row, double Left)? Extra(Work work, Option o, bool take)
         {
-            double extra = 0;
+            double extra = 0, missing = 0;
             CalcRowDto? row = null;
             if (o.Task.Counts is not null)
             {
-                double missing = o.Task.Count - o.PerHour.Sum(p => work.Hours.GetValueOrDefault(p.Key) * p.Value);
-                if (missing <= 1e-6 * Math.Max(1, o.Task.Count)) return (0, null);
+                missing = o.Task.Count - o.PerHour.Sum(p => work.Hours.GetValueOrDefault(p.Key) * p.Value);
+                if (missing <= 1e-6 * Math.Max(1, o.Task.Count)) return (0, null, 0);
                 extra = double.PositiveInfinity;
                 foreach (var (id, perHour) in o.PerHour)
                     if (work.Do(rows[id], missing / perHour, take: false) is { } hours && hours < extra) (extra, row) = (hours, rows[id]);
@@ -133,7 +134,7 @@ internal static class RankMath
                 if (take && o.Task.Activity is { } activity) work.Shared[activity] = Math.Max(work.Shared.GetValueOrDefault(activity), o.Task.Hours);
             }
             if (take) work.Total += extra;
-            return (extra, row);
+            return (extra, row, missing);
         }
 
         /// <summary>These tasks in a good order, the choosy ones first ("a Fishing Potion" before "any potion"), and the training between them.</summary>
@@ -147,7 +148,8 @@ internal static class RankMath
                 var before = work.Hours.Keys.Where(o.PerHour.ContainsKey).Select(id => rows[id].LevelRequired).ToList();
                 if (Extra(work, o, take: true) is not { } extra) return null;
                 int opens = Math.Max(o.Task.Level, extra.Row?.LevelRequired ?? 0);
-                steps.Add((new RankStep<T>(o.Task.Task, extra.Hours, extra.Row?.Name ?? o.Task.How, opens, o.Task.Level > 0 || (o.Task.Counts is not null && extra.Row is null)),
+                steps.Add((new RankStep<T>(o.Task.Task, extra.Hours, extra.Row?.Name ?? o.Task.How, opens, o.Task.Level > 0 || (o.Task.Counts is not null && extra.Row is null),
+                    extra.Row, extra.Row is { } r ? extra.Left / o.PerHour[r.Id] : 0, extra.Left),
                     before.Append(opens).Append(level).Max(), before.Count > 0));
             }
             int now = level, goal = picked.Select(o => o.Task.Level).DefaultIfEmpty(0).Max();

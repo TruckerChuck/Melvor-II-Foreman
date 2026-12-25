@@ -517,13 +517,13 @@ function TargetStrip({
         const fraction = step && live ? stepFraction(step, g, live) : undefined;
         const now = !!step && !!live && stepIsNow(step, live, g.spot);
         const item = g.kind === "item" && g.item ? lookup(g.item, "Item") : undefined;
-        const have = item ? (live?.bank(item.id) ?? item.owned ?? 0) : undefined;
+        const have = item && !g.from ? (live?.bank(item.id) ?? item.owned ?? 0) : undefined;
         const level = g.kind === "level" ? skills.find((s) => s.key === g.skill)?.level : undefined;
         const sub =
           g.kind === "note"
             ? "checklist"
-            : item && g.quantity
-              ? `have ${formatNumber(Math.min(have ?? 0, g.quantity))} of ${formatNumber(g.quantity)}`
+            : have !== undefined && g.quantity
+              ? `have ${formatNumber(Math.min(have, g.quantity))} of ${formatNumber(g.quantity)}`
               : level !== undefined
                 ? `level ${level} of ${g.target ?? "?"}`
                 : fraction !== undefined

@@ -8,7 +8,7 @@ namespace Melvor.Host;
 
 /// <summary>
 /// One goal of a plan, as the UI sends it. Kind: "level" (Skill, Target, Method fastest|selfsufficient|chosen, Rows),
-/// "action" (Skill, RowId — or Rows, any of which counts — Count; Outputs: of the items made, not the actions), "item" (Item, Quantity, UseBank), "combat" (Skills, Target, XpPerHour from a training
+/// "action" (Skill, RowId — or Rows, any of which counts — Count; Outputs: of the items made, Steps: of the steps completed, not the actions), "item" (Item, Quantity, UseBank; From: only what this skill gives counts, a calculator key or "combat"), "combat" (Skills, Target, XpPerHour from a training
 /// spot or null), "note" (Text). Group/GroupLabel: the Mastery Guild task the goal came from (UI grouping only).
 /// </summary>
 public sealed record PlanGoalDto(string Id, string Kind, string? Skill = null, int? Target = null, string? Method = null,
@@ -17,7 +17,7 @@ public sealed record PlanGoalDto(string Id, string Kind, string? Skill = null, i
     string? Text = null, string? Label = null, string? Group = null, string? GroupLabel = null, IReadOnlyList<string>? BestLoadout = null,
     Dictionary<string, string>? Sources = null, Dictionary<string, Dictionary<string, string>>? Options = null,
     IReadOnlyList<string>? Enemies = null, string? Style = null, string? Stance = null, string? Measure = null, string? Technique = null,
-    int? MinHit = null, bool? Overnight = null, bool? FightSupplies = null, bool? Outputs = null);
+    int? MinHit = null, bool? Overnight = null, bool? FightSupplies = null, bool? Outputs = null, string? From = null, bool? Steps = null);
 
 /// <summary>A way to get a step's item: key (goal "sources" value), name, skill (rows), its icon, items per hour now, usable now.</summary>
 /// HoursPerUnit: hours per item with its inputs from scratch (what the planner compares); Kind: row, enemy, shop, open, upgrade;
@@ -316,8 +316,18 @@ internal sealed class PlannerView(Lookups lk, SaveWatcher? save, CalcView calc, 
             "chosen" => LevelMethod.Chosen,
             _ => LevelMethod.Fastest,
         }, g.Rows ?? []) { UseBank = g.UseBank ?? true },
-        "action" => new ActionGoal(g.Id, g.Skill ?? "", g.RowId is { } one ? [one] : g.Rows ?? [], g.Count ?? 0) { UseBank = g.UseBank ?? true, Outputs = g.Outputs == true },
-        "item" => new ItemGoal(g.Id, g.Item ?? "", g.Quantity ?? 0, g.UseBank ?? true),
+        "action" => new ActionGoal(g.Id, g.Skill ?? "", g.RowId is { } one ? [one] : g.Rows ?? [], g.Count ?? 0) { UseBank = g.UseBank ?? true, Outputs = g.Outputs == true, Steps = g.Steps == true },
+        "item" => new ItemGoal(g.Id, g.Item ?? "", g.Quantity ?? 0, g.UseBank ?? true)
+        {
+            From = g.From switch
+            {
+                null => null,
+                "farming" => $"{Planner.PassivePrefix}{PlanPassive.Farm}:",
+                "ranching" => $"{Planner.PassivePrefix}{PlanPassive.Ranch}:",
+                "combat" => "enemy:",
+                { } skill => $"row:{skill}/",
+            },
+        },
         "technique" => new TechniqueGoal(g.Id, GameData.Qualify("MelvorBase", g.Technique ?? ""), g.Target ?? 1) { UseBank = g.UseBank ?? true },
         "kill" => new KillGoal(g.Id, (g.Enemies ?? []).Select(e => GameData.Qualify("MelvorBase", e)).ToList(), g.Count ?? 0,
             g.Style, g.Stance, g.Measure == "damage", g.Label) { MinHit = g.Measure == "hits" ? g.MinHit : null, Evades = g.Measure == "evades" },
@@ -516,7 +526,7 @@ internal sealed class PlannerView(Lookups lk, SaveWatcher? save, CalcView calc, 
             var rows = g switch
             {
                 ActionGoal a => a.Rows.Select(r => (a.Skill, Row: r)).ToList(),
-                ItemGoal i => calc.Producers(i.ItemId).Select(e => (e.Skill, Row: e.RowId)).ToList(),
+                ItemGoal i => calc.Producers(i.ItemId).Where(e => i.From is null || i.From == $"row:{e.Skill}/").Select(e => (e.Skill, Row: e.RowId)).ToList(),
                 _ => [],
             };
             var needs = rows.Select(r => (r.Skill, r.Row, First: CalcView.SkillKeys.FirstOrDefault(k => k.Key == r.Skill).Entity is { } entity && calc.SourceType(r.Skill) is { } type
@@ -597,7 +607,7 @@ internal sealed class PlannerView(Lookups lk, SaveWatcher? save, CalcView calc, 
 
     /// <summary>
     /// One goal per unfinished requirement: crafting a recipe → do it the remaining times; gaining an item → get that
-    /// many (bank not counted: the task counts gains); equipping → get one (bank counts) and a checklist line; killing or
+    /// many with that skill (the ones in the bank don't count, but what they're made of does come from it); equipping → get one (bank counts) and a checklist line; killing or
     /// damaging enemies → a kill goal on the eligible enemies; anything else (conditions) → a checklist line with its progress.
     /// </summary>
     public PlanTaskDto? MasteryTask(string taskId)
@@ -621,6 +631,7 @@ internal sealed class PlannerView(Lookups lk, SaveWatcher? save, CalcView calc, 
         string? taskSkill = calc.SkillKey(skill);
         var fight = mastery.CombatGoal(task.Id);
         var (goalType, goalRecipe, countsOutput, _) = mastery.GoalOf(task.Id);
+        bool? steps = goalType == "ArtisanCompleteStep" ? true : null;
         // The recipe as the task's own skill knows it: ids are shared with items and other skills' recipes.
         string? ownType = taskSkill is null || goalRecipe is null ? null : calc.SourceType(taskSkill);
         if (ownType is null || lk.Data.Get(ownType, goalRecipe!) is null || lk.Skills.SkillOf(ownType, goalRecipe!) != skill) goalRecipe = null;
@@ -674,10 +685,18 @@ internal sealed class PlannerView(Lookups lk, SaveWatcher? save, CalcView calc, 
             }
             if (r.Kind == "goal" && goalRecipe is not null && remaining is > 0)
             {
+                // The plots run alongside the plan: "harvest 9 Willow Trees" is the logs nine harvests give.
+                if (taskSkill == "farming" && lk.Index.MainOutputOf(ownType!, goalRecipe) is { } crop
+                    && calc.Table(taskSkill, new Dictionary<string, string?>())?.Rows.FirstOrDefault(x => x.Id == goalRecipe) is { } plot
+                    && plot.Items.Where(i => i.Item.Id == crop).Sum(i => i.Quantity * i.Chance) is >= 1 and var each)
+                {
+                    goals.Add(new PlanGoalDto(Id(), "item", Item: crop, Quantity: Math.Floor(Math.Ceiling(remaining.Value) * each), From: taskSkill, Label: r.Label, Group: group, GroupLabel: groupLabel));
+                    continue;
+                }
                 goals.Add(countsOutput && lk.Index.MainOutputOf(ownType!, goalRecipe) is { } made
-                    ? new PlanGoalDto(Id(), "item", Item: made, Quantity: Math.Ceiling(remaining.Value), UseBank: false, Label: r.Label, Group: group, GroupLabel: groupLabel)
+                    ? new PlanGoalDto(Id(), "item", Item: made, Quantity: Math.Ceiling(remaining.Value), From: taskSkill, Label: r.Label, Group: group, GroupLabel: groupLabel)
                     : new PlanGoalDto(Id(), "action", Skill: taskSkill, RowId: goalRecipe, RowName: lk.Data.Get(ownType!, goalRecipe)?.DisplayName ?? r.Ref?.Name,
-                        Count: Math.Ceiling(remaining.Value), Label: r.Label, Group: group, GroupLabel: groupLabel));
+                        Count: Math.Ceiling(remaining.Value), Label: r.Label, Group: group, GroupLabel: groupLabel, Steps: steps));
                 continue;
             }
             string? rowSkill = r.Ref is { } rf && CalcSourceTypes.Contains(rf.Type) && lk.Skills.SkillOf(rf.Type, rf.Id) is { } ent ? calc.SkillKey(ent) : null;
@@ -685,10 +704,10 @@ internal sealed class PlannerView(Lookups lk, SaveWatcher? save, CalcView calc, 
                 ? MatchingRows(taskSkill, [cat.Id, .. r.Extras.Where(e => e.Ref is not null).Select(e => e.Ref!.Id)]) : null;
             if (r.Kind == "goal" && rowSkill is not null && remaining is > 0)
                 goals.Add(new PlanGoalDto(Id(), "action", Skill: rowSkill, RowId: r.Ref!.Id, RowName: r.Ref.Name, Count: Math.Ceiling(remaining.Value),
-                    Label: r.Label, Group: group, GroupLabel: groupLabel));
+                    Label: r.Label, Group: group, GroupLabel: groupLabel, Steps: steps));
             else if (matching is { Count: > 0 } && remaining is > 0)
                 goals.Add(new PlanGoalDto(Id(), "action", Skill: taskSkill, Rows: matching, Count: Math.Ceiling(remaining.Value),
-                    Label: r.Label, Group: group, GroupLabel: groupLabel, Outputs: countsOutput ? true : null));
+                    Label: r.Label, Group: group, GroupLabel: groupLabel, Outputs: countsOutput ? true : null, Steps: steps));
             else if (r.Ref is null && LevelCondition(r.Label) is { } lv)
                 goals.Add(lv.Combat
                     ? new PlanGoalDto(Id(), "combat", Skills: [lv.Skill], Target: lv.Level, Label: null, Group: group, GroupLabel: groupLabel)
@@ -700,7 +719,7 @@ internal sealed class PlannerView(Lookups lk, SaveWatcher? save, CalcView calc, 
                 goals.Add(new PlanGoalDto(Id(), "note", Text: r.Label, Group: group, GroupLabel: groupLabel));
             }
             else if ((r.Ref?.Type == "Item" || r.Jump is not null) && remaining is > 0 && r.Kind != "trigger")
-                goals.Add(new PlanGoalDto(Id(), "item", Item: r.Ref?.Type == "Item" ? r.Ref.Id : r.Jump, Quantity: Math.Ceiling(remaining.Value), UseBank: false,
+                goals.Add(new PlanGoalDto(Id(), "item", Item: r.Ref?.Type == "Item" ? r.Ref.Id : r.Jump, Quantity: Math.Ceiling(remaining.Value), From: mastery.GainedBy(task.Id),
                     Label: r.Label, Group: group, GroupLabel: groupLabel));
             else
                 goals.Add(new PlanGoalDto(Id(), "note", Text: r.Label + progress, Group: group, GroupLabel: groupLabel));
@@ -933,7 +952,7 @@ internal sealed class PlannerView(Lookups lk, SaveWatcher? save, CalcView calc, 
             var earns = r.Items.Where(i => i.Item.Type == "Currency" && i.PerHour > 0).GroupBy(i => i.Item.Id)
                 .ToDictionary(g => g.Key, g => g.Sum(i => i.PerHour), StringComparer.Ordinal);
             return new PlanRow(r.Id, r.Name, r.Unlocked, r.LevelRequired, xp, actions, gives, costs,
-                Progress: progress is { Count: > 0 } ? progress : null, Earns: earns.Count > 0 ? earns : null);
+                Progress: progress is { Count: > 0 } ? progress : null, Earns: earns.Count > 0 ? earns : null) { Steps = Math.Max(1, V("steps")) };
         }
 
         public (string Name, int Cap)? Technique(string techniqueId) =>

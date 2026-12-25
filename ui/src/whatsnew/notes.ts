@@ -21,12 +21,23 @@ export interface WhatsNew {
 }
 
 export const WHATS_NEW: WhatsNew = {
-  version: "1.5.0",
-  title: "Melvor II Foreman 1.5.0",
-  intro: "New: a Planner that tells you what to do now.",
+  version: "1.5.1",
+  title: "Melvor II Foreman 1.5.1",
+  intro: "The Planner stops stealing what you can make.",
   sections: [
     {
-      heading: "The Planner, made simpler",
+      heading: "Fixed in 1.5.1",
+      tone: "hotfix",
+      items: [
+        "Guild tasks in the Planner use what's in your bank. They were planned as if it were empty, so a Cooking rank had you steal pancakes for 18 hours. Plans you already made are fixed too.",
+        "A Cook, Brew or Gain task is done with that skill, since nothing else counts for it.",
+        "Plan this rank only plans what each task still needs after the ones before it, so its time matches What next. Beastcrafting tasks that count steps are no longer planned as whole crafts.",
+        "Tasks to harvest trees on your farm can be planned.",
+        "Hard Oak and Redwood ask for the right Woodcutting level (85 and 92). What next could send you to Hard Oaks before you could cut them.",
+      ],
+    },
+    {
+      heading: "The Planner, made simpler in 1.5.0",
       items: [
         "It opens on Do this now: one step, what it uses and when it will be done, with everything after it in order below. Steps tick themselves as you play, or press Done.",
         "Add goals by typing: \"herblore 45\", \"adamant crossbow\" or \"jack o lantern 200\".",

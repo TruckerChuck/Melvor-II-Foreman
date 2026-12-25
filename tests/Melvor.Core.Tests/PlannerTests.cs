@@ -1431,4 +1431,68 @@ public class PlannerTests
         }
         finally { watch.Dispose(); }
     }
+
+    /// <summary>The made-up world where bars can also be stolen, far faster than they're smithed.</summary>
+    private static FakeRates Thieves(double stolen) => new()
+    {
+        Extra = (skill, _) => skill == "mining" ? [new PlanRow("steal", "Steal", true, 1, 0, stolen, D(("bar", stolen)), D())] : [],
+        MoreProducers = { ["bar"] = [new PlanProducer("mining", "steal"), new PlanProducer("smithing", "bar")] },
+    };
+
+    [Fact]
+    public void A_task_counts_what_its_skill_makes_from_what_the_bank_holds()
+    {
+        var bank = new Dictionary<string, double> { ["bar"] = 500, ["ore"] = 1000 };
+        // Stealing is quicker, but only smithing counts; the bars in the bank don't, and the ore there does.
+        var step = Assert.Single(new Planner(Thieves(10_000), Xp(), bank).Run([new ItemGoal("g", "bar", 100, UseBank: true) { From = "row:smithing/" }]).Steps);
+        Assert.True(step.Reached);
+        Assert.Equal("row:smithing/bar", step.Source);
+        Assert.Equal(["row:smithing/bar"], step.Sources.Select(o => o.Key));
+        Assert.Empty(step.Children);
+        Assert.Equal(2, step.TotalHours, 6);
+        Assert.Equal(200, step.Consumed["ore"], 6);
+        // Without the bank the ore is mined first (two hours).
+        step = Assert.Single(new Planner(Thieves(10_000), Xp(), bank).Run([new ItemGoal("g", "bar", 100, UseBank: false) { From = "row:smithing/" }]).Steps);
+        Assert.Equal(4, step.TotalHours, 6);
+        // Nothing of that skill gives it: stuck, not stolen.
+        Assert.False(Assert.Single(new Planner(Thieves(10_000), Xp(), bank).Run([new ItemGoal("g", "bar", 100, UseBank: true) { From = "row:fishing/" }]).Steps).Reached);
+    }
+
+    [Fact]
+    public void Steps_are_counted_as_steps()
+    {
+        var rates = new FakeRates { Extra = (skill, _) => skill == "smithing" ? [new PlanRow("shield", "Shield", true, 1, 1, 50, D(("shield", 50)), D()) { Steps = 4 }] : [] };
+        var step = Assert.Single(new Planner(rates, Xp(), D()).Run([new ActionGoal("g", "smithing", ["shield"], 600) { Steps = true }]).Steps);
+        // 600 steps are 150 shields, three hours.
+        Assert.Equal(3, step.TotalHours, 6);
+        Assert.Equal(150, step.Produced["shield"], 6);
+    }
+
+    [Fact]
+    public void Running_out_of_something_that_only_grows_does_not_rule_a_recipe_out()
+    {
+        FakeRates World() => new()
+        {
+            Extra = (skill, _) => skill switch
+            {
+                "mining" => [new PlanRow("steal", "Steal", true, 1, 0, 10, D(("cake", 10)), D())],
+                "smithing" => [new PlanRow("cake", "Cake", true, 1, 1, 100, D(("cake", 100)), D(("dough", 100))), new PlanRow("dough", "Dough", true, 1, 1, 100, D(("dough", 100)), D(("herb", 100)))],
+                _ => [],
+            },
+            MoreProducers =
+            {
+                ["cake"] = [new PlanProducer("mining", "steal"), new PlanProducer("smithing", "cake")],
+                ["dough"] = [new PlanProducer("smithing", "dough")],
+            },
+            PassiveList = { Herb() },
+        };
+        // One herb short: 100 cakes take an hour and the dough for them another, not the ten hours of stealing them all.
+        var step = Assert.Single(new Planner(World(), Xp(), D(("herb", 99))).Run([new ItemGoal("g", "cake", 100, UseBank: true)]).Steps);
+        Assert.Equal("row:smithing/cake", step.Source);
+        Assert.InRange(step.TotalHours, 2, 2.2);
+        // And with nowhere to get herbs at all, stealing it is.
+        var none = World();
+        none.PassiveList.Clear();
+        Assert.Equal("row:mining/steal", Assert.Single(new Planner(none, Xp(), D(("herb", 99))).Run([new ItemGoal("g", "cake", 100, UseBank: true)]).Steps).Source);
+    }
 }

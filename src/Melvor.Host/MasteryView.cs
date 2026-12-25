@@ -186,6 +186,18 @@ internal sealed class MasteryView(Lookups lk, SaveWatcher? save, EnemyView enemi
         return default;
     }
 
+    /// <summary>What a "gain an item" task counts it from: a skill's calculator key ("fishing") or "combat". Null: not such a task.</summary>
+    public string? GainedBy(string taskId)
+    {
+        const string Gained = "ItemGained";
+        if (Data.Get("MasteryGuildTask", taskId) is not { } task) return null;
+        foreach (string key in new[] { "Goal", "ConditionGoal" })
+            if (task.Json.TryGetProperty(key, out var goal) && goal.ValueKind == JsonValueKind.Object && goal.TryGetProperty("Data", out var d)
+                && d.ValueKind == JsonValueKind.Object && Str(d, "Statistic") is { } statistic && Skills.Name(statistic) is { } name && name.EndsWith(Gained, StringComparison.Ordinal))
+                return name[..^Gained.Length].ToLowerInvariant();
+        return null;
+    }
+
     /// <summary>
     /// A combat task's kill or damage goal, as the planner can fight it: the eligible enemies (the one it names, else every
     /// fightable enemy matching its enemy-side conditions), your combat style and stance when it names them, and its other

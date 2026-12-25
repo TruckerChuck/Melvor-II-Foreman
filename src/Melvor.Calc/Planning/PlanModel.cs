@@ -52,14 +52,27 @@ public sealed record ActionGoal(string Id, string Skill, IReadOnlyList<string> R
 
     /// <summary><see cref="Count"/> is of the items made, not the actions (a brew makes several potions, a craft several runes).</summary>
     public bool Outputs { get; init; }
+
+    /// <summary><see cref="Count"/> is of the steps completed, not the actions (a camo body or a shield takes several).</summary>
+    public bool Steps { get; init; }
+
+    /// <summary>How much of <see cref="Count"/> an hour of a row does.</summary>
+    public double PerHour(PlanRow r) => Outputs ? r.OutputsPerHour : Steps ? r.ActionsPerHour * Math.Max(1, r.Steps) : r.ActionsPerHour;
 }
 
 /// <summary>
 /// Have <see cref="Quantity"/> of an item (made ones stay in the bank). <see cref="UseBank"/>: what the bank (as the
 /// plan left it) holds counts, for the item and its inputs; otherwise the goal is planned from scratch: every unit is
-/// gained (a Mastery Guild "gain" counts gains, not the bank) and its inputs are made too, as if the bank were empty.
+/// gained and its inputs are made too, as if the bank were empty.
 /// </summary>
-public sealed record ItemGoal(string Id, string ItemId, double Quantity, bool UseBank) : PlanGoal(Id);
+public sealed record ItemGoal(string Id, string ItemId, double Quantity, bool UseBank) : PlanGoal(Id)
+{
+    /// <summary>
+    /// Only what this source gives counts (the start of its key: "row:cooking/", "passive:farm:", "enemy:"), as for a Mastery Guild
+    /// task: the ones in the bank don't, and nor do stolen ones for a "cook" task. <see cref="UseBank"/> is then about the inputs alone.
+    /// </summary>
+    public string? From { get; init; }
+}
 
 /// <summary>
 /// Reach <see cref="Target"/> in an Agility technique (entity id, "MelvorBase:Climbing"): course runs give technique XP
@@ -156,6 +169,9 @@ public sealed record PlanRow(string RowId, string Name, bool Unlocked, int Level
 
     /// <summary>Of what the action makes most of, how many an hour (its actions when it makes nothing).</summary>
     public double OutputsPerHour => Gives.Count > 0 ? Gives.Values.Max() : ActionsPerHour;
+
+    /// <summary>Steps one action takes on average (a craft of several steps).</summary>
+    public double Steps { get; init; } = 1;
 }
 
 /// <summary>
