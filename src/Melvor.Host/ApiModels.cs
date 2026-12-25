@@ -84,13 +84,15 @@ public sealed record ToolbeltDto(string Slot, string SlotName, string? Requireme
 
 public sealed record AttackDto(string Id, string Name, double? Chance, IReadOnlyList<EffectLineDto> Lines);
 
+/// <summary>LootFound of LootTotal: the different items it drops and how many the save has found (both null without a save, or when it never drops any).</summary>
 public sealed record EnemySummaryDto(
     string Id, string Name, string? Icon, int Hitpoints, int CombatLevel,
-    IReadOnlyList<string> Areas, IReadOnlyList<string> AttackStyles, int DropCount);
+    IReadOnlyList<string> Areas, IReadOnlyList<string> AttackStyles, int DropCount, int? LootFound = null, int? LootTotal = null);
 
 public sealed record LevelDto(string Skill, int Level);
 
-public sealed record DropDto(ObjectRefDto Ref, double? Min, double? Max, double? Chance, bool Fixed);
+/// <summary>Found: whether the save has ever had the item (null: a currency, or no save).</summary>
+public sealed record DropDto(ObjectRefDto Ref, double? Min, double? Max, double? Chance, bool Fixed, bool? Found = null);
 
 /// <summary>An enemy drop the save has never found; Chance per kill (null: every kill).</summary>
 public sealed record UnfoundDropDto(ObjectRefDto Item, double? Chance);

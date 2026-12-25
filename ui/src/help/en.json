@@ -68,7 +68,9 @@
   "tree.automation": null,
 
   "enemies.search": {"screen": "enemies", "tip": "Find an enemy, area or dungeon by name."},
-  "enemies.list": {"screen": "enemies", "tip": "Areas and dungeons; open one to see its enemies, click an enemy for its drops and attacks.", "side": "right"},
+  "enemies.list": {"screen": "enemies", "tip": "Areas and dungeons; open one to see its enemies, click an enemy for its drops and attacks.", "more": "3/5 means you've found 3 of the 5 different items it drops. ✓ means you have them all. For a dungeon it counts its reward.", "side": "right"},
+  "enemies.missing": {"screen": "enemies", "tip": "Show only enemies and dungeons that still have an item you've never found."},
+  "enemies.found": {"screen": "enemies", "tip": "How many of its different drops you've ever had, even if you've used or sold them since."},
 
   "calc.tabs": {"screen": "calc", "tip": "One calculator per skill; the number is your level."},
   "calc.route": {"screen": "calc", "tip": "What to do from your level to the one you type, fastest first, with what your bank is short of.", "more": "It counts the time to get materials and leaves out anything that can kill you while you're away. + Plan hands the level to the Planner.", "side": "bottom"},
@@ -117,7 +119,7 @@
   "live.masteryGroup": {"screen": "live", "tip": "Click a group name to show or hide its tasks.", "target": ".mastery-group-toggle"},
 
   "next.top": {"screen": "next", "tip": "The best gain for the time it takes comes first.", "more": "Potions count for less, as they get used up. Ones that take longer to make than they save are left out, and so is gear that brings gold but costs XP: both are in the tables below."},
-  "next.ranks": {"screen": "next", "tip": "Your next Mastery Guild rank in each skill and the quickest tasks to it. Click a rank for its tasks.", "more": "Kill and damage tasks are timed with the gear you have on. A task for another melee stance swaps in the strongest weapon you own that has it. Evade tasks, and Ranged or Magic ones while you fight with melee, can't be timed here."},
+  "next.ranks": {"screen": "next", "tip": "Your next Mastery Guild rank in each skill and the quickest tasks to it. Click a rank for its tasks.", "more": "Tasks that open at a level further on are in it when training there pays. Included means the other tasks already do it.\n\nKill and damage tasks are timed with the gear you have on. A task for another melee stance swaps in the strongest weapon you own that has it. Evade tasks, and Ranged or Magic ones while you fight with melee, can't be timed here."},
   "next.levels": {"screen": "next", "tip": "Levels a few ahead that open faster training or a useful item. Click one for the fastest way there.", "side": "top"},
   "next.refresh": {"screen": "next", "tip": "Work it out again from the newest save. It takes a few seconds."},
   "sell.list": {"screen": "sell", "tip": "Nothing you have left to do needs these, or you can get them back as fast as you'd earn the gold.", "side": "top"},

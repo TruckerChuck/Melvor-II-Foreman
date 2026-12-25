@@ -276,6 +276,9 @@ export interface EnemySummary {
   areas: string[];
   attackStyles: string[];
   dropCount: number;
+  /** Different items it drops, and how many of them the save has found. Absent: no save, or it never drops any. */
+  lootFound?: number;
+  lootTotal?: number;
 }
 
 export interface Drop {
@@ -285,6 +288,8 @@ export interface Drop {
   /** Per kill, table chance × weight share. Undefined for fixed drops (always). */
   chance?: number;
   fixed: boolean;
+  /** Whether the save has ever had the item. Absent: a currency, or no save. */
+  found?: boolean;
 }
 
 export interface EnemyDetail {
@@ -1028,6 +1033,10 @@ export interface NextTask {
   progress?: number;
   max?: number;
   how?: string;
+  /** A level still ahead that it needs. */
+  opensAt?: number;
+  /** The rest of the way does it, or enough of it that nothing is left. */
+  along?: boolean;
 }
 
 export interface NextRank {
@@ -1041,6 +1050,9 @@ export interface NextRank {
   gpGain: number;
   rewards: string[];
   tasks: NextTask[];
+  /** The level to train to on the way, for the tasks it opens, and how many of `hours` that takes. */
+  trainTo?: number;
+  trainHours: number;
 }
 
 export interface NextShop {
@@ -1895,6 +1907,8 @@ export interface PlanGoal {
   sources?: Record<string, string>;
   /** Calculator key → its options for the goal's steps (hunting: "trap:<type>", "trapless", "bait"); others use the defaults. */
   options?: Record<string, Record<string, string>>;
+  /** Action goals: count is of the items made, not the actions (a brew makes several potions). */
+  outputs?: boolean;
   /** Kill goals (combat mastery tasks): the eligible enemies; the planner fights the one done soonest. */
   enemies?: string[];
   /** Kill goals: only this combat style / attack stance (ids), when the task names them. */

@@ -8,7 +8,7 @@ namespace Melvor.Host;
 
 /// <summary>
 /// One goal of a plan, as the UI sends it. Kind: "level" (Skill, Target, Method fastest|selfsufficient|chosen, Rows),
-/// "action" (Skill, RowId — or Rows, any of which counts — Count), "item" (Item, Quantity, UseBank), "combat" (Skills, Target, XpPerHour from a training
+/// "action" (Skill, RowId — or Rows, any of which counts — Count; Outputs: of the items made, not the actions), "item" (Item, Quantity, UseBank), "combat" (Skills, Target, XpPerHour from a training
 /// spot or null), "note" (Text). Group/GroupLabel: the Mastery Guild task the goal came from (UI grouping only).
 /// </summary>
 public sealed record PlanGoalDto(string Id, string Kind, string? Skill = null, int? Target = null, string? Method = null,
@@ -17,7 +17,7 @@ public sealed record PlanGoalDto(string Id, string Kind, string? Skill = null, i
     string? Text = null, string? Label = null, string? Group = null, string? GroupLabel = null, IReadOnlyList<string>? BestLoadout = null,
     Dictionary<string, string>? Sources = null, Dictionary<string, Dictionary<string, string>>? Options = null,
     IReadOnlyList<string>? Enemies = null, string? Style = null, string? Stance = null, string? Measure = null, string? Technique = null,
-    int? MinHit = null, bool? Overnight = null, bool? FightSupplies = null);
+    int? MinHit = null, bool? Overnight = null, bool? FightSupplies = null, bool? Outputs = null);
 
 /// <summary>A way to get a step's item: key (goal "sources" value), name, skill (rows), its icon, items per hour now, usable now.</summary>
 /// HoursPerUnit: hours per item with its inputs from scratch (what the planner compares); Kind: row, enemy, shop, open, upgrade;
@@ -312,7 +312,7 @@ internal sealed class PlannerView(Lookups lk, SaveWatcher? save, CalcView calc, 
             "chosen" => LevelMethod.Chosen,
             _ => LevelMethod.Fastest,
         }, g.Rows ?? []) { UseBank = g.UseBank ?? true },
-        "action" => new ActionGoal(g.Id, g.Skill ?? "", g.RowId is { } one ? [one] : g.Rows ?? [], g.Count ?? 0) { UseBank = g.UseBank ?? true },
+        "action" => new ActionGoal(g.Id, g.Skill ?? "", g.RowId is { } one ? [one] : g.Rows ?? [], g.Count ?? 0) { UseBank = g.UseBank ?? true, Outputs = g.Outputs == true },
         "item" => new ItemGoal(g.Id, g.Item ?? "", g.Quantity ?? 0, g.UseBank ?? true),
         "technique" => new TechniqueGoal(g.Id, GameData.Qualify("MelvorBase", g.Technique ?? ""), g.Target ?? 1) { UseBank = g.UseBank ?? true },
         "kill" => new KillGoal(g.Id, (g.Enemies ?? []).Select(e => GameData.Qualify("MelvorBase", e)).ToList(), g.Count ?? 0,
@@ -544,7 +544,7 @@ internal sealed class PlannerView(Lookups lk, SaveWatcher? save, CalcView calc, 
         string Id() => $"{group}#{n++}";
         string? taskSkill = calc.SkillKey(skill);
         var fight = mastery.CombatGoal(task.Id);
-        var (goalType, goalRecipe, countsOutput) = mastery.GoalOf(task.Id);
+        var (goalType, goalRecipe, countsOutput, _) = mastery.GoalOf(task.Id);
         // The recipe as the task's own skill knows it: ids are shared with items and other skills' recipes.
         string? ownType = taskSkill is null || goalRecipe is null ? null : calc.SourceType(taskSkill);
         if (ownType is null || lk.Data.Get(ownType, goalRecipe!) is null || lk.Skills.SkillOf(ownType, goalRecipe!) != skill) goalRecipe = null;
@@ -612,7 +612,7 @@ internal sealed class PlannerView(Lookups lk, SaveWatcher? save, CalcView calc, 
                     Label: r.Label, Group: group, GroupLabel: groupLabel));
             else if (matching is { Count: > 0 } && remaining is > 0)
                 goals.Add(new PlanGoalDto(Id(), "action", Skill: taskSkill, Rows: matching, Count: Math.Ceiling(remaining.Value),
-                    Label: r.Label, Group: group, GroupLabel: groupLabel));
+                    Label: r.Label, Group: group, GroupLabel: groupLabel, Outputs: countsOutput ? true : null));
             else if (r.Ref is null && LevelCondition(r.Label) is { } lv)
                 goals.Add(lv.Combat
                     ? new PlanGoalDto(Id(), "combat", Skills: [lv.Skill], Target: lv.Level, Label: null, Group: group, GroupLabel: groupLabel)

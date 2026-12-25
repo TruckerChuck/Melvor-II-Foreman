@@ -263,17 +263,28 @@ function RankRow({ r }: { r: NextRank }) {
         <div className="next-rank-body">
           {r.rewards.length > 0 ? <p className="next-line">Gives you {r.rewards.join(", ")}.</p> : null}
           {r.tasks.length === 0 ? <p className="empty-inline">Too few of the open tasks can be timed. See them all under Live &amp; Stats, Masteries.</p> : null}
+          {r.trainTo ? (
+            <p className="next-line">
+              First train to {r.skillRef.name} {r.trainTo}, about {formatHours(r.trainHours)}.
+            </p>
+          ) : null}
+          {r.tasks.filter((t) => !t.along).length > 1 ? <p className="live-sub">In this order. Each time is what the task adds after the ones above it.</p> : null}
           {r.tasks.map((t) => (
             <div key={t.id} className="next-task">
               <span>
                 {t.name}
                 {t.how ? <span className="live-sub"> {t.how}</span> : null}
+                {t.opensAt ? (
+                  <span className="chip next-from" title={`You'll be ${r.skillRef.name} ${t.opensAt} by then`}>
+                    from level {t.opensAt}
+                  </span>
+                ) : null}
               </span>
               <span className="live-sub">
                 {t.max !== undefined && t.max > 1 ? `${formatNumber(Math.floor(t.progress ?? 0))} / ${formatNumber(t.max)}` : ""}
               </span>
               <span>+{t.points}</span>
-              <span>{t.hours > 0 ? formatHours(t.hours) : "now"}</span>
+              <span>{t.along ? "included" : t.hours > 0 ? formatHours(t.hours) : "now"}</span>
               <AddToPlanButton title="Add what's left of this task to the Planner" goals={async () => (await api.planMasteryTask(t.id)).goals} />
             </div>
           ))}

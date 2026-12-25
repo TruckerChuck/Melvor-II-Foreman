@@ -49,6 +49,9 @@ public sealed record SkillLevelGoal(string Id, string Skill, int Target, LevelMe
 public sealed record ActionGoal(string Id, string Skill, IReadOnlyList<string> Rows, double Count) : PlanGoal(Id)
 {
     public bool UseBank { get; init; } = true;
+
+    /// <summary><see cref="Count"/> is of the items made, not the actions (a brew makes several potions, a craft several runes).</summary>
+    public bool Outputs { get; init; }
 }
 
 /// <summary>
@@ -150,6 +153,9 @@ public sealed record PlanRow(string RowId, string Name, bool Unlocked, int Level
     IReadOnlyDictionary<string, double>? Earns = null)
 {
     public const string NoPotion = "nopotion";
+
+    /// <summary>Of what the action makes most of, how many an hour (its actions when it makes nothing).</summary>
+    public double OutputsPerHour => Gives.Count > 0 ? Gives.Values.Max() : ActionsPerHour;
 }
 
 /// <summary>
