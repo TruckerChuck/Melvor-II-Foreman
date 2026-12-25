@@ -1009,6 +1009,8 @@ export interface SkillRoute {
   needsItems: boolean;
   /** The level the bank gets you to, when nothing after it can be kept up. */
   stuck?: number;
+  /** It goes on with what you're doing now: something faster would save under 5 minutes. */
+  stays: boolean;
   legs: RouteLeg[];
 }
 

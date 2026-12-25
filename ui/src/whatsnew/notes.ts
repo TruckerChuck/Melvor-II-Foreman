@@ -21,10 +21,16 @@ export interface WhatsNew {
 }
 
 export const WHATS_NEW: WhatsNew = {
-  version: "1.3.1",
-  title: "Melvor II Foreman 1.3.1",
+  version: "1.3.2",
+  title: "Melvor II Foreman 1.3.2",
   intro: "New: Sell or keep sorts your bank into what you're done with and what you still need.",
   sections: [
+    {
+      heading: "Fixed in 1.3.2",
+      items: [
+        "The fastest way to a level keeps you on what you're already doing, unless switching saves 5 minutes or more. It used to change its mind as a level got close, to save half a minute.",
+      ],
+    },
     {
       heading: "Fixed in 1.3.1",
       items: [

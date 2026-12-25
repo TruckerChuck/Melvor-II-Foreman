@@ -77,7 +77,8 @@ export function RoutePanel({ skill, level, version, aim }: RoutePanelProps) {
 }
 
 function note(r: SkillRoute): string {
-  const safe = "Leaves out anything that can kill you while you're away.";
+  const stays = r.stays ? "Keeps you on what you're doing now: switching to something faster would save less than 5 minutes. " : "";
+  const safe = `${stays}Leaves out anything that can kill you while you're away.`;
   if (r.stuck) return `Your bank gets you to level ${r.stuck}. After that, everything that trains this needs something you can't get yet. ${safe}`;
   if (!r.needsItems) return safe;
   return `${r.getHours > 0 ? `${formatHours(r.getHours)} of that is getting materials your bank is short of.` : "You already have the materials for all of it."} ${safe}`;
