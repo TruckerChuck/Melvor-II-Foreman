@@ -27,6 +27,8 @@ game's own formulas (ported from the game code).
 - **Sell or keep**: your bank, sorted into what you're done with and what you still need for quests, guild tasks, upgrades and things
   you never made.
 - **What you still have to find**: every monster's drops and dungeon's reward marked with what you've already had.
+- **A Planner that says what to do now**: type a goal ("herblore 45", "adamant crossbow"), and it lists the steps in order, ticks them
+  off as you play, and tells you which level a locked goal needs.
 - **What next**: your next goals, quickest first. Gear to put on, levels that open something better (click one for the fastest
   way there), the closest guild ranks with their quickest tasks, and shop upgrades that pay off.
 - **Fastest way to a level**, on top of every calculator: what to do from which level, what to get for it first and how long it takes.

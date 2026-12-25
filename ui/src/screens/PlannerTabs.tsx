@@ -298,7 +298,7 @@ export function GoalTabs({
         className={`planner-tab planner-tab--overview${tab === "overview" ? " is-active" : ""}`}
         onClick={() => selectTab("overview")}
       >
-        <span className="planner-tab-name">▦ Overview</span>
+        <span className="planner-tab-name">☰ To do</span>
       </button>
       <div className="planner-tabs-strip" ref={strip}>
         {shown.map((t) => {
@@ -339,7 +339,7 @@ export function GoalTabs({
                 <GoalDot color={t.meta.color} />
                 <span className="planner-tab-label">{name}</span>
                 {s?.now ? <span className="planner-tab-now" title="You're doing this now">▶</span> : null}
-                {s?.planned ? <span className="planner-tab-time">{planHours(s.hours)}</span> : null}
+                {s?.planned ? <span className="planner-tab-time">{s.stuck ? "stuck" : planHours(s.hours)}</span> : null}
               </span>
               <span className="planner-tab-track" aria-hidden="true">
                 <span style={{ width: `${((s?.fraction ?? 0) * 100).toFixed(1)}%`, background: t.meta.color }} />
@@ -374,7 +374,6 @@ export function GoalTabs({
             }
           </Popover>
         ) : null}
-        <span className="planner-hint">Drag tabs to reorder</span>
         {done.length ? (
           <Popover label={`Done (${done.length}) ▾`} className="btn btn--ghost btn--small" align="right" data-help="planner.done">
             {(close) =>

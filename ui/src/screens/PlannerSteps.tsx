@@ -18,31 +18,13 @@ import {
   type TabIndex,
 } from "./plannerFlat";
 import { GoalDot } from "./PlannerTabs";
+import { readTicks, saveTicks } from "./plannerTicks";
 
 /**
  * A goal tab's Steps view: its targets' steps flattened (inputs first, same steps merged) and put in phases (Gather →
  * Process → Make, Fight, Buy), with the step being done now highlighted and what other goals share each step; a side
  * column with this goal's materials, levels and what it leaves for the next goal. Also the Materials ledger.
  */
-
-const DONE_KEY = "planner.stepsDone";
-
-function readStore<T>(key: string, fallback: T): T {
-  try {
-    const v = localStorage.getItem(key);
-    return v ? (JSON.parse(v) as T) : fallback;
-  } catch {
-    return fallback;
-  }
-}
-
-function writeStore(key: string, value: unknown) {
-  try {
-    localStorage.setItem(key, JSON.stringify(value));
-  } catch {
-    /* storage full or blocked: ticks just won't persist */
-  }
-}
 
 function qty(v: number): number {
   return Math.ceil(v - 1e-9);
@@ -93,15 +75,11 @@ export function PlannerViewToggle({
 
 function useTicks(tabId: string) {
   const [done, setDone] = useState<Set<string>>(
-    () =>
-      new Set(readStore<Record<string, string[]>>(DONE_KEY, {})[tabId] ?? []),
+    () => new Set(readTicks()[tabId] ?? []),
   );
   const save = (next: Set<string>) => {
     setDone(next);
-    const all = readStore<Record<string, string[]>>(DONE_KEY, {});
-    if (next.size) all[tabId] = [...next];
-    else delete all[tabId];
-    writeStore(DONE_KEY, all);
+    saveTicks(tabId, next);
   };
   return {
     done,

@@ -2026,6 +2026,17 @@ export interface PlanStep {
   quantity?: number;
   /** A fight shared by several combat goals: goal id → what it advances of that goal (in its measure). Its hours are on the first of them in plan order. */
   advances?: Record<string, number>;
+  /** Not reached: the level that would open it. */
+  unlock?: PlanUnlock;
+}
+
+/** A level that opens a step that can't be done yet: of `skill` (calculator key; `now`: the one you have), for `action`. */
+export interface PlanUnlock {
+  skill: string;
+  skillRef: ObjectRef;
+  level: number;
+  now: number;
+  action: string;
 }
 
 /** An item no step could make: quantity, hours for one (and all) from scratch when known. */

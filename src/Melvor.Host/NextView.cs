@@ -404,24 +404,7 @@ internal sealed partial class NextView(Lookups lookups, SaveWatcher? watcher, Ca
         private (string Item, double Count)? First(string key, string entity, string row)
         {
             if (firsts.TryGetValue(row, out var known)) return known;
-            return firsts[row] = Find();
-
-            (string, double)? Find()
-            {
-                if (calc.SourceType(key) is not { } type || lk.Data.Get(type, row) is not { } recipe || !recipe.Json.TryGetProperty("Requirements", out var reqs)
-                    || reqs.ValueKind != JsonValueKind.Array) return null;
-                if (recipe.Json.TryGetProperty("DisplayRequirements", out var shown) && shown.ValueKind == JsonValueKind.Array && state.AllMet(shown) == false) return null;
-                (string, double)? found = null;
-                foreach (var r in reqs.EnumerateArray())
-                {
-                    if (state.Check(r) != false || !r.TryGetProperty("Data", out var d) || d.ValueKind != JsonValueKind.Object) continue;
-                    if (ActionCtx.Str(r, "Type") == "MelvorBase:Level" && d.TryGetProperty("Component", out var of) && ActionCtx.Str(of, "Entity") == entity) continue;
-                    if (found is not null || ActionCtx.Str(r, "Type") != "MelvorBase:ItemStatistic" || ActionCtx.Str(d, "Statistic") != entity + "ItemGained"
-                        || ActionCtx.Str(d, "Item") is not { } item || state.Progress(r) is not { } progress) return null;
-                    found = (item, progress.Target - progress.Current);
-                }
-                return found;
-            }
+            return firsts[row] = calc.SourceType(key) is { } type && lk.Data.Get(type, row) is { } recipe ? RecipeRequirements.MadeFirst(recipe, entity, state) : null;
         }
 
         public RouteDto? RouteTo(string key, string entity, int to)

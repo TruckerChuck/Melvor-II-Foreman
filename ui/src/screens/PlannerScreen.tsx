@@ -1,7 +1,7 @@
 import { FloatingPortal, autoUpdate, flip, offset, shift, size, useFloating } from "@floating-ui/react";
 import { useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { api } from "../api/client";
-import type { CalcRow, CalcSkill, ItemSummary, PlanGoal, PlanResult, PlanSource, PlanStep, PlanTrack, TrainSpot } from "../api/types";
+import type { CalcRow, CalcSkill, PlanGoal, PlanResult, PlanSource, PlanStep, PlanTrack, TrainSpot } from "../api/types";
 import { CandidateGear } from "../components/combat/CandidateGear";
 import { IconPicker, itemChoice } from "../components/IconPicker";
 import { enemyPickerOptions } from "../components/combat/enemyOptions";
@@ -37,8 +37,10 @@ import {
   type PlanTab,
 } from "../data/planStore";
 import { formatHours, formatNumber } from "../lib/format";
+import { rankItems } from "../lib/rankItems";
 import { ProgressBar, Quantities } from "./PlannerCommon";
 import { goalTitle, LiveContext, n, pathIndex, planHours, stepFraction, stepIsNow, tabName, tabStats, trackNodes, type LiveInfo, type TabStats } from "./plannerLogic";
+import { GoalSearch, PlanIdeas, PlannerFront, stopOf, StopNote } from "./PlannerFront";
 import { PlannerOverview } from "./PlannerOverview";
 import { indexTab, tabRoots } from "./plannerFlat";
 import { GoalSide, GoalSteps, PlanLedger, PlannerViewToggle, type OtherGoal } from "./PlannerSteps";
@@ -189,17 +191,19 @@ export function PlannerScreen({
         <div>
           <h1 className="screen-title">Planner</h1>
           <p className="screen-subtitle">
-            Each goal gets its own tab; the Overview adds them all up. Goals run left to right, each from the levels and bank the previous ones
-            leave. Add goals here or with “+ Plan” on other tabs.
+            Say what you want. It works out the steps from your save and follows along as you play.
           </p>
         </div>
         <div className="planner-header-actions">
           <PlanOptions onBest={() => setConfirmBest(true)} onLists={() => setListsOpen(true)} onFarming={() => setFarmOpen(true)} />
-          <AddGoalMenu skills={skills.value ?? []} data-help="planner.add" />
+          <AddGoalMenu skills={skills.value ?? []} label="More kinds of goals ▾" className="btn" data-help="planner.add" />
         </div>
       </header>
+      <div className="plan-search-wrap">
+        <GoalSearch skills={skills.value ?? []} />
+      </div>
       {tabs.length ? <GoalTabs tabs={tabs} stats={stats} skills={skills.value ?? []} /> : null}
-      <div className="planner-scroll">
+      <div className="planner-scroll" key={plan.tab}>
         {drift.length && !running ? (
           <div className="planner-savechanged" data-help="planner.refresh">
             Your progress differs from the plan: {drift.join("; ")}.
@@ -226,15 +230,11 @@ export function PlannerScreen({
         ) : null}
         {plan.error ? <p className="planner-error">{plan.error}</p> : null}
         {tabs.length === 0 ? (
-          <div className="empty-state planner-empty">
-            <div className="empty-state-title">No goals yet</div>
-            <div className="empty-state-text">
-              Add one with “+ Add goal”, or press “+ Plan” on a Mastery task (Live &amp; Stats → Masteries), a calculator row, an item or a
-              training spot.
-            </div>
-            <a href="#help" className="empty-state-link" data-help-open="planner#about">
-              How the Planner works
-            </a>
+          <div className="planner-start">
+            <p className="plan-start-text">
+              No goals yet. Type one above, like a level you want, an item to make or a monster to farm. “+ Plan” on the other pages adds one too.
+            </p>
+            <PlanIdeas />
           </div>
         ) : (
           <LiveContext.Provider value={shownLive}>
@@ -250,7 +250,9 @@ export function PlannerScreen({
                 onOpenCalc={onOpenCalc}
               />
             ) : (
-              <PlannerOverview tabs={tabs} stats={stats} skills={skills.value ?? []} result={plan.result} stale={stale} />
+              <PlannerFront tabs={tabs} stats={stats} skills={skills.value ?? []} steps={steps} live={shownLive} stale={stale}>
+                <PlannerOverview tabs={tabs} stats={stats} skills={skills.value ?? []} result={plan.result} />
+              </PlannerFront>
             )}
           </LiveContext.Provider>
         )}
@@ -326,6 +328,7 @@ function GoalTabView({
   const next = nextTab ? others.find((o) => o.tab === nextTab) : undefined;
   const left = useMemo(() => leftAfter(tabs, steps, result?.startBank ?? {}), [tabs, steps, result]);
   const roots = done ? [] : tabRoots(tab, steps);
+  const stop = stopOf(roots);
   const mine = indexes.get(tab.id)!;
   return (
     <div className="planner-goaltab">
@@ -406,8 +409,18 @@ function GoalTabView({
         </div>
       </div>
 
+      {stop ? (
+        <div className="planner-savechanged">
+          <StopNote stop={stop} tab={tab} />
+        </div>
+      ) : null}
       <TargetStrip tab={tab} steps={steps} skills={skills} live={live} done={done} />
-      {done ? null : <GoalSettings tab={tab} />}
+      {done ? null : (
+        <details className="plan-settings">
+          <summary>Settings for this goal</summary>
+          <GoalSettings tab={tab} />
+        </details>
+      )}
 
       {done ? null : view === "materials" ? (
         roots.length ? (
@@ -458,7 +471,6 @@ function GoalSettings({ tab }: { tab: PlanTab }) {
   );
   return (
     <div className="planner-goal-settings">
-      <span className="planner-hint">Goal settings</span>
       {banked.length ? (
         <button
           type="button"
@@ -993,28 +1005,6 @@ function ItemPicker({ value, onChange }: { value?: string; onChange: (id: string
       ) : null}
     </span>
   );
-}
-
-const PICKER_MAX = 200;
-
-/**
- * Items whose name contains every word typed, best first: the whole name starts with the text, then a word starts with
- * it, then anywhere; then by name. At most PICKER_MAX shown (the rest counted).
- */
-function rankItems(items: ItemSummary[], q: string): { list: ItemSummary[]; more: number } {
-  const s = q.trim().toLowerCase();
-  if (!s) return { list: [], more: 0 };
-  const words = s.split(/\s+/);
-  const scored: { item: ItemSummary; rank: number }[] = [];
-  for (const i of items) {
-    if (i.type !== "Item") continue;
-    const name = i.name.toLowerCase();
-    if (!words.every((w) => name.includes(w))) continue;
-    const rank = name.startsWith(s) ? 0 : name.split(/[\s(-]+/).some((w) => w.startsWith(words[0])) ? 1 : 2;
-    scored.push({ item: i, rank });
-  }
-  scored.sort((a, b) => a.rank - b.rank || a.item.name.localeCompare(b.item.name));
-  return { list: scored.slice(0, PICKER_MAX).map((x) => x.item), more: Math.max(0, scored.length - PICKER_MAX) };
 }
 
 // ---- step results -----------------------------------------------------------------------------------------------

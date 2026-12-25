@@ -549,13 +549,29 @@ export function setGoalMeta(tab: string, patch: Partial<GoalMeta>) {
   set({ meta: { ...state.meta, [tab]: { ...cur, ...patch } } });
 }
 
-/** Adds goals as a new tab at the end (several goals: one tab, named `name`) and opens it. */
-export function addGoalTab(goals: PlanGoal[], name?: string) {
+/** Puts a goal in the plan right before a tab, as its own tab. The open tab stays open. */
+export function addGoalBefore(tab: string, goal: PlanGoal) {
+  const at = state.goals.findIndex((g) => tabId(g) === tab);
+  if (at < 0) return addGoals([goal]);
+  set({ goals: [...state.goals.slice(0, at), goal, ...state.goals.slice(at)] });
+}
+
+/** The plan as it is now, to put back after a removal. */
+export function planSnapshot(): { goals: PlanGoal[]; meta: Record<string, GoalMeta> } {
+  return { goals: state.goals, meta: state.meta };
+}
+
+export function restorePlan(s: { goals: PlanGoal[]; meta: Record<string, GoalMeta> }) {
+  set({ goals: s.goals, meta: s.meta });
+}
+
+/** Adds goals as a new tab at the end (several goals: one tab, named `name`) and opens it (stay: leaves the open tab as it is). */
+export function addGoalTab(goals: PlanGoal[], name?: string, stay = false) {
   if (!goals.length) return;
   const group = goals.length > 1 ? (goals[0].group ?? newGoalId()) : goals[0].group;
   const list = group ? goals.map((g) => ({ ...g, group, groupLabel: g.groupLabel ?? name })) : goals;
   addGoals(list);
-  selectTab(tabId(list[0]));
+  if (!stay) selectTab(tabId(list[0]));
 }
 
 /** Adds targets to an existing tab (after its last goal); a one-goal tab becomes a group under the same id. */
