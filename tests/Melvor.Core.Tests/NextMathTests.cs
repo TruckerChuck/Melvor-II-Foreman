@@ -237,6 +237,7 @@ public class NextMathTests
         Assert.Equal(3, plan.Hours, 6);
         Assert.Equal(["100 b", "any 200"], plan.Steps.Select(s => s.Task));
         Assert.Equal("a", plan.Steps[1].How);
+        Assert.Equal(("a", 100, 1), (plan.Steps[1].Row!.Id, plan.Steps[1].Left, plan.Steps[1].RowHours));
         // Something all of the others do takes nothing of its own.
         Assert.True(Rank(3, [a, b], new RankTask<string>("any 80", 1, 80, r => NextMath.Makes(r, r.Id)), new("100 b", 2, 100, r => NextMath.Makes(r, "b")))!.Steps.Single(s => s.Task == "any 80").Along);
     }

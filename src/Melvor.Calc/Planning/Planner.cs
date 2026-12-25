@@ -164,6 +164,7 @@ public sealed class Planner
     {
         SkillLevelGoal g => g.UseBank ? ExpandMissing(SolveLevel(g)) : FromScratch(() => ExpandMissing(SolveLevel(g))),
         ActionGoal g => g.UseBank ? ExpandMissing(SolveAction(g)) : FromScratch(() => ExpandMissing(SolveAction(g))),
+        ItemGoal { From: { } from } g => g.UseBank ? SolveItem(g.Id, g.ItemId, g.Quantity, false, 0, [], from) : FromScratch(() => SolveItem(g.Id, g.ItemId, g.Quantity, false, 0, [], from)),
         ItemGoal g => g.UseBank ? SolveItem(g.Id, g.ItemId, g.Quantity, true, 0, []) : FromScratch(() => SolveItem(g.Id, g.ItemId, g.Quantity, false, 0, [])),
         CombatLevelGoal g => SolveCombat(g),
         TechniqueGoal g => g.UseBank ? ExpandMissing(SolveTechnique(g)) : FromScratch(() => ExpandMissing(SolveTechnique(g))),
@@ -250,7 +251,7 @@ public sealed class Planner
     private abstract record Stop
     {
         public sealed record Xp(double Total) : Stop;
-        public sealed record Actions(double Count, bool Outputs = false) : Stop;
+        public sealed record Actions(double Count, Func<PlanRow, double> PerHour) : Stop;
         public sealed record Made(string ItemId, double Quantity) : Stop;
         public sealed record Technique(string Id, double Total) : Stop;
     }
@@ -332,7 +333,7 @@ public sealed class Planner
             double rate = stop switch
             {
                 Stop.Xp => row.XpPerHour,
-                Stop.Actions a => a.Outputs ? row.OutputsPerHour : row.ActionsPerHour,
+                Stop.Actions a => a.PerHour(row),
                 Stop.Made m => row.Gives.GetValueOrDefault(m.ItemId),
                 Stop.Technique t => row.Progress?.GetValueOrDefault(t.Id) ?? 0,
                 _ => 0,
@@ -798,15 +799,14 @@ public sealed class Planner
         var ids = g.Rows.ToHashSet(StringComparer.Ordinal);
         var step = new PlanStep { GoalId = g.Id, Title = $"{string.Join(" / ", g.Rows)} × {g.Count:N0}", Skill = g.Skill, RowId = g.Rows.Count == 1 ? g.Rows[0] : null };
         var names = new List<string>();
-        RunSkill(step, g.Skill, new Stop.Actions(Math.Max(0, g.Count), g.Outputs), (rows, _) =>
+        RunSkill(step, g.Skill, new Stop.Actions(Math.Max(0, g.Count), g.PerHour), (rows, _) =>
         {
             var mine = rows.Where(r => ids.Contains(r.RowId)).ToList();
             if (names.Count == 0) names.AddRange(mine.Select(r => r.Name));
-            double Rate(PlanRow r) => g.Outputs ? r.OutputsPerHour : r.ActionsPerHour;
             // What counts per hour of total time (a potion that speeds the action up but takes longer to make loses).
-            return mine.Where(r => r.Unlocked && Rate(r) > 0)
+            return mine.Where(r => r.Unlocked && g.PerHour(r) > 0)
                 .Select(r => (Row: r, Cost: InputCost(r, 1, null).Hours))
-                .OrderBy(x => double.IsFinite(x.Cost) ? 0 : 1).ThenByDescending(x => Rate(x.Row) / (1 + (double.IsFinite(x.Cost) ? x.Cost : 0)))
+                .OrderBy(x => double.IsFinite(x.Cost) ? 0 : 1).ThenByDescending(x => g.PerHour(x.Row) / (1 + (double.IsFinite(x.Cost) ? x.Cost : 0)))
                 .Select(x => x.Row).FirstOrDefault();
         }, g.Id);
         if (names.Count == 0)
@@ -852,6 +852,13 @@ public sealed class Planner
         public IEnumerable<PlanSourceOption> All => Rows.Select(r => r.Option).Concat(Fights.Select(f => f.Option)).Concat(Recipes.Select(r => r.Option))
             .Concat(Passives.Select(p => p.Option))
             .OrderByDescending(o => o.Available).ThenBy(o => o.HoursPerUnit ?? double.PositiveInfinity).ThenByDescending(o => o.PerHour);
+
+        /// <summary>Those whose key starts with <paramref name="from"/>.</summary>
+        public ItemWays Only(string from)
+        {
+            bool Fits(PlanSourceOption o) => o.Key.StartsWith(from, StringComparison.Ordinal);
+            return new([.. Rows.Where(r => Fits(r.Option))], [.. Fights.Where(f => Fits(f.Option))], [.. Recipes.Where(r => Fits(r.Option))], [.. Passives.Where(p => Fits(p.Option))]);
+        }
     }
 
     /// <summary>
@@ -998,12 +1005,42 @@ public sealed class Planner
             double q = perUnit * Math.Max(need, 1e-9);
             double shortFraction = Math.Max(0, q - Math.Max(0, _bank.GetValueOrDefault(id))) / q;
             if (shortFraction <= 1e-9) continue;
-            if (_rates.UnitHours(id) is not { } h || !double.IsFinite(h)) return double.PositiveInfinity;
+            double h = GetHours(id, q * shortFraction);
+            if (!double.IsFinite(h)) return double.PositiveInfinity;
             total += perUnit * shortFraction * h;
             jobs++;
         }
         if (_overnight) total += jobs * SwitchHours / Math.Max(need, 1e-9);
         return total;
+    }
+
+    /// <summary>How deep <see cref="GetHours"/> looks for a crop or an animal's product under what is made of it (dough, its flour, the wheat).</summary>
+    private const int GrownDepth = 3;
+
+    /// <summary>
+    /// Hours per unit to get <paramref name="q"/> of an input: from scratch, or, for what only grows on a plot or comes from an animal
+    /// (or is made of that), the wait for it. +∞: it can't be got.
+    /// </summary>
+    private double GetHours(string id, double q, int depth = 0)
+    {
+        if (_rates.UnitHours(id) is { } h && double.IsFinite(h)) return h;
+        double best = double.PositiveInfinity;
+        if (!(q > 1e-9) || _lists.Banned.Contains(id)) return best;
+        foreach (var p in _rates.Passives(id, _xp))
+            if (p.Available && p.Gives.GetValueOrDefault(id) is > 0 and var rate && !_lists.Banned.Overlaps(p.Costs.Keys))
+                best = Math.Min(best, PassiveWait(p, q / rate, q, rate) / q);
+        if (depth >= GrownDepth) return best;
+        foreach (var p in _rates.Producers(id))
+            foreach (var r in Rows(p.Skill).Where(r => r.RowId == p.RowId && r.Unlocked))
+            {
+                if (r.Gives.GetValueOrDefault(id) is not (> 0 and var rate)) continue;
+                double each = 1 / rate;
+                foreach (var (input, perHour) in r.Costs)
+                    if (!_lists.Free.Contains(input) && perHour / rate * q - Math.Max(0, _bank.GetValueOrDefault(input)) is > 1e-9 and var shortBy)
+                        each += shortBy / q * GetHours(input, shortBy, depth + 1);
+                best = Math.Min(best, each);
+            }
+        return best;
     }
 
     /// <summary>
@@ -1029,7 +1066,8 @@ public sealed class Planner
     /// (a calculator row, an enemy, a shop purchase, an openable or an upgrade), after first getting its inputs the same
     /// way (up to <see cref="MaxItemDepth"/> deep). Items with no way go to the shopping list.
     /// </summary>
-    private PlanStep SolveItem(string goalId, string itemId, double quantity, bool useBank, int depth, HashSet<string> visiting)
+    /// <param name="from">Only sources whose key starts with this (null: any).</param>
+    private PlanStep SolveItem(string goalId, string itemId, double quantity, bool useBank, int depth, HashSet<string> visiting, string? from = null)
     {
         var step = new PlanStep { GoalId = goalId, Title = $"{_rates.ItemName(itemId)} × {Math.Ceiling(quantity - 1e-9):N0}", ItemId = itemId, Quantity = quantity };
         double need = Math.Max(0, quantity);
@@ -1068,6 +1106,7 @@ public sealed class Planner
 
         bool blocked = depth >= MaxItemDepth || visiting.Contains(itemId);
         var ways = blocked ? new ItemWays([], [], [], []) : Ways(itemId, need, combat: _inFightSupplies == 0, visiting: visiting);
+        if (from is not null) ways = ways.Only(from);
         if (!blocked)
         {
             step.DroppedBy.AddRange(ways.Fights.Select(f => f.Fight.EnemyId));

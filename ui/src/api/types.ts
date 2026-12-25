@@ -1037,6 +1037,10 @@ export interface NextTask {
   opensAt?: number;
   /** The rest of the way does it, or enough of it that nothing is left. */
   along?: boolean;
+  /** For one done with the skill's own actions: which one, how often, and what of its count that does (the tasks before it did the rest). */
+  row?: string;
+  times?: number;
+  left?: number;
 }
 
 export interface NextRank {
@@ -1909,6 +1913,10 @@ export interface PlanGoal {
   options?: Record<string, Record<string, string>>;
   /** Action goals: count is of the items made, not the actions (a brew makes several potions). */
   outputs?: boolean;
+  /** Action goals: count is of the steps completed, not the actions (a shield takes several). */
+  steps?: boolean;
+  /** Item goals of guild tasks: only what this skill gives counts (a calculator key, or "combat"), not what the bank holds. */
+  from?: string;
   /** Kill goals (combat mastery tasks): the eligible enemies; the planner fights the one done soonest. */
   enemies?: string[];
   /** Kill goals: only this combat style / attack stance (ids), when the task names them. */

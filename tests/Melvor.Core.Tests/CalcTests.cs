@@ -1,3 +1,4 @@
+using Melvor.Core.Data;
 using System.Text;
 using System.Text.Json;
 using Melvor.Calc;
@@ -58,6 +59,19 @@ public class CalcTests
     }
 
     private static JsonElement Json(string s) => JsonDocument.Parse(s).RootElement;
+
+    [Fact]
+    public void A_trees_level_is_the_one_it_asks_for()
+    {
+        // Hard Oak's own Level is 0 in the game's data; what it asks for is Woodcutting 85.
+        var tree = new GameObject("MelvorBase:HardOakTree", "WoodcuttingRecipe", Json("""
+            {"Id":"HardOakTree","Level":0,"BaseExperience":146,"BaseInterval":1000,"BaseMaxHealth":22,"Product":{"Item":"MelvorBase:HardOakLog","Quantity":1},
+             "Requirements":[{"Type":"MelvorBase:Level","Data":{"Component":{"Entity":"MelvorBase:Woodcutting","Component":"Experience"},"Level":85}}]}
+            """));
+        var at80 = Woodcutting.Calculate(tree, new ModifierSet(), 80);
+        Assert.Equal((85, false), (at80.LevelRequired, at80.Unlocked));
+        Assert.True(Woodcutting.Calculate(tree, new ModifierSet(), 85).Unlocked);
+    }
 
     [Fact]
     public void Modifiers_match_by_context_subset_globals_and_from_context()

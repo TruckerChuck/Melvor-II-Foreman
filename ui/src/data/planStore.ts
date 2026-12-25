@@ -66,10 +66,23 @@ function load(): PlanGoal[] {
     const raw = localStorage.getItem(STORAGE_KEY);
     const parsed = raw ? (JSON.parse(raw) as unknown) : [];
     // "Get Fists" used to be added by the tree of no item at all, and could never be finished.
-    return Array.isArray(parsed) ? (parsed as PlanGoal[]).filter((g) => !(g.kind === "item" && g.item && NOT_ITEMS.has(g.item))) : [];
+    return Array.isArray(parsed) ? (parsed as PlanGoal[]).filter((g) => !(g.kind === "item" && g.item && NOT_ITEMS.has(g.item))).map(fixTask) : [];
   } catch {
     return [];
   }
+}
+
+/**
+ * Guild tasks added before 1.5.1. "Cook 104 pancakes" was planned as if the bank were empty, and with pancakes from anywhere: it's what
+ * that skill makes, from what the bank holds. And "complete 600 steps" was planned as 600 crafts.
+ */
+function fixTask(g: PlanGoal): PlanGoal {
+  const group = /^(?:mt|rank):MelvorBase:([A-Za-z]+?)(?:Task\d+)?$/.exec(g.group ?? "");
+  if (!group) return g;
+  if (g.kind === "item" && g.useBank === false && !g.from) {
+    return { ...g, useBank: undefined, from: (/\(([A-Za-z]+)\)$/.exec(g.label ?? "")?.[1] ?? group[1]).toLowerCase() };
+  }
+  return g.kind === "action" && !g.steps && g.label?.startsWith("Complete steps") ? { ...g, steps: true } : g;
 }
 
 const ALWAYS_BEST_KEY = "planner.alwaysBestLoadout";

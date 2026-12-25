@@ -74,7 +74,7 @@ export function stepFraction(step: PlanStep, goal: PlanGoal | undefined, live: L
   }
   if (step.item) {
     const now = live.bank(step.item.id);
-    if (goal?.kind === "item" && goal.useBank !== false && goal.quantity) return Math.min(1, now / goal.quantity);
+    if (goal?.kind === "item" && goal.useBank !== false && !goal.from && goal.quantity) return Math.min(1, now / goal.quantity);
     const made = step.produced.find((p) => p.item.id === step.item!.id)?.quantity ?? 0;
     if (made <= 0) return step.reached ? 1 : undefined;
     return clamp01((now - (live.startBank[step.item.id] ?? 0)) / made);
