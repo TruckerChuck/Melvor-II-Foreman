@@ -939,6 +939,12 @@ export interface NextTool {
   xpGain: number;
   gpGain: number;
   source?: NextSource;
+  /** Gets used up and has to be made first: the hours to make what an hour uses. */
+  makeHours?: number;
+  /** False: making it takes longer than it saves. */
+  paysOff: boolean;
+  /** You had some and used them all. */
+  ranOut: boolean;
 }
 
 export interface NextLevel {

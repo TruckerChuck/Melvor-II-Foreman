@@ -159,23 +159,28 @@ const percent = (x: number) => `${x >= 0.0995 ? Math.round(x * 100) : Number((x 
 
 function gains({ xpGain, gpGain }: { xpGain: number; gpGain: number }): string {
   const xp = xpGain >= 0.002 ? `${percent(xpGain)} more XP` : "";
-  if (gpGain >= 0.002) return [xp, `${percent(gpGain)} more GP`].filter(Boolean).join(", ");
+  if (gpGain >= 0.002) return [xp, `${percent(gpGain)} more GP`, xpGain <= -0.005 ? `${percent(-xpGain)} less XP` : ""].filter(Boolean).join(", ");
   // A potion can cost more than the extra it brings in.
   return gpGain <= -0.005 && xp ? `${xp}, ${percent(-gpGain)} less GP` : xp || "—";
 }
+
+/** More gold for less XP: right for a gold run, not something to do next. */
+const goldOnly = (t: NextTool) => t.xpGain <= -0.005;
 
 /** Every goal, best first: how much better it makes things for the time it takes. */
 function ranked(n: WhatNext): Move[] {
   const worthOf = (t: { xpGain: number; gpGain: number }) => Math.max(t.xpGain, t.gpGain);
   const moves: Move[] = [];
-  for (const t of n.wear)
+  for (const t of n.wear) {
+    if (goldOnly(t)) continue;
     moves.push({
       key: `wear|${t.item.id}`, icon: t.item.icon, title: `Put on ${t.item.name}`, when: "you own it", worth: worthOf(t) * (t.usedUp ? USED_UP : 1), hours: 0,
       body: <p className="next-line">{gains(t)} in {t.skillRef.name}{t.replaces ? `, in place of ${t.replaces.name}` : ""}.</p>,
     });
+  }
   const seen = new Set<string>();
   for (const t of n.get) {
-    if (!t.source || t.source.deadly || t.source.hours === undefined || seen.has(t.skill)) continue;
+    if (!t.source || t.source.deadly || t.source.hours === undefined || seen.has(t.skill) || goldOnly(t) || !t.paysOff) continue;
     seen.add(t.skill);
     moves.push({
       key: `get|${t.item.id}`, icon: t.item.icon, title: `Get ${t.item.name}`, when: t.usedUp ? "gets used up" : `about ${formatHours(t.source.hours)}`,
@@ -286,7 +291,15 @@ function Tools({ title, tools, owned = false }: { title: string; tools: NextTool
       rows={tools.map((t) => [
         <ObjectRefChip key="i" objectRef={t.item} />,
         <SkillName key="s" icon={t.skillRef.icon} name={t.skillRef.name} />,
-        `${gains(t)}${t.usedUp ? " while it lasts" : ""}`,
+        <div key="g" className="next-gain">
+          {gains(t)}{t.usedUp ? " while it lasts" : ""}{t.ranOut ? ". You've used all of yours" : ""}
+          {goldOnly(t) ? <div className="live-sub">Only when you're after gold</div> : null}
+          {!t.paysOff ? (
+            <div className="live-sub">
+              Making it takes longer than it saves{t.makeHours ? `: ${formatHours(t.makeHours)} for an hour's worth` : ""}. Good if you train {t.source?.skill?.name ?? "that skill"} anyway
+            </div>
+          ) : null}
+        </div>,
         owned ? (t.replaces?.name ?? "an empty slot") : t.source ? <SourceNote key="f" source={t.source} /> : "—",
       ])}
     />
