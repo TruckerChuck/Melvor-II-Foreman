@@ -228,7 +228,7 @@ internal sealed class ItemView(Lookups lk, SaveWatcher? save)
         var list = Index.Outgoing(id)
             .Where(e => e.SourceType == ItemType && e.Role.IsSource() && e.Path.Contains("Openable", StringComparison.Ordinal))
             .Select(e => new DropDto(Ref(e.TargetType!, e.TargetId), e.Quantity ?? e.MinQuantity, e.Quantity is null ? e.MaxQuantity : null,
-                e.Chance, e.Path.Contains("AlwaysDrops", StringComparison.Ordinal)))
+                e.Chance, e.Path.Contains("AlwaysDrops", StringComparison.Ordinal), e.TargetType == ItemType ? Found(e.TargetId) : null))
             .OrderByDescending(d => d.Fixed).ThenByDescending(d => d.Chance ?? 1).ToList();
         return list.Count == 0 ? null : list;
     }

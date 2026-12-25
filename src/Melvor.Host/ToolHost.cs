@@ -91,7 +91,7 @@ public static class ToolHost
         var help = Help(settings);
         var lookups = new Lookups(data, index);
         var view = new ItemView(lookups, watcher);
-        var enemies = new EnemyView(lookups, view);
+        var enemies = new EnemyView(lookups, view, watcher);
         var equipment = new EquipmentView(lookups, view, watcher);
         var calc = new CalcView(lookups, watcher);
         view.Calc = calc;

@@ -484,6 +484,16 @@ public class PlannerTests
     }
 
     [Fact]
+    public void An_action_goal_can_count_what_is_made()
+    {
+        // 50 crafts an hour, three nails each: 300 nails are 100 crafts, 300 crafts take three times as long.
+        double Hours(bool outputs) => new Planner(new FakeRates { Extra = (skill, _) => skill == "smithing" ? [new PlanRow("nails", "Nails", true, 1, 100, 50, D(("nail", 150)), D())] : [] },
+            Xp(), new Dictionary<string, double>()).Run([new ActionGoal("g", "smithing", ["nails"], 300) { Outputs = outputs }]).TotalHours;
+        Assert.Equal(2, Hours(true), 6);
+        Assert.Equal(6, Hours(false), 6);
+    }
+
+    [Fact]
     public void Locked_action_is_reported_not_reached()
     {
         var r = new Planner(new FakeRates(), Xp(), new Dictionary<string, double>()).Run([new ActionGoal("g", "smithing", ["fastbar"], 10)]);

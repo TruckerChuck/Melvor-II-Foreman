@@ -186,17 +186,78 @@ public class NextMathTests
         Assert.Equal(40, NextMath.ActionsPerHour(Row("x", 1000, xpPer: 25, xpName: name)));
 
     [Fact]
-    public void Tasks_of_one_activity_share_their_time()
+    public void A_route_uses_up_what_is_scarce_and_gets_the_rest_as_it_goes()
     {
-        TimedTask<string>[] tasks = [new("cut 100", 1, 1, "oak"), new("cut 1000", 2, 10, "oak"), new("fish 50", 1, 4, "pier")];
-        var three = NextMath.ToRank(tasks, 3);
+        // The brew takes herbs, 200 of them in the bank and an hour each to get more, and essence, quick to mine but none in the bank.
+        var brew = Row("brew", 4000, costs: [Rate("herb", 100), Rate("essence", 100)], xpPer: 40);
+        var way = NextMath.Route(_ => [brew, Row("chop", 1000)], 1, 0, 11, Thousand, Bank(i => i == "herb" ? 200 : 0, i => i == "herb" ? 1 : 0.001));
+        Assert.Equal(["brew", "chop"], way.Legs.Select(l => l.Row.Id));
+        Assert.Equal(2, way.Legs[0].Hours, 6);
+        Assert.Equal(["essence"], way.Legs[0].Get.Keys);
+        Assert.Equal(2, way.Legs[1].Hours, 6);
+    }
+
+    [Fact]
+    public void A_route_makes_what_has_to_come_first()
+    {
+        // The strong potion opens once 100 weak ones are made, half an hour's work.
+        CalcRowDto weak = Row("weak", 1000, gives: [Rate("weak potion", 200)]), strong = Row("strong", 5000, gives: [Rate("strong potion", 200)]);
+        var way = NextMath.Route(_ => [weak, strong], 1, 0, 11, Thousand, Bank(NoBank, NoSource), first: r => r.Id == "strong" ? ("weak potion", 100) : null);
+        Assert.Equal(["weak", "strong"], way.Legs.Select(l => l.Row.Id));
+        Assert.Equal(0.5, way.Legs[0].Hours, 6);
+        Assert.Equal(1.9, way.Legs[1].Hours, 6);
+        // Too short a way for it to be worth it.
+        Assert.Equal("weak", Assert.Single(NextMath.Route(_ => [weak, strong], 1, 0, 2, Thousand, Bank(NoBank, NoSource), first: r => r.Id == "strong" ? ("weak potion", 1000) : null).Legs).Row.Id);
+    }
+
+    private static Stock Empty() => Bank(NoBank, NoSource);
+
+    private static RankPlan<string>? Rank(int needed, CalcRowDto[] rows, params RankTask<string>[] tasks) =>
+        RankMath.Plan(tasks, needed, l => rows.Select(r => r with { Unlocked = r.LevelRequired <= l }).ToList(), 1, 0, Thousand, Empty);
+
+    [Fact]
+    public void Rank_tasks_of_one_activity_share_their_time()
+    {
+        RankTask<string>[] tasks = [new("cut 100", 1, Hours: 1, Activity: "oak"), new("cut 1000", 2, Hours: 10, Activity: "oak"), new("fish 50", 1, Hours: 4, Activity: "pier")];
         // Cutting 1,000 oaks finishes the 100 on the way: 10 hours, not 11, but fishing first is quicker for two points.
-        Assert.Equal(2, NextMath.ToRank(tasks, 2)!.Value.Tasks.Count);
-        Assert.Equal(5, NextMath.ToRank(tasks, 2)!.Value.Hours);
-        Assert.Equal(14, three!.Value.Hours);
-        Assert.Equal(["cut 100", "fish 50", "cut 1000"], three.Value.Tasks);
-        Assert.Null(NextMath.ToRank(tasks, 5));
-        Assert.Null(NextMath.ToRank(tasks, 0));
+        Assert.Equal(2, Rank(2, [], tasks)!.Steps.Count);
+        Assert.Equal(5, Rank(2, [], tasks)!.Hours);
+        // Then the 100 aren't needed any more: 1,000 oaks and the fish are three points, but so are the oaks alone.
+        Assert.Equal(10, Rank(3, [], tasks)!.Hours);
+        Assert.Null(Rank(5, [], tasks));
+        Assert.Null(Rank(0, [], tasks));
+    }
+
+    [Fact]
+    public void Rank_tasks_count_what_is_made_for_each_other()
+    {
+        CalcRowDto a = Row("a", 0, gives: [Rate("a", 100)]), b = Row("b", 0, gives: [Rate("b", 50)]);
+        var plan = Rank(3, [a, b], new RankTask<string>("any 200", 1, 200, r => NextMath.Makes(r, r.Id)), new("100 b", 2, 100, r => NextMath.Makes(r, "b")))!;
+        // The two hours for 100 of b leave 100 of anything, an hour of a.
+        Assert.Equal(3, plan.Hours, 6);
+        Assert.Equal(["100 b", "any 200"], plan.Steps.Select(s => s.Task));
+        Assert.Equal("a", plan.Steps[1].How);
+        // Something all of the others do takes nothing of its own.
+        Assert.True(Rank(3, [a, b], new RankTask<string>("any 80", 1, 80, r => NextMath.Makes(r, r.Id)), new("100 b", 2, 100, r => NextMath.Makes(r, "b")))!.Steps.Single(s => s.Task == "any 80").Along);
+    }
+
+    [Fact]
+    public void A_rank_looks_at_what_the_levels_ahead_open()
+    {
+        // 1,000 XP a level. The slow row takes 50 hours for a point now; from level 3 another does it in one, two hours of training away.
+        CalcRowDto slow = Row("slow", 1000, gives: [Rate("x", 1)]), quick = Row("quick", 1000, gives: [Rate("x", 50)]) with { LevelRequired = 3 };
+        var x = new RankTask<string>("50 x", 1, 50, r => NextMath.Makes(r, "x"));
+        var plan = Rank(1, [slow, quick], x)!;
+        Assert.Equal((3, 3, 2), (plan.Hours, plan.TrainTo!.Value, plan.TrainHours));
+        Assert.Equal((3, "quick"), (plan.Steps[0].Level, plan.Steps[0].How));
+        // Two hours of a task that trains the skill take the place of the training, and make two of the 50.
+        plan = Rank(2, [slow, quick], x, new RankTask<string>("2 x with slow", 1, 2, r => r.Id == "slow" ? 1 : 0))!;
+        Assert.Equal(2 + 48 / 50.0, plan.Hours, 6);
+        Assert.Null(plan.TrainTo);
+        // A level that's a task itself comes with the training.
+        plan = Rank(2, [slow, quick], x, new RankTask<string>("level 3", 1, Level: 3))!;
+        Assert.Equal(3, plan.Hours, 6);
+        Assert.True(plan.Steps.Single(s => s.Task == "level 3").Along);
     }
 
     [Fact]

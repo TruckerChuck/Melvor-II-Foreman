@@ -5,9 +5,11 @@ using Melvor.Core.Index;
 namespace Melvor.Host;
 
 /// <summary>Enemies: levels, stats, attacks, passives, drops with odds, and where they are.</summary>
-internal sealed class EnemyView(Lookups lk, ItemView items)
+internal sealed class EnemyView(Lookups lk, ItemView items, SaveWatcher? save = null)
 {
     private const string EnemyType = "Enemy";
+
+    private bool? Found(string? type, string id) => type != "Item" || save?.Current is null ? null : save.Found.Contains(id);
 
     private static Dictionary<string, int> Levels(GameObject enemy)
     {
@@ -185,7 +187,7 @@ internal sealed class EnemyView(Lookups lk, ItemView items)
         List<DropDto>? rewards = dungeon
             ? lk.Index.Outgoing(a.Id).Where(e => e.SourceType == "Dungeon" && e.Role.IsSource() && e.TargetType is "Item" or "Currency")
                 .Select(e => new DropDto(lk.Ref(e.TargetType!, e.TargetId), e.Quantity ?? e.MinQuantity, e.Quantity is null ? e.MaxQuantity : null,
-                    e.Chance, e.Path.Contains("Fixed", StringComparison.Ordinal)))
+                    e.Chance, e.Path.Contains("Fixed", StringComparison.Ordinal), Found(e.TargetType, e.TargetId)))
                 .ToList()
             : null;
         return new AreaDto(a.Id, dungeon ? "dungeon" : "area", a.DisplayName ?? Skills.Name(a.Id), category, difficulty,
@@ -195,8 +197,9 @@ internal sealed class EnemyView(Lookups lk, ItemView items)
     public IReadOnlyList<EnemySummaryDto> List() => lk.Data.OfType(EnemyType).Select(e =>
     {
         var levels = Levels(e);
+        var loot = save?.Current is null || lk.Locations.IsDungeonOnly(e.Id) ? [] : Drops(e.Id).Where(d => d.TargetType == "Item").Select(d => d.TargetId).Distinct().ToList();
         return new EnemySummaryDto(e.Id, e.DisplayName ?? Skills.Name(e.Id), e.Icon, levels.GetValueOrDefault("MelvorBase:Hitpoints", 1),
-            CombatLevel(e), AreaNames(e.Id), Styles(e), Drops(e.Id).Count());
+            CombatLevel(e), AreaNames(e.Id), Styles(e), Drops(e.Id).Count(), loot.Count == 0 ? null : loot.Count(save!.Found.Contains), loot.Count == 0 ? null : loot.Count);
     }).ToList();
 
     public EnemyDetailDto? Detail(string id)
@@ -217,7 +220,7 @@ internal sealed class EnemyView(Lookups lk, ItemView items)
             }).ToList() : [];
         var drops = Drops(id)
             .Select(d => new DropDto(lk.Ref(d.TargetType!, d.TargetId), d.Quantity ?? d.MinQuantity, d.Quantity is null ? d.MaxQuantity : null,
-                d.Chance, d.Path.Contains("Fixed", StringComparison.Ordinal)))
+                d.Chance, d.Path.Contains("Fixed", StringComparison.Ordinal), Found(d.TargetType, d.TargetId)))
             .OrderByDescending(d => d.Fixed).ThenByDescending(d => d.Chance ?? 1).ToList();
         return new EnemyDetailDto(id, e.DisplayName ?? Skills.Name(id), e.Icon, CombatLevel(e), levels, stats,
             Name("DamageType"), Name("Element"), Styles(e), attacks, passives, drops,

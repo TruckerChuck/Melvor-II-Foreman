@@ -38,11 +38,15 @@ public sealed record RouteLegDto(ObjectRefDto Row, int From, int To, double Acti
 /// </summary>
 public sealed record RouteDto(int From, int To, double Hours, double GetHours, bool NeedsItems, int? Stuck, bool Stays, IReadOnlyList<RouteLegDto> Legs);
 
-public sealed record NextTaskDto(string Id, string Name, int Points, double Hours, double? Progress, double? Max, string? How);
+/// <summary>A task of the way to a rank: the hours it adds, on what. OpensAt: a level still ahead that it needs. Along: the rest of the way does it.</summary>
+public sealed record NextTaskDto(string Id, string Name, int Points, double Hours, double? Progress, double? Max, string? How, int? OpensAt = null, bool Along = false);
 
-/// <summary>The next Mastery Guild rank of a skill and the quickest tasks to it. Hours null: too few of its tasks can be timed.</summary>
+/// <summary>
+/// The next Mastery Guild rank of a skill and the quickest tasks to it. Hours null: too few of its tasks can be timed. TrainTo: the
+/// level to train to on the way, for the tasks it opens (null: none); TrainHours: how much of Hours that is.
+/// </summary>
 public sealed record NextRankDto(string Skill, ObjectRefDto SkillRef, string Rank, int PointsNeeded, double? Hours, double XpGain, double GpGain,
-    IReadOnlyList<string> Rewards, IReadOnlyList<NextTaskDto> Tasks);
+    IReadOnlyList<string> Rewards, IReadOnlyList<NextTaskDto> Tasks, int? TrainTo = null, double TrainHours = 0);
 
 /// <summary>A shop upgrade you can buy: its GP price, what it adds to the skill, and the hours of that skill to earn it back.</summary>
 public sealed record NextShopDto(ObjectRefDto Purchase, ObjectRefDto SkillRef, double Cost, double XpGain, double GpGain, double? PaybackHours);
@@ -382,8 +386,43 @@ internal sealed partial class NextView(Lookups lookups, SaveWatcher? watcher, Ca
         private NextMath.Way Way(string key, string entity, int to) => WayFrom(key, entity, to).Way;
 
         private (NextMath.Way Way, bool Stays) WayFrom(string key, string entity, int to) => routes.TryGetValue((key, to), out var w) ? w : routes[(key, to)] =
-            NextMath.RouteFrom(v.Doing?.Invoke() is { Action: { } action } now && now.Entity == entity ? action : null, l => TableAt(key, entity, l)?.Rows ?? [], Level(entity), Math.Max(state.Xp.GetValueOrDefault(entity), ExperienceTable.XpForLevel(Level(entity))),
-                to, ExperienceTable.XpForLevel, () => new Stock(InBank, SafeWay, Crafts));
+            NextMath.RouteFrom(v.Doing?.Invoke() is { Action: { } action } now && now.Entity == entity ? action : null, l => RowsAt(key, entity, l), Level(entity), Math.Max(state.Xp.GetValueOrDefault(entity), ExperienceTable.XpForLevel(Level(entity))),
+                to, ExperienceTable.XpForLevel, () => new Stock(InBank, SafeWay, Crafts), r => First(key, entity, r.Id));
+
+        private readonly Dictionary<(string, int), IReadOnlyList<CalcRowDto>> rowsAt = [];
+
+        /// <summary>The skill's rows at a level, with what only waits for something you can make first (<see cref="First"/>) open too.</summary>
+        private IReadOnlyList<CalcRowDto> RowsAt(string key, string entity, int level) => rowsAt.TryGetValue((key, level), out var known) ? known : rowsAt[(key, level)] =
+            (TableAt(key, entity, level)?.Rows ?? []).Select(r => !r.Unlocked && r.LevelRequired <= Math.Max(level, Level(entity)) && First(key, entity, r.Id) is not null ? r with { Unlocked = true } : r).ToList();
+
+        private readonly Dictionary<string, (string Item, double Count)?> firsts = new(StringComparer.Ordinal);
+
+        /// <summary>
+        /// What a recipe waits for besides a level: so many of an item made with the same skill ("Cooking Potion P1-A ×700" for its P2).
+        /// Null: nothing, or something that can't simply be made.
+        /// </summary>
+        private (string Item, double Count)? First(string key, string entity, string row)
+        {
+            if (firsts.TryGetValue(row, out var known)) return known;
+            return firsts[row] = Find();
+
+            (string, double)? Find()
+            {
+                if (calc.SourceType(key) is not { } type || lk.Data.Get(type, row) is not { } recipe || !recipe.Json.TryGetProperty("Requirements", out var reqs)
+                    || reqs.ValueKind != JsonValueKind.Array) return null;
+                if (recipe.Json.TryGetProperty("DisplayRequirements", out var shown) && shown.ValueKind == JsonValueKind.Array && state.AllMet(shown) == false) return null;
+                (string, double)? found = null;
+                foreach (var r in reqs.EnumerateArray())
+                {
+                    if (state.Check(r) != false || !r.TryGetProperty("Data", out var d) || d.ValueKind != JsonValueKind.Object) continue;
+                    if (ActionCtx.Str(r, "Type") == "MelvorBase:Level" && d.TryGetProperty("Component", out var of) && ActionCtx.Str(of, "Entity") == entity) continue;
+                    if (found is not null || ActionCtx.Str(r, "Type") != "MelvorBase:ItemStatistic" || ActionCtx.Str(d, "Statistic") != entity + "ItemGained"
+                        || ActionCtx.Str(d, "Item") is not { } item || state.Progress(r) is not { } progress) return null;
+                    found = (item, progress.Target - progress.Current);
+                }
+                return found;
+            }
+        }
 
         public RouteDto? RouteTo(string key, string entity, int to)
         {
@@ -397,9 +436,6 @@ internal sealed partial class NextView(Lookups lookups, SaveWatcher? watcher, Ca
         private PlayerState AtLevel(string entity, int level) =>
             state.With(xp: new Dictionary<string, double>(state.Xp, StringComparer.Ordinal) { [entity] = ExperienceTable.XpForLevel(level) });
 
-        private double? HoursTo(string entity, int level, double xpPerHour) =>
-            xpPerHour > 0 ? Math.Max(0, ExperienceTable.XpForLevel(level) - state.Xp.GetValueOrDefault(entity)) / xpPerHour : null;
-
         // ---------- guild ranks ----------
 
         private List<NextRankDto> Ranks()
@@ -410,19 +446,65 @@ internal sealed partial class NextView(Lookups lookups, SaveWatcher? watcher, Ca
                 if (v.mastery.Detail(skill.Id) is not { NextRank: not null } guild || guild.Ranks.FirstOrDefault(r => !r.Reached) is not { } next) continue;
                 int needed = next.PointsRequired - guild.Points;
                 if (needed <= 0) continue;
-                var timed = guild.Tasks.Where(t => t.State != "Complete").Select(t => (Task: t, Time: Time(skill.Id, t))).Where(t => t.Time is not null)
-                    .Select(t => (Dto: new NextTaskDto(t.Task.Id, t.Task.Name, t.Task.Points, t.Time!.Hours, t.Task.Progress, t.Task.Max, t.Time.How), t.Time)).ToList();
-                var plan = calc.SkillKey(skill.Id) == "farming"
-                    ? NextMath.ToRankGrowing(timed.Select(t => new GrowingTask<NextTaskDto>(t.Dto, t.Dto.Points, t.Time.Hours, t.Time.Plot, t.Time.PlotHours, t.Time.Plots)).ToList(), needed)
-                    : NextMath.ToRank(timed.Select(t => new TimedTask<NextTaskDto>(t.Dto, t.Dto.Points, t.Time.Hours, t.Time.Activity)).ToList(), needed);
+                string? key = calc.SkillKey(skill.Id);
+                var open = guild.Tasks.Where(t => t.State != "Complete");
+                RankPlan<NextTaskDto>? plan;
+                if (key == "farming")
+                {
+                    var growing = NextMath.ToRankGrowing(open.Select(t => (Task: t, Time: Time(skill.Id, t))).Where(t => t.Time is not null)
+                        .Select(t => new GrowingTask<NextTaskDto>(Dto(t.Task) with { Hours = t.Time!.Hours, How = t.Time.How }, t.Task.Points, t.Time.Hours, t.Time.Plot, t.Time.PlotHours, t.Time.Plots)).ToList(), needed);
+                    plan = growing is { } g ? new(g.Hours, null, 0, g.Tasks.Select(t => new RankStep<NextTaskDto>(t, t.Hours, t.How, 0, false)).ToList()) : null;
+                }
+                else
+                {
+                    bool trained = key is not null && !Passive(key);
+                    plan = RankMath.Plan(open.Select(t => Ask(skill.Id, trained ? key : null, t)).OfType<RankTask<NextTaskDto>>().ToList(), needed,
+                        l => trained ? RowsAt(key!, skill.Id, l) : [], Level(skill.Id), state.Xp.GetValueOrDefault(skill.Id), ExperienceTable.XpForLevel,
+                        () => new Stock(InBank, SafeWay, Crafts), r => First(key!, skill.Id, r.Id), MaxLevel);
+                }
                 var (xp, gp) = plan is null ? (0, 0)
-                    : calc.SkillKey(skill.Id) is not { } key ? (Level(skill.Id) >= MaxLevel ? 0 : (1 + calc.CombatXpBonus(skill.Id, RankBonus(next.Id))) / (1 + calc.CombatXpBonus(skill.Id)) - 1, 0)
+                    : key is null ? (Level(skill.Id) >= MaxLevel ? 0 : (1 + calc.CombatXpBonus(skill.Id, RankBonus(next.Id))) / (1 + calc.CombatXpBonus(skill.Id)) - 1, 0)
                     : Passive(key) ? (0, 0) : Gain(key, skill.Id, calc.Table(key, None, extra: RankBonus(next.Id)));
                 list.Add(new NextRankDto(skill.Id, SkillRef(skill.Id), next.Name, needed, plan?.Hours, Math.Max(0, xp), Math.Max(0, gp),
-                    next.Rewards.Select(r => r.Text).ToList(), plan?.Tasks ?? []));
+                    next.Rewards.Select(r => r.Text).ToList(),
+                    plan?.Steps.Select(s => s.Task with { Hours = s.Hours, How = s.How, OpensAt = s.Level > Level(skill.Id) ? s.Level : null, Along = s.Along }).ToList() ?? [], plan?.TrainTo, plan?.TrainHours ?? 0));
             }
             return list.OrderBy(x => x.Hours ?? double.MaxValue).ThenBy(x => x.PointsNeeded).ToList();
+
+            static NextTaskDto Dto(MasteryTaskDto t) => new(t.Id, t.Name, t.Points, 0, t.Progress, t.Max, null);
         }
+
+        /// <summary>
+        /// What's left of a task, for <see cref="RankMath"/>: what counts for it in the skill's own rows (actions, items, their value,
+        /// ingredients kept) or the level it asks for; else the hours it takes. Null: it can't be timed.
+        /// </summary>
+        /// <param name="key">The skill's calculator (null: it has none that says what an hour does).</param>
+        private RankTask<NextTaskDto>? Ask(string skill, string? key, MasteryTaskDto task)
+        {
+            var dto = new NextTaskDto(task.Id, task.Name, task.Points, 0, task.Progress, task.Max, null);
+            if (key is not null && !task.Ready)
+            {
+                var (type, _, countsOutput, item) = v.mastery.GoalOf(task.Id);
+                double left = Math.Max(0, (task.Max ?? 0) - (task.Progress ?? 0));
+                RankTask<NextTaskDto> Counted(double count, Func<CalcRowDto, double> counts) => new(dto, task.Points, count, counts);
+                if (left > 0 && type == "ActionGainItemValue" && item is null) return Counted(left, r => r.Items.Where(i => i.Item.Type == "Item" && double.IsFinite(i.PerHour)).Sum(i => i.PerHour * v.Sell(i.Item.Id)));
+                if (left > 0 && type is "ArtisanPreserveItem" or "PreserveHerbloreItem" or "PreserveCookingItem") return Counted(left, r => NextMath.Keeps(r, item));
+                if (v.planner.MasteryGoals(skill, task) is [{ } g])
+                {
+                    if (g.Kind == "action" && g.Skill == key)
+                        return Counted(g.Count ?? 0, r => (g.RowId is { } id ? r.Id == id : g.Rows?.Contains(r.Id) == true) ? PerHour(g, type, r) : 0);
+                    if (g.Kind == "item" && g.UseBank != true && g.Item is { } makes && (SkillNamed(g.Label) ?? (countsOutput ? key : null)) == key)
+                        return Counted(g.Quantity ?? 0, r => NextMath.Makes(r, makes));
+                    if (g.Kind == "level" && g.Skill == key && g.Target is { } target) return new(dto, task.Points, Level: target);
+                }
+            }
+            return Time(skill, task) is { } t ? new(dto, task.Points, Hours: t.Hours, How: t.How, Activity: t.Activity) : null;
+        }
+
+        /// <summary>How much of an action goal an hour of a row does. A craft can take several steps, and some tasks count those; others count what it makes.</summary>
+        private static double PerHour(PlanGoalDto g, string? type, CalcRowDto r) =>
+            g.Outputs == true ? r.Items.Where(i => i.Item.Type == "Item" && double.IsFinite(i.PerHour)).Select(i => i.PerHour).DefaultIfEmpty(0).Max()
+            : NextMath.ActionsPerHour(r) * (type == "ArtisanCompleteStep" ? Math.Max(1, NextMath.Value(r, "steps")) : 1);
 
         /// <summary>Adds the bonuses of a guild rank, as PlayerModifiers does for ranks you have.</summary>
         private Action<ModifierSet> RankBonus(string rank) => mods =>
@@ -445,20 +527,18 @@ internal sealed partial class NextView(Lookups lookups, SaveWatcher? watcher, Ca
             var goals = v.planner.MasteryGoals(skill, task);
             if (goals.Count == 0) return null;
             var all = new Timing(0);
-            var (type, _, countsOutput) = v.mastery.GoalOf(task.Id);
-            // A craft can take several steps, and some tasks count those.
-            double PerHour(CalcRowDto r) => NextMath.ActionsPerHour(r) * (type == "ArtisanCompleteStep" ? Math.Max(1, NextMath.Value(r, "steps")) : 1);
+            var (type, _, countsOutput, _) = v.mastery.GoalOf(task.Id);
             foreach (var g in goals)
             {
                 Timing? part = g.Kind switch
                 {
                     "action" when g.Skill == "farming" => Grow(r => g.RowId is { } id ? r.Id == id : g.Rows?.Contains(r.Id) == true, _ => 1, g.Count ?? 0),
                     "action" when g.Skill is { } key && !Passive(key) && Table(key) is { } t =>
-                        Quickest(t.Rows.Where(r => g.RowId is { } id ? r.Id == id : g.Rows?.Contains(r.Id) == true), key, PerHour, g.Count ?? 0),
+                        Quickest(t.Rows.Where(r => g.RowId is { } id ? r.Id == id : g.Rows?.Contains(r.Id) == true), key, r => PerHour(g, type, r), g.Count ?? 0),
                     // "Gain Silk (Ranching)" counts only what that skill makes.
                     "item" when g.Item is { } item => ItemHours(item, g.Quantity ?? 0, g.UseBank == true ? null : SkillNamed(g.Label) ?? (countsOutput ? calc.SkillKey(skill) : null)),
                     "level" when g.Skill is { } key && !Passive(key) && SkillEntity(key) is { } entity && g.Target is { } target
-                        && Now(key) is { Xp: > 0 } now => new Timing(HoursTo(entity, target, now.Xp) ?? 0, now.XpRow?.Name, $"{key}|{now.XpRow?.Id}"),
+                        => target <= Level(entity) ? new Timing(0) : Way(key, entity, target) is { Stuck: null } way ? new Timing(way.Hours, way.Legs.FirstOrDefault()?.Row.Name) : null,
                     "kill" when g is { Enemies: { } enemies, Measure: "kills" or "damage" } => KillHours(enemies, g.Style, g.Stance, g.Measure == "damage", g.Count ?? 0),
                     _ => null,
                 };
@@ -502,8 +582,7 @@ internal sealed partial class NextView(Lookups lookups, SaveWatcher? watcher, Ca
             Timing? best = null;
             foreach (var r in rows.Where(NextMath.LeaveRunning))
             {
-                if (perHour(r) is not (> 0 and var rate) || NextMath.MaterialHours(r, new Stock(InBank, SafeWay, Crafts)) is not { } wait) continue;
-                double hours = count / rate * (1 + wait);
+                if (perHour(r) is not (> 0 and var rate) || NextMath.WithMaterials(r, count / rate, new Stock(InBank, SafeWay, Crafts)) is not { } hours) continue;
                 if (best is null || hours < best.Hours) best = new Timing(hours, r.Name, $"{key}|{r.Id}");
             }
             return best;

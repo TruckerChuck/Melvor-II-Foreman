@@ -2808,6 +2808,24 @@ button.sync-badge:focus-visible,
   cursor: pointer;
 }
 
+/* What the save has found: a tick, or how far along an enemy's drops are. */
+.drop-table .drop-found {
+  font-family: var(--font);
+  text-align: right;
+}
+
+.found-mark {
+  color: var(--good);
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.loot-count {
+  color: var(--warn);
+  font-family: var(--mono);
+  font-size: 11px;
+}
+
 .drop-row--link:hover {
   background: var(--bg-panel);
 }
@@ -9195,6 +9213,10 @@ button.sync-badge:focus-visible,
   gap: 12px;
   padding: 5px 0;
   font-variant-numeric: tabular-nums;
+}
+
+.next-from {
+  margin-left: 6px;
 }
 
 .next-gain {

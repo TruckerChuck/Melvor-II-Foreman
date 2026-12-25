@@ -1,11 +1,12 @@
 import { useMemo, useState } from "react";
 import { api } from "../api/client";
 import type { AreaInfo, EnemyDetail, EnemySummary } from "../api/types";
-import { DropTable } from "../components/DropTable";
+import { countFound, DropTable } from "../components/DropTable";
 import { LocationCrumbs } from "../components/EdgeRow";
 import { EffectText } from "../components/EffectText";
 import { AttackText, EquipmentPanel } from "../components/EquipmentPanel";
 import { ItemIcon } from "../components/ItemIcon";
+import { useGameData } from "../data/GameDataContext";
 import { useFetch } from "../data/useFetch";
 
 type Selection = { kind: "area" | "enemy"; id: string };
@@ -17,11 +18,42 @@ export interface EnemiesScreenProps {
   focus?: { kind: "enemy" | "area"; id: string; seq: number };
 }
 
+type Found = { found: number; total: number };
+
+const complete = (n?: Found) => n !== undefined && n.found >= n.total;
+const missingSome = (n?: Found) => n !== undefined && n.found < n.total;
+
+/** What an enemy drops, out of the save's found items (undefined: nothing to find, or no save). */
+const loot = (e: EnemySummary) => (e.lootTotal === undefined ? undefined : { found: e.lootFound ?? 0, total: e.lootTotal });
+
+/** A dungeon's reward, or everything the enemies of an area drop together. */
+function areaLoot(area: AreaInfo, enemies: EnemySummary[]) {
+  if (area.kind === "dungeon") return countFound(area.rewards ?? []);
+  const all = enemies.map(loot).filter((l) => l !== undefined);
+  return all.length === 0 ? undefined : { found: all.reduce((n, l) => n + l.found, 0), total: all.reduce((n, l) => n + l.total, 0) };
+}
+
+/** "3/5", or a tick once every drop is found. */
+function LootMark({ of }: { of?: Found }) {
+  if (!of) return null;
+  return complete(of) ? (
+    <span className="found-mark" title="You've found every drop here">
+      ✓
+    </span>
+  ) : (
+    <span className="loot-count" title={`You've found ${of.found} of ${of.total} drops here`}>
+      {of.found}/{of.total}
+    </span>
+  );
+}
+
 /** Enemies grouped by area category → area/dungeon → enemy, with area and enemy details. */
 export function EnemiesScreen({ hostConnected, onOpenItem, focus }: EnemiesScreenProps) {
-  const areas = useFetch(hostConnected ? api.areas : null, "areas");
-  const enemies = useFetch(hostConnected ? api.enemies : null, "enemies");
+  const { version } = useGameData();
+  const areas = useFetch(hostConnected ? api.areas : null, `areas@${version}`);
+  const enemies = useFetch(hostConnected ? api.enemies : null, `enemies@${version}`);
   const [query, setQuery] = useState("");
+  const [missingOnly, setMissingOnly] = useState(false);
   const [selection, setSelection] = useState<Selection | undefined>(focus ? { kind: focus.kind, id: focus.id } : undefined);
   const [focusSeq, setFocusSeq] = useState(focus?.seq);
   if (focus && focus.seq !== focusSeq) {
@@ -42,13 +74,15 @@ export function EnemiesScreen({ hostConnected, onOpenItem, focus }: EnemiesScree
       const list = area.enemies.map((e) => byId.get(e.id)).filter((e): e is EnemySummary => e !== undefined);
       list.forEach((e) => placed.add(e.id));
       const areaHit = !needle || area.name.toLowerCase().includes(needle);
-      const shown = areaHit ? list : list.filter((e) => e.name.toLowerCase().includes(needle));
-      if (!areaHit && shown.length === 0) continue;
+      // A dungeon's enemies drop nothing: whether there's anything left to get is down to its reward.
+      const missing = (e: EnemySummary) => missingSome(area.kind === "dungeon" ? areaLoot(area, list) : loot(e));
+      const shown = list.filter((e) => (areaHit || e.name.toLowerCase().includes(needle)) && (!missingOnly || missing(e)));
+      if (shown.length === 0 && (!areaHit || missingOnly)) continue;
       const bucket = result.get(area.category) ?? [];
       bucket.push({ area, enemies: shown });
       result.set(area.category, bucket);
     }
-    const orphans = (enemies.value ?? []).filter((e) => !placed.has(e.id) && (!needle || e.name.toLowerCase().includes(needle)));
+    const orphans = (enemies.value ?? []).filter((e) => !placed.has(e.id) && !missingOnly && (!needle || e.name.toLowerCase().includes(needle)));
     if (orphans.length > 0) {
       result.set("Other", [
         {
@@ -58,7 +92,7 @@ export function EnemiesScreen({ hostConnected, onOpenItem, focus }: EnemiesScree
       ]);
     }
     return [...result.entries()];
-  }, [areas.value, enemies.value, byId, query]);
+  }, [areas.value, enemies.value, byId, query, missingOnly]);
 
   if (!hostConnected) {
     return (
@@ -96,6 +130,10 @@ export function EnemiesScreen({ hostConnected, onOpenItem, focus }: EnemiesScree
             <span className="field-label">Search</span>
             <input className="input search-input" type="search" value={query} placeholder="Enemy or area…" onChange={(e) => setQuery(e.target.value)} />
           </label>
+          <label className="toggle" data-help="enemies.missing">
+            <input type="checkbox" checked={missingOnly} onChange={(e) => setMissingOnly(e.target.checked)} />
+            Missing drops only
+          </label>
         </div>
       </header>
       <div className="enemies-body">
@@ -123,6 +161,7 @@ export function EnemiesScreen({ hostConnected, onOpenItem, focus }: EnemiesScree
                             🔒
                           </span>
                         ) : null}
+                        <LootMark of={areaLoot(area, area.enemies.map((e) => byId.get(e.id)).filter((e) => e !== undefined))} />
                       </button>
                       {inArea.map((e) => (
                         <button
@@ -135,6 +174,7 @@ export function EnemiesScreen({ hostConnected, onOpenItem, focus }: EnemiesScree
                           <span className="enemy-row-main">
                             <span className="enemy-row-name">{e.name}</span>
                           </span>
+                          {area.kind === "dungeon" ? null : <LootMark of={loot(e)} />}
                           <span className="enemy-row-level" title="Combat level">
                             {e.combatLevel}
                           </span>
@@ -255,9 +295,13 @@ function AreaDetailView({ area, onOpenEnemy, onOpenItem }: { area: AreaInfo; onO
 }
 
 function EnemyDetailView({ id, onOpenItem }: { id: string; onOpenItem: (id: string) => void }) {
-  const { value: e, error } = useFetch<EnemyDetail>(() => api.enemy(id), id);
+  const { version } = useGameData();
+  const { value: e, error } = useFetch<EnemyDetail>(() => api.enemy(id), `${id}@${version}`);
   if (error) return <p className="empty-inline">{error}</p>;
   if (!e) return <p className="empty-inline">Loading…</p>;
+  // Its table says what it would drop, but in a dungeon it never does.
+  const drops = e.noLoot ? e.drops.map((d) => ({ ...d, found: undefined })) : e.drops;
+  const found = countFound(drops);
   return (
     <div className="enemy-detail">
       <header className="detail-header">
@@ -323,10 +367,16 @@ function EnemyDetailView({ id, onOpenItem }: { id: string; onOpenItem: (id: stri
             <h2 className="panel-title">Drops</h2>
             <p className="panel-subtitle">{e.noLoot ? "Never dropped: see above." : "Odds per kill. Click an item to open it."}</p>
           </div>
-          <span className="panel-count">{e.drops.length}</span>
+          {found ? (
+            <span className={complete(found) ? "chip chip--good" : "chip chip--warn"} data-help="enemies.found">
+              {complete(found) ? "✓ All found" : `${found.found} of ${found.total} found`}
+            </span>
+          ) : (
+            <span className="panel-count">{e.drops.length}</span>
+          )}
         </header>
         <div className="panel-body">
-          <DropTable drops={e.drops} onOpenItem={onOpenItem} />
+          <DropTable drops={drops} onOpenItem={onOpenItem} />
         </div>
       </section>
 

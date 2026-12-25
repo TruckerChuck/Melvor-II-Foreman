@@ -12,9 +12,6 @@ internal sealed record BestRates(CalcRowDto? XpRow, double Xp, CalcRowDto? GpRow
         (before.Xp > 0 ? after.Xp / before.Xp - 1 : 0, before.Gp > 0 ? after.Gp / before.Gp - 1 : 0);
 }
 
-/// <summary>A task that can be timed: its points, hours, and the activity it shares with others (null: none).</summary>
-internal sealed record TimedTask<T>(T Task, int Points, double Hours, string? Activity);
-
 /// <summary>A task that grows by itself: its hours with every plot of its kind on it, and the plot hours it takes (Kind null: it needs no plot).</summary>
 internal sealed record GrowingTask<T>(T Task, int Points, double Hours, string? Kind, double PlotHours, int Plots);
 
@@ -100,6 +97,20 @@ internal static class NextMath
     /// <summary>Hours to get what one hour of the row spends, beyond what the bank holds; null when something it needs can't be had.</summary>
     public static double? MaterialHours(CalcRowDto r, Stock stock) => stock.Hours(Spends(r));
 
+    /// <summary>Hours to do a row for some hours, with getting what the bank is short of for all of them (null: it can't be had).</summary>
+    public static double? WithMaterials(CalcRowDto r, double hours, Stock stock, bool take = false) =>
+        stock.Hours(Spends(r).Select(c => (c.Item, c.PerHour * hours)), take) is { } get ? hours + get : null;
+
+    /// <summary>How many of an item an hour of the row makes.</summary>
+    public static double Makes(CalcRowDto r, string item) => r.Items.Where(i => i.Item.Id == item && double.IsFinite(i.PerHour)).Sum(i => i.PerHour);
+
+    /// <summary>How many of an ingredient (null: of any) an hour of the row uses without spending them.</summary>
+    public static double Keeps(CalcRowDto r, string? item) => Value(r, "kept") is > 0 and < 1 and var kept
+        ? Spends(r).Where(c => item is null || c.Item == item).Sum(c => c.PerHour) * kept / (1 - kept) : 0;
+
+    /// <summary>The row that makes the most of an item in an hour (null: none can be left running).</summary>
+    public static CalcRowDto? MakerOf(IEnumerable<CalcRowDto> rows, string item) => rows.Where(r => LeaveRunning(r) && Makes(r, item) > 0).MaxBy(r => Makes(r, item));
+
     /// <summary>GP an hour after the sell value of everything it spends, toolbelt consumables included.</summary>
     public static double Profit(CalcRowDto r, Func<string, double> sell) =>
         MoneyView.RawGp(r) + r.Items.Where(i => i.Item.Type == "Item" && double.IsFinite(i.PerHour)).Sum(i => sell(i.Item.Id) * i.PerHour)
@@ -125,33 +136,7 @@ internal static class NextMath
     }
 
     /// <summary>
-    /// The cheapest timed tasks worth <paramref name="needed"/> points (null: they don't add up to it). Tasks of one activity
-    /// count together, "cut 1,000 oaks" finishing "cut 200 oaks" on the way, so each costs only what it adds.
-    /// </summary>
-    public static (double Hours, List<T> Tasks)? ToRank<T>(IReadOnlyList<TimedTask<T>> tasks, int needed)
-    {
-        if (needed <= 0) return null;
-        var left = tasks.ToList();
-        var spent = new Dictionary<string, double>(StringComparer.Ordinal);
-        var picked = new List<TimedTask<T>>();
-        double hours = 0;
-        int points = 0;
-        double Extra(TimedTask<T> t) => Math.Max(0, t.Hours - (t.Activity is null ? 0 : spent.GetValueOrDefault(t.Activity)));
-        while (points < needed)
-        {
-            var next = left.Where(t => t.Points > 0).OrderBy(t => Extra(t) / t.Points).ThenBy(t => t.Hours).FirstOrDefault();
-            if (next is null) return null;
-            hours += Extra(next);
-            if (next.Activity is not null) spent[next.Activity] = Math.Max(spent.GetValueOrDefault(next.Activity), next.Hours);
-            points += next.Points;
-            picked.Add(next);
-            left.Remove(next);
-        }
-        return (hours, picked.OrderBy(t => t.Hours).Select(t => t.Task).ToList());
-    }
-
-    /// <summary>
-    /// The same for tasks that grow side by side in plots: the ones done soonest until they give enough points. They take as
+    /// Tasks worth <paramref name="needed"/> points that grow side by side in plots: the ones done soonest. They take as
     /// long as the slowest of them, or as long as the busiest kind of plot needs for all of its tasks.
     /// </summary>
     public static (double Hours, List<T> Tasks)? ToRankGrowing<T>(IReadOnlyList<GrowingTask<T>> tasks, int needed)
@@ -188,13 +173,16 @@ internal static class NextMath
 
     /// <summary>
     /// The fastest way to a level, unlock by unlock: the row that takes the least time per XP, with the time to get the
-    /// materials the bank is short of, or only as far as the bank lasts when that's better. Nothing that can kill you.
+    /// materials the bank is short of, or only until one of them runs out when that's better. Nothing that can kill you.
     /// </summary>
     /// <param name="rowsAt">Every row at a level (rates and what's unlocked change as you level).</param>
     /// <param name="stock">The bank as it is now; what the way uses is taken out of it.</param>
     /// <param name="doing">The row being done already: going on with it isn't a change.</param>
-    public static Way Route(Func<int, IReadOnlyList<CalcRowDto>> rowsAt, int level, double xp, int to, Func<int, double> xpFor, Stock stock, string? doing = null)
+    /// <param name="first">What has to be made before a row can be done, and how many (a stronger potion opens after enough weaker ones).</param>
+    public static Way Route(Func<int, IReadOnlyList<CalcRowDto>> rowsAt, int level, double xp, int to, Func<int, double> xpFor, Stock stock, string? doing = null,
+        Func<CalcRowDto, (string Item, double Count)?>? first = null)
     {
+        var made = new Dictionary<string, double>(StringComparer.Ordinal);
         var legs = new List<Leg>();
         string? prev = doing;
         for (int guard = 0; level < to && guard < 1000; guard++)
@@ -202,48 +190,63 @@ internal static class NextMath
             var rows = rowsAt(level);
             int until = rows.Select(r => r.LevelRequired).Where(l => l > level).Append(to).Min();
             double left = xpFor(until) - xp;
-            (CalcRowDto Row, double Hours, bool Part, double Cost)? best = null;
+            (CalcRowDto Row, double Hours, bool Part, double Cost, CalcRowDto? Maker, double Making)? best = null;
             foreach (var r in rows.Where(LeaveRunning))
             {
+                CalcRowDto? maker = null;
+                double making = 0, before = 0;
+                if (first?.Invoke(r) is { } need && need.Count - made.GetValueOrDefault(need.Item) is > 1e-6 and var missing)
+                {
+                    maker = MakerOf(rows, need.Item);
+                    if (maker is null || WithMaterials(maker, making = missing / Makes(maker, need.Item), stock) is not { } getFirst) continue;
+                    before = getFirst + SwitchHours;
+                }
                 double rate = Value(r, "xp");
                 if (rate <= 0) continue;
-                double hours = left / rate, lasts = hours;
-                int trips = 0;
-                foreach (var (item, perHour) in Spends(r))
-                {
-                    if (perHour * hours - stock.Have(item) <= 1e-6) continue;
-                    trips++;
-                    lasts = Math.Min(lasts, stock.Have(item) / perHour);
-                }
+                double hours = left / rate;
                 int change = r.Id == prev ? 0 : 1;
-                if (stock.Hours(Spends(r).Select(c => (c.Item, c.PerHour * hours))) is { } get) Consider(r, hours, false, (hours + get + (change + trips) * SwitchHours) / left);
-                if (trips > 0 && lasts * ActionsPerHour(r) >= 1) Consider(r, lasts, true, (lasts + (change + 1) * SwitchHours) / (lasts * rate));
+                var spends = Spends(r).ToList();
+                double? Cost(double h, int more) => stock.Hours(spends.Select(c => (c.Item, c.PerHour * h))) is { } get
+                    ? (before + h + get + (change + more + spends.Count(c => c.PerHour * h - stock.Have(c.Item) > 1e-6)) * SwitchHours) / (h * rate) : null;
+                Consider(r, hours, false, Cost(hours, 0));
+                // Or only until one of its materials runs out, getting the rest: herbs you have thousands of, the essence as you go.
+                foreach (double lasts in spends.Select(c => stock.Have(c.Item) / c.PerHour).Where(h => h < hours && h * ActionsPerHour(r) >= 1).Distinct().ToList())
+                    Consider(r, lasts, true, Cost(lasts, 1));
+
+                void Consider(CalcRowDto r, double hours, bool part, double? each)
+                {
+                    if (each is { } cost && double.IsFinite(cost) && (best is null || cost < best.Value.Cost)) best = (r, hours, part, cost, maker, making);
+                }
             }
             if (best is not { } b) return Done(level);
-            var get1 = new Dictionary<string, (double Quantity, double Hours)>(StringComparer.Ordinal);
+            // What has to be made first comes first, then look again: it brings XP too.
+            bool reaches = !b.Part;
+            if (b.Maker is { } m)
+            {
+                double enough = Value(m, "xp") > 0 ? left / Value(m, "xp") : double.PositiveInfinity;
+                b = b with { Row = m, Hours = Math.Min(b.Making, enough), Part = false };
+                reaches = enough <= b.Making;
+            }
+            var fetch = new Dictionary<string, (double Quantity, double Hours)>(StringComparer.Ordinal);
             foreach (var (item, perHour) in Spends(b.Row).ToList())
             {
                 double need = perHour * b.Hours, missing = need - stock.Have(item);
-                double hours = stock.Hours([(item, b.Part ? need - Math.Max(0, missing) : need)], take: true) ?? 0;
-                if (!b.Part && missing > 1e-6) get1[item] = (missing, hours);
+                double hours = stock.Hours([(item, need)], take: true) ?? 0;
+                if (missing > 1e-6) fetch[item] = (missing, hours);
             }
-            xp = b.Part ? xp + b.Hours * Value(b.Row, "xp") : xpFor(until);
+            xp = reaches ? xpFor(until) : xp + b.Hours * Value(b.Row, "xp");
+            foreach (var i in b.Row.Items.Where(i => double.IsFinite(i.PerHour))) made[i.Item.Id] = made.GetValueOrDefault(i.Item.Id) + i.PerHour * b.Hours;
             int from = level;
             while (level < to && xp >= xpFor(level + 1) - 1e-6) level++;
             double actions = ActionsPerHour(b.Row) * b.Hours;
             if (legs.Count > 0 && legs[^1] is var last && last.Row.Id == b.Row.Id)
             {
                 var all = new Dictionary<string, (double Quantity, double Hours)>(last.Get, StringComparer.Ordinal);
-                foreach (var (item, g) in get1) all[item] = (all.GetValueOrDefault(item).Quantity + g.Quantity, all.GetValueOrDefault(item).Hours + g.Hours);
+                foreach (var (item, g) in fetch) all[item] = (all.GetValueOrDefault(item).Quantity + g.Quantity, all.GetValueOrDefault(item).Hours + g.Hours);
                 legs[^1] = last with { To = level, Actions = last.Actions + actions, Hours = last.Hours + b.Hours, Get = all };
             }
-            else legs.Add(new Leg(b.Row, from, level, actions, b.Hours, get1));
+            else legs.Add(new Leg(b.Row, from, level, actions, b.Hours, fetch));
             prev = b.Row.Id;
-
-            void Consider(CalcRowDto r, double hours, bool part, double cost)
-            {
-                if (double.IsFinite(cost) && (best is null || cost < best.Value.Cost)) best = (r, hours, part, cost);
-            }
         }
         return Done(null);
 
@@ -256,15 +259,16 @@ internal static class NextMath
     /// to save half a minute. Stays: that is why it doesn't start with what's fastest.
     /// </summary>
     /// <param name="stock">A fresh bank for each try.</param>
-    public static (Way Way, bool Stays) RouteFrom(string? doing, Func<int, IReadOnlyList<CalcRowDto>> rowsAt, int level, double xp, int to, Func<int, double> xpFor, Func<Stock> stock)
+    public static (Way Way, bool Stays) RouteFrom(string? doing, Func<int, IReadOnlyList<CalcRowDto>> rowsAt, int level, double xp, int to, Func<int, double> xpFor, Func<Stock> stock,
+        Func<CalcRowDto, (string Item, double Count)?>? first = null)
     {
-        var fastest = Route(rowsAt, level, xp, to, xpFor, stock());
+        var fastest = Route(rowsAt, level, xp, to, xpFor, stock(), first: first);
         if (doing is null || fastest.Legs.Count == 0 || fastest.Legs[0].Row.Id == doing) return (fastest, false);
-        var stay = Route(rowsAt, level, xp, to, xpFor, stock(), doing);
+        var stay = Route(rowsAt, level, xp, to, xpFor, stock(), doing, first);
         if (stay.Legs.Count == 0 || stay.Legs[0].Row.Id != doing || (stay.Stuck ?? int.MaxValue) < (fastest.Stuck ?? int.MaxValue)) return (fastest, false);
         int stop = Math.Min(to, Math.Max(level + 1, stay.Legs[0].To));
         double slower = stop == to ? stay.Hours - fastest.Hours
-            : Route(rowsAt, level, xp, stop, xpFor, stock(), doing).Hours - Route(rowsAt, level, xp, stop, xpFor, stock()).Hours;
+            : Route(rowsAt, level, xp, stop, xpFor, stock(), doing, first).Hours - Route(rowsAt, level, xp, stop, xpFor, stock(), first: first).Hours;
         return slower < SwitchHours ? (stay, true) : (fastest, false);
     }
 

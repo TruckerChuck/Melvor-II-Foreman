@@ -250,7 +250,7 @@ public sealed class Planner
     private abstract record Stop
     {
         public sealed record Xp(double Total) : Stop;
-        public sealed record Actions(double Count) : Stop;
+        public sealed record Actions(double Count, bool Outputs = false) : Stop;
         public sealed record Made(string ItemId, double Quantity) : Stop;
         public sealed record Technique(string Id, double Total) : Stop;
     }
@@ -332,7 +332,7 @@ public sealed class Planner
             double rate = stop switch
             {
                 Stop.Xp => row.XpPerHour,
-                Stop.Actions => row.ActionsPerHour,
+                Stop.Actions a => a.Outputs ? row.OutputsPerHour : row.ActionsPerHour,
                 Stop.Made m => row.Gives.GetValueOrDefault(m.ItemId),
                 Stop.Technique t => row.Progress?.GetValueOrDefault(t.Id) ?? 0,
                 _ => 0,
@@ -798,14 +798,15 @@ public sealed class Planner
         var ids = g.Rows.ToHashSet(StringComparer.Ordinal);
         var step = new PlanStep { GoalId = g.Id, Title = $"{string.Join(" / ", g.Rows)} × {g.Count:N0}", Skill = g.Skill, RowId = g.Rows.Count == 1 ? g.Rows[0] : null };
         var names = new List<string>();
-        RunSkill(step, g.Skill, new Stop.Actions(Math.Max(0, g.Count)), (rows, _) =>
+        RunSkill(step, g.Skill, new Stop.Actions(Math.Max(0, g.Count), g.Outputs), (rows, _) =>
         {
             var mine = rows.Where(r => ids.Contains(r.RowId)).ToList();
             if (names.Count == 0) names.AddRange(mine.Select(r => r.Name));
-            // Actions per hour of total time (a potion that speeds the action up but takes longer to make loses).
-            return mine.Where(r => r.Unlocked && r.ActionsPerHour > 0)
+            double Rate(PlanRow r) => g.Outputs ? r.OutputsPerHour : r.ActionsPerHour;
+            // What counts per hour of total time (a potion that speeds the action up but takes longer to make loses).
+            return mine.Where(r => r.Unlocked && Rate(r) > 0)
                 .Select(r => (Row: r, Cost: InputCost(r, 1, null).Hours))
-                .OrderBy(x => double.IsFinite(x.Cost) ? 0 : 1).ThenByDescending(x => x.Row.ActionsPerHour / (1 + (double.IsFinite(x.Cost) ? x.Cost : 0)))
+                .OrderBy(x => double.IsFinite(x.Cost) ? 0 : 1).ThenByDescending(x => Rate(x.Row) / (1 + (double.IsFinite(x.Cost) ? x.Cost : 0)))
                 .Select(x => x.Row).FirstOrDefault();
         }, g.Id);
         if (names.Count == 0)

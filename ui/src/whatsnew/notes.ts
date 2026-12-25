@@ -21,10 +21,25 @@ export interface WhatsNew {
 }
 
 export const WHATS_NEW: WhatsNew = {
-  version: "1.3.3",
-  title: "Melvor II Foreman 1.3.3",
-  intro: "New: Sell or keep sorts your bank into what you're done with and what you still need.",
+  version: "1.4.0",
+  title: "Melvor II Foreman 1.4.0",
+  intro: "New: Enemies shows which drops you already have, so you can see what's left to farm.",
   sections: [
+    {
+      heading: "New in 1.4.0",
+      items: [
+        "Every monster's drops are marked Got it or Not yet, and so are dungeon rewards and what chests give. The list on the left shows 3/5, or a tick once you have them all. Missing drops only hides what you're done with.",
+        "Closest guild ranks looks ahead: tasks that open a few levels up count too, what one task makes counts for the others, and the bank is only spent once. The tasks come in the order to do them.",
+        "It can also time tasks it used to skip: gain so much gold's worth, and preserve so many ingredients.",
+      ],
+    },
+    {
+      heading: "Fixed in 1.4.0",
+      items: [
+        "Guild brewing tasks count potions, not brews, and one brew makes several. Herblore ranks showed many times too long, and + Plan asked for far too many brews. Rune and cooking tasks for a whole group had the same mistake.",
+        "The fastest way to a level uses up the herbs you have while you gather the rest, and brews the weaker potions a stronger one needs first. It used to skip those potions.",
+      ],
+    },
     {
       heading: "Better in 1.3.3",
       items: [
