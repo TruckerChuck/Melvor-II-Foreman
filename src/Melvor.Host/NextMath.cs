@@ -75,6 +75,9 @@ internal static class NextMath
     /// <summary>Toolbelt consumables a row spends carry this note (see CalcView.WithTools).</summary>
     private const string ToolNote = "toolbelt";
 
+    /// <summary>How many of a toolbelt item an hour of a row uses up.</summary>
+    public static double UsesOf(CalcRowDto r, string tool) => r.Costs.Where(c => c.Item.Id == tool && IsTool(c) && double.IsFinite(c.PerHour)).Sum(c => c.PerHour);
+
     public static bool IsTool(ItemRateDto cost) => cost.When.StartsWith(ToolNote, StringComparison.Ordinal);
 
     /// <summary>Can be done now and left running: unlocked, and not something that can kill you while you're away.</summary>
@@ -102,12 +105,18 @@ internal static class NextMath
         MoneyView.RawGp(r) + r.Items.Where(i => i.Item.Type == "Item" && double.IsFinite(i.PerHour)).Sum(i => sell(i.Item.Id) * i.PerHour)
             - r.Costs.Where(c => c.Item.Type == "Item" && double.IsFinite(c.PerHour)).Sum(c => sell(c.Item.Id) * c.PerHour);
 
-    public static BestRates Best(IEnumerable<CalcRowDto> rows, Stock stock, Func<string, double> sell)
+    /// <param name="makes">A toolbelt item that gets used up and has to be made first: the time for what an hour uses counts too.</param>
+    public static BestRates Best(IEnumerable<CalcRowDto> rows, Stock stock, Func<string, double> sell, string? makes = null)
     {
         var best = BestRates.None;
         foreach (var r in rows.Where(LeaveRunning))
         {
             if (MaterialHours(r, stock) is not { } wait) continue;
+            if (makes is not null && UsesOf(r, makes) is > 0 and var uses)
+            {
+                if (stock.Hours([(makes, uses)]) is not { } making) continue;
+                wait += making;
+            }
             double xp = Value(r, "xp") / (1 + wait), gp = Profit(r, sell) / (1 + wait);
             if (xp > best.Xp) best = best with { XpRow = r, Xp = xp };
             if (gp > best.Gp) best = best with { GpRow = r, Gp = gp };

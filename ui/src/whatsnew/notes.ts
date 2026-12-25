@@ -21,10 +21,17 @@ export interface WhatsNew {
 }
 
 export const WHATS_NEW: WhatsNew = {
-  version: "1.3.2",
-  title: "Melvor II Foreman 1.3.2",
+  version: "1.3.3",
+  title: "Melvor II Foreman 1.3.3",
   intro: "New: Sell or keep sorts your bank into what you're done with and what you still need.",
   sections: [
+    {
+      heading: "Better in 1.3.3",
+      items: [
+        "What next counts the time it takes to make potions, oven mitts and the like. When that's longer than they save, they leave Start with these, and the table below says how long making them takes.",
+        "Gear that brings gold but costs XP, like the Thug Armband, shows both numbers and stays out of Start with these. It's marked as only for when you're after gold.",
+      ],
+    },
     {
       heading: "Fixed in 1.3.2",
       items: [

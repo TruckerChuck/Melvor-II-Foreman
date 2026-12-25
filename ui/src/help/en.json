@@ -116,7 +116,7 @@
   "live.masteryCollapseAll": {"screen": "live", "tip": "Open or close every task group at once. Closed groups stay closed across skills and restarts."},
   "live.masteryGroup": {"screen": "live", "tip": "Click a group name to show or hide its tasks.", "target": ".mastery-group-toggle"},
 
-  "next.top": {"screen": "next", "tip": "The best gain for the time it takes comes first. Potions count for less, as they get used up."},
+  "next.top": {"screen": "next", "tip": "The best gain for the time it takes comes first.", "more": "Potions count for less, as they get used up. Ones that take longer to make than they save are left out, and so is gear that brings gold but costs XP: both are in the tables below."},
   "next.ranks": {"screen": "next", "tip": "Your next Mastery Guild rank in each skill and the quickest tasks to it. Click a rank for its tasks.", "more": "Kill and damage tasks are timed with the gear you have on. A task for another melee stance swaps in the strongest weapon you own that has it. Evade tasks, and Ranged or Magic ones while you fight with melee, can't be timed here."},
   "next.levels": {"screen": "next", "tip": "Levels a few ahead that open faster training or a useful item. Click one for the fastest way there.", "side": "top"},
   "next.refresh": {"screen": "next", "tip": "Work it out again from the newest save. It takes a few seconds."},

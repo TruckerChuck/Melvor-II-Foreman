@@ -131,6 +131,21 @@ public class NextMathTests
     }
 
     [Fact]
+    public void A_potion_has_to_bring_more_than_the_time_to_make_it()
+    {
+        // 14% more XP, and an hour uses 1,200 mitts.
+        var with = Row("cook", 1140, costs: [Rate("mitts", 1200, "toolbelt: what-if")]);
+        double xp(double hoursEach, string? makes = "mitts") => NextMath.Best([with], new Stock(NoBank, _ => new ItemWay(hoursEach, new Dictionary<string, double>())), _ => 0, makes).Xp;
+        Assert.Equal(1200, NextMath.UsesOf(with, "mitts"));
+        Assert.Equal(1140, xp(1, makes: null), 6);
+        // 15 minutes to make an hour's worth: worse than the 1,000 without them. In 3 minutes they pay.
+        Assert.Equal(1140 / 1.25, xp(0.25 / 1200), 6);
+        Assert.Equal(1140 / 1.05, xp(0.05 / 1200), 6);
+        // Ones you have cost nothing.
+        Assert.Equal(1140, NextMath.Best([with], new Stock(_ => 1200, _ => null), _ => 0, "mitts").Xp, 6);
+    }
+
+    [Fact]
     public void A_route_keeps_you_on_what_you_are_doing_unless_changing_pays()
     {
         CalcRowDto[] rows = [Row("bottoms", 35000), Row("staff", 44500)];

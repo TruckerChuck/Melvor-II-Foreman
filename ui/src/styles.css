@@ -9197,6 +9197,11 @@ button.sync-badge:focus-visible,
   font-variant-numeric: tabular-nums;
 }
 
+.next-gain {
+  max-width: 44ch;
+  white-space: normal;
+}
+
 .next-table tbody tr,
 .away-table tbody tr {
   cursor: default;

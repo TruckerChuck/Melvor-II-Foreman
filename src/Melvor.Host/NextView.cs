@@ -11,9 +11,13 @@ namespace Melvor.Host;
 /// <summary>The quickest way to get an item: from what, the hours for one, and whether doing it unattended can kill you.</summary>
 public sealed record NextSourceDto(ObjectRefDto From, ObjectRefDto? Skill, double? Hours, bool Deadly);
 
-/// <summary>A toolbelt item that makes a skill better: shares of XP and profit an hour (0.1 = 10% more). Owned 0: get it first.</summary>
+/// <summary>
+/// A toolbelt item that makes a skill better: shares of XP and profit an hour (0.1 = 10% more). Owned 0: get it first. For one that
+/// gets used up and has to be made first: MakeHours, to make what an hour uses, PaysOff, whether anything is left of the gain with
+/// that time counted, and RanOut, you had some.
+/// </summary>
 public sealed record NextToolDto(string Skill, ObjectRefDto SkillRef, string Slot, ObjectRefDto Item, ObjectRefDto? Replaces, long Owned, bool UsedUp,
-    double XpGain, double GpGain, NextSourceDto? Source);
+    double XpGain, double GpGain, NextSourceDto? Source, double? MakeHours = null, bool PaysOff = true, bool RanOut = false);
 
 /// <summary>A clearly faster way to train: the action, its XP an hour, and the best you have until then.</summary>
 public sealed record NextTrainDto(string Action, double Xp, string Was, double XpNow);
@@ -145,16 +149,16 @@ internal sealed partial class NextView(Lookups lookups, SaveWatcher? watcher, Ca
             return tables[key] = made;
         }
 
-        private BestRates Best(CalcTableDto? t) => t is null ? BestRates.None : NextMath.Best(t.Rows, new Stock(InBank, SafeWay, Crafts), v.Sell);
+        private BestRates Best(CalcTableDto? t, string? makes = null) => t is null ? BestRates.None : NextMath.Best(t.Rows, new Stock(InBank, SafeWay, Crafts), v.Sell, makes);
 
         private BestRates Now(string key) => bests.TryGetValue(key, out var b) ? b : bests[key] = Best(Table(key));
 
         private int Level(string entity) => Math.Min(MaxLevel, state.Level(entity));
 
         /// <summary>Gains of the skill with something added; XP counts for nothing once the skill is at its cap.</summary>
-        private (double Xp, double Gp) Gain(string key, string entity, CalcTableDto? with)
+        private (double Xp, double Gp) Gain(string key, string entity, CalcTableDto? with, string? makes = null)
         {
-            var (xp, gp) = BestRates.Gain(Now(key), Best(with));
+            var (xp, gp) = BestRates.Gain(Now(key), Best(with, makes));
             return (Level(entity) >= MaxLevel ? 0 : xp, gp);
         }
 
@@ -241,6 +245,14 @@ internal sealed partial class NextView(Lookups lookups, SaveWatcher? watcher, Ca
                         var (xp, gp) = Gain(key, entity, with);
                         if (!Helps(xp, gp)) continue;
                         var dto = new NextToolDto(key, SkillRef(entity), slot.Name, c.Item, slot.Current, owned, UsedUp(tb), xp, gp, owned > 0 ? null : Source(id));
+                        if (owned <= 0 && dto.UsedUp)
+                        {
+                            // Potions and mitts you'd make first: what they bring has to be more than the time they take.
+                            var best = Best(with);
+                            double uses = (xp >= gp ? best.XpRow : best.GpRow) is { } r ? NextMath.UsesOf(r, id) : 0;
+                            var (netXp, netGp) = Gain(key, entity, with, makes: id);
+                            dto = dto with { MakeHours = new Stock(InBank, SafeWay, Crafts).Hours([(id, uses)]), PaysOff = Helps(netXp, netGp), RanOut = v.save?.Found.Contains(id) == true };
+                        }
                         if (owned <= 0) get.Add(dto);
                         else if (own is null || Worth(dto) > Worth(own)) own = dto;
                     }
@@ -308,12 +320,30 @@ internal sealed partial class NextView(Lookups lookups, SaveWatcher? watcher, Ca
                         if (bank.GetValueOrDefault(id) > 0 || slot.Current?.Id == id || !tried.Add(id) || ToolbeltCap(lk.Data.Get("Item", id)) is not { } tb
                             || !tb.TryGetProperty("Bonuses", out var b) || b.ValueKind != JsonValueKind.Object) continue;
                         if (OpensAt(id, key, entity) is not { } at) continue;
-                        var (xp, gp) = Gain(key, entity, calc.Table(key, new Dictionary<string, string?> { ["tb:" + slot.Id] = id }));
+                        var with = calc.Table(key, new Dictionary<string, string?> { ["tb:" + slot.Id] = id });
+                        var (xp, gp) = Gain(key, entity, with);
                         if (!Helps(xp, gp)) continue;
+                        // A level isn't worth getting for a potion that takes longer to make than it saves.
+                        if (UsedUp(tb))
+                        {
+                            var made = SafeWay(id) ?? WayAt(id, at);
+                            var (netXp, netGp) = BestRates.Gain(Now(key), NextMath.Best(with?.Rows ?? [], new Stock(InBank, i => i == id ? made : SafeWay(i), Crafts), v.Sell, id));
+                            if (!Helps(Level(entity) >= MaxLevel ? 0 : netXp, netGp)) continue;
+                        }
                         found.Add((at, new NextToolDto(key, SkillRef(entity), slot.Name, c.Item, slot.Current, 0, UsedUp(tb), xp, gp, null)));
                     }
             }
             return found.ToLookup(f => f.At, f => f.Tool);
+        }
+
+        /// <summary>How an item would be made at the level that opens it.</summary>
+        private ItemWay? WayAt(string item, (string Skill, int Level) at)
+        {
+            foreach (var e in calc.Producers(item).Where(e => e.Skill == at.Skill))
+                if (SkillEntity(at.Skill) is { } skill && TableAt(at.Skill, skill, at.Level)?.Rows.FirstOrDefault(r => r.Id == e.RowId) is { } row
+                    && row.LevelRequired <= at.Level && row.Items.Where(i => i.Item.Id == item).Sum(i => i.PerHour) is > 0 and var perHour)
+                    return new ItemWay(1 / perHour, NextMath.Spends(row).Where(c => c.Item != item).GroupBy(c => c.Item).ToDictionary(g => g.Key, g => g.Sum(c => c.PerHour) / perHour, StringComparer.Ordinal));
+            return null;
         }
 
         /// <summary>The level a few ahead that lets you make or get an item, or put it on; null when it's further off or takes more than that.</summary>
