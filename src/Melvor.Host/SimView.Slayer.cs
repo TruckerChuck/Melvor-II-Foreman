@@ -117,10 +117,25 @@ internal sealed partial class SimView
                         dto with { Loadouts = Settled(found), Done = found.All(x => x is not null) }, finished, null);
             }
             report(Status("searching", false));
-            // A few searches at once: one alone doesn't keep the cores busy.
+            // Build player pool and master's fight mix once and share across all 12 style × prayers × consumables groups.
+            var basePins = LockedSlotPins();
+            foreach (var (slotId, slotObj) in ToolbeltSlots(CombatFight.Entity))
+                if (ActionCtx.Str(slotObj.Json, "FitsType") == PotionSlotType) basePins[CombatOptimizer.ToolbeltPrefix + slotId] = null;
+            var baseOpt = new OptimizeRequest("", req.Combat, "owned", false, basePins, null, null, null,
+                "search", "search", NonConsumableToolbelt: false);
+            var ctx = PrepareOptimizer(baseOpt, fights[0].Enemy, fights[0].Area);
+            var pool = PreparedOptimizerPool.Build(ctx.Input);
+            var mixFights = fights.Select(f => new MixFight(f.Enemy, f.Area)).ToList();
+            var preparedFight = PreparedFight.Build(Data, fights[0].Enemy, fights[0].Area, mixFights);
+            var targets = fights.ToDictionary(f => f.Enemy.Id, _ => (IReadOnlyList<string>)[master.Id], StringComparer.Ordinal);
+            var prayerKeys = ctx.Input.Slots.Where(s => s.SlotId.StartsWith(CombatOptimizer.PrayerPrefix, StringComparison.Ordinal))
+                .Select(s => s.SlotId).ToList();
+            int innerParallel = Math.Max(1, Environment.ProcessorCount / SlayerParallel);
+
+            // A few searches at once: one alone doesn't keep the cores busy, and inner parallelism shares the core budget.
             Parallel.For(0, total, new ParallelOptions { CancellationToken = cancel, MaxDegreeOfParallelism = SlayerParallel }, gi =>
             {
-                var l = SlayerLoadout(req.Combat, master, fights, SlayerGroups[gi], cancel);
+                var l = SlayerLoadout(ctx, pool, preparedFight, targets, prayerKeys, fights, SlayerGroups[gi], innerParallel, cancel);
                 lock (gate) { found[gi] = l; done++; }
                 report(Status("searching", false));
             });
@@ -169,29 +184,26 @@ internal sealed partial class SimView
     public bool CancelSlayerMasters(string id) => _slayer.Values.Any(sl => sl.Cancel(id));
 
     /// <summary>One group's best loadout for a master's task mix (always on task: every enemy is this master's task).</summary>
-    private SlayerLoadoutDto SlayerLoadout(CombatRequest? combat, SlayerMaster master, List<(GameObject Enemy, GameObject Area, string? Locked)> fights,
-        (string Style, bool Prayers, bool Consumables) g, CancellationToken cancel)
+    private SlayerLoadoutDto SlayerLoadout(OptimizerContext ctx, PreparedOptimizerPool pool, PreparedFight preparedFight,
+        Dictionary<string, IReadOnlyList<string>> targets, List<string> prayerKeys,
+        List<(GameObject Enemy, GameObject Area, string? Locked)> fights,
+        (string Style, bool Prayers, bool Consumables) g, int innerParallel, CancellationToken cancel)
     {
-        // Never a potion: the combat potion slot stays empty (consumables are the utility slots' items).
-        var pins = LockedSlotPins();
-        foreach (var (slotId, slot) in ToolbeltSlots(CombatFight.Entity))
-            if (ActionCtx.Str(slot.Json, "FitsType") == PotionSlotType) pins[CombatOptimizer.ToolbeltPrefix + slotId] = null;
-        var opt = new OptimizeRequest("", combat, "owned", false, pins, null, g.Style, null,
-            g.Prayers ? "search" : "none", "search", NonConsumableToolbelt: !g.Consumables);
-        var ctx = PrepareOptimizer(opt, fights[0].Enemy, fights[0].Area);
-        var targets = fights.ToDictionary(f => f.Enemy.Id, _ => (IReadOnlyList<string>)[master.Id], StringComparer.Ordinal);
-        var input = ctx.Input with
-        {
-            Objective = new TrainingObjective([TrainingObjective.Slayer]), SlayerTask = false, SlayerTargets = targets,
-            Mix = fights.Select(f => new MixFight(f.Enemy, f.Area)).ToList(), FinalKills = 600, FinalTop = 4,
-        };
+        var input = ctx.Input;
+        var pins = new Dictionary<string, string?>(input.Pinned, StringComparer.Ordinal);
+        if (!g.Prayers) foreach (var pk in prayerKeys) pins[pk] = null;
+        var objective = new TrainingObjective([TrainingObjective.Slayer]);
+        var opts = new OptimizerSearchOptions(pins, input.Start, Stance: null, Style: g.Style,
+            SlayerTask: false, SlayerTargets: targets, Objective: objective, Simulate: true,
+            StartStance: input.StartStance, StartSpell: input.StartSpell,
+            FinalKills: 600, FinalTop: 4, ExcludeConsumableToolbelt: !g.Consumables, MaxParallelism: innerParallel);
         SlayerEnemyDto Plain((GameObject Enemy, GameObject Area, string? Locked) f) =>
             new(lk.Ref("Enemy", f.Enemy.Id) with { Icon = f.Enemy.Icon }, f.Area.DisplayName ?? f.Area.Id, enemies.CombatLevel(f.Enemy), f.Locked);
         SlayerLoadoutDto Empty(string note) => new(g.Style, g.Prayers, g.Consumables, null, note, 0, new Dictionary<string, double>(), 0, 0, 0, 0,
             null, 0, 0, 0, [], 0, 0, null, fights.Select(Plain).ToList());
 
         OptimizerResult result;
-        try { result = CombatOptimizer.Find(input, cancel); }
+        try { result = CombatOptimizer.Find(pool, preparedFight, opts, cancel); }
         catch (OperationCanceledException) { throw; }
         catch (Exception e) { return Empty(e.Message); }
         if (result.Best.FirstOrDefault() is not { } best)
@@ -226,7 +238,7 @@ internal sealed partial class SimView
         var used = r.UsedPerHour.Where(kv => Data.Get("Item", kv.Key) is not null && kv.Value > 0)
             .Select(kv => new ItemRateDto(Item(kv.Key), kv.Value, 1, 1, UseKind(kv.Key))).OrderBy(x => x.When).ThenByDescending(x => x.PerHour).ToList();
         return new SlayerLoadoutDto(g.Style, g.Prayers, g.Consumables, CandidateDto(best, ctx), result.Notes.FirstOrDefault(n => n.Contains("dies")),
-            input.Objective!.Of(r), xp, r.KillsPerHour, gold, sell, r.DropsPerHour.GetValueOrDefault(CombatEngine.SlayerCoins),
+            objective.Of(r), xp, r.KillsPerHour, gold, sell, r.DropsPerHour.GetValueOrDefault(CombatEngine.SlayerCoins),
             r.Food is { } food ? Item(food) : null, r.FoodPerHour, r.DamageTakenPerHour, r.PrayerPointsPerHour, used, r.DeathsPerHour,
             top?.MaxHit ?? 0, top?.Enemy, enemyRows);
     }

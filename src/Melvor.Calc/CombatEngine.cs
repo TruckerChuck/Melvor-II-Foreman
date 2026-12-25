@@ -516,8 +516,9 @@ public sealed class CombatEngine
         foreach (var e in effects)
             mods.Add(new ModifierSource("Effect", $"{e.Def.Name} on {(e.Target.IsPlayer ? "you" : "the enemy")}"), e.Def.Modifiers!.Value, e.ModMult,
                 new Dictionary<string, string> { ["Component"] = ModifierSet.ComponentKey(CombatFight.Entity, e.Target.IsPlayer ? "Player" : "Enemy") });
-        var p = CombatModel.Compute(_data, CombatFight.PlayerSetup(_data, _levels, _loadout, mods, Darkness));
-        var en = CombatModel.Compute(_data, CombatFight.EnemySetup(_ctx.Enemy, _enemyStance, mods));
+        var pSetup = CombatFight.PlayerSetup(_data, _levels, _loadout, mods, Darkness);
+        var p = CombatModel.ComputeFast(_data, pSetup, onlyEvasionStance: _enemyStance);
+        var en = CombatModel.ComputeFast(_data, CombatFight.EnemySetup(_ctx.Enemy, _enemyStance, mods), onlyEvasionStance: pSetup.StanceId);
         string dp = _p.DamageType, de = _e.DamageType;
         return new StatState
         {

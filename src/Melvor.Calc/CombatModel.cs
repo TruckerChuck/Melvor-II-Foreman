@@ -53,128 +53,190 @@ public static class CombatModel
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<(string Component, string Style, string Stance, string Element,
         string? Level, string? Stat, string? DamageType), HashSet<string>> ContextCache = new();
 
-    public static CombatantStats Compute(GameData data, CombatantSetup s)
+    public static CombatantStats Compute(GameData data, CombatantSetup s) =>
+        ComputeCore(data, s, includeBreakdown: true, onlyEvasionStance: null, onlyPowerType: null, onlyProtectionType: null);
+
+    /// <summary>
+    /// Fast path for screening and simulation: skips <see cref="StatBreakdown"/> formatting and optional unused
+    /// evasion stances or damage types, while computing identical numeric stats.
+    /// </summary>
+    public static CombatantStats ComputeFast(GameData data, CombatantSetup s,
+        string? onlyEvasionStance = null, string? onlyPowerType = null, string? onlyProtectionType = null) =>
+        ComputeCore(data, s, includeBreakdown: false, onlyEvasionStance, onlyPowerType, onlyProtectionType);
+
+    private static CombatantStats ComputeCore(GameData data, CombatantSetup s, bool includeBreakdown,
+        string? onlyEvasionStance, string? onlyPowerType, string? onlyProtectionType)
     {
-        var stance = data.Get("AttackStance", s.StanceId) ?? throw new ArgumentException($"Unknown stance {s.StanceId}");
-        string style = ActionCtx.Str(stance.Json, "CombatStyle") ?? "MelvorBase:Melee";
-        var styleObj = data.Get("CombatStyle", style)!;
+        var meta = CombatMeta.Of(data);
+        if (!meta.Stances.TryGetValue(s.StanceId, out var stance))
+            throw new ArgumentException($"Unknown stance {s.StanceId}");
+        string style = stance.StyleId;
+        var styleDef = meta.Styles[style];
         var mods = s.Mods;
-        var breakdown = new List<StatBreakdown>();
+        List<StatBreakdown>? breakdown = includeBreakdown ? new List<StatBreakdown>(6) : null;
         HashSet<string> Base(string? level = null, string? stat = null, string? dt = null) => Context(s.Component, style, s.StanceId, s.ElementId, level, stat, dt);
+        double QT(string name, HashSet<string> ctx) => mods.QueryTotal(CharacterStats, name, ctx);
         ModifierTotal Q(string name, HashSet<string> ctx) => mods.Query(CharacterStats, name, ctx);
 
         // Levels: base + FlatCombatLevel.
-        var levels = new Dictionary<string, int>(StringComparer.Ordinal);
-        foreach (var lvl in data.OfType("CombatLevel"))
-            levels[lvl.Id] = s.Levels.GetValueOrDefault(lvl.Id, 1) + (int)Q("FlatCombatLevel", Base(level: lvl.Id)).Total;
+        var levels = new Dictionary<string, int>(meta.CombatLevelIds.Length, StringComparer.Ordinal);
+        foreach (var lvlId in meta.CombatLevelIds)
+            levels[lvlId] = s.Levels.GetValueOrDefault(lvlId, 1) + (int)QT("FlatCombatLevel", Base(level: lvlId));
 
         // Combat stats: round((base + flat) × (1 + %)) unless a percent stat; ≥ 0 unless negatives allowed.
-        var stats = new Dictionary<string, double>(StringComparer.Ordinal);
-        foreach (var cs in data.OfType("CombatStat"))
+        var stats = new Dictionary<string, double>(meta.CombatStats.Length, StringComparer.Ordinal);
+        foreach (var cs in meta.CombatStats)
         {
             double b = s.BaseStats.GetValueOrDefault(cs.Id);
             var ctx = Base(stat: cs.Id);
-            double v = (b + Q("FlatCombatStatValue", ctx).Total) * (1 + Q("PercentCombatStatValue", ctx).Total);
-            if (!Flag(cs.Json, "IsPercent")) v = Math.Round(v);
-            if (!Flag(cs.Json, "AllowNegative")) v = Math.Max(0, v);
+            double v = (b + QT("FlatCombatStatValue", ctx)) * (1 + QT("PercentCombatStatValue", ctx));
+            if (!cs.IsPercent) v = Math.Round(v);
+            if (!cs.AllowNegative) v = Math.Max(0, v);
             stats[cs.Id] = v;
         }
-        double L(JsonElement ratios) => ratios.ValueKind == JsonValueKind.Array
-            ? ratios.EnumerateArray().Sum(r => levels.GetValueOrDefault(ActionCtx.Str(r, "Level") ?? "") * ActionCtx.Num(r, "Ratio")) : 0;
-        string StyleStat(string key) => ActionCtx.Str(styleObj.Json, key) ?? "";
+        static double SumLevels(CombatMeta.LevelRatio[] ratios, Dictionary<string, int> lvls)
+        {
+            double sum = 0;
+            foreach (var r in ratios) sum += lvls.GetValueOrDefault(r.LevelId) * r.Ratio;
+            return sum;
+        }
 
         var all = Base();
-        int darkness = (int)(s.AreaDarkness * (1 + Q("PercentDarkness", all).Total) + Q("FlatDarkness", all).Total - Q("FlatLight", all).Total);
+        int darkness = (int)(s.AreaDarkness * (1 + QT("PercentDarkness", all)) + QT("FlatDarkness", all) - QT("FlatLight", all));
         double darkFactor = 1 - 0.05 * Math.Clamp(darkness, 0, MaxDarkness);
 
         // Accuracy with this stance.
-        double accLevel = L(styleObj.Json.TryGetProperty("AccuracyRatingLevels", out var al) ? al : default);
-        string accStat = ActionCtx.Str(stance.Json, "AccuracyStat") ?? "";
+        double accLevel = SumLevels(styleDef.AccuracyLevels, levels);
+        string accStat = stance.AccuracyStat;
         int baseAcc = (int)Math.Floor((accLevel + 9) * (stats.GetValueOrDefault(accStat) + 64));
-        var pctAcc = Q("PercentAccuracyRating", all);
-        int accuracy = Math.Max((int)(Math.Floor(baseAcc * (1 + pctAcc.Total)) * darkFactor), 1);
-        breakdown.Add(new StatBreakdown("Accuracy rating", accuracy,
-            $"⌊({accLevel:0.#} level + 9) × ({stats.GetValueOrDefault(accStat):0} {Short(data, accStat)} + 64)⌋ = {baseAcc}, × (1 + %){(darkness > 0 ? $", darkness −{5 * Math.Clamp(darkness, 0, MaxDarkness)} %" : "")}",
-            [ModifierPart.From("PercentAccuracyRating", pctAcc)]));
-
-        // Evasion against every attacker stance: that stance's evasion stat and its style's evasion levels.
-        var evasion = new Dictionary<string, int>(StringComparer.Ordinal);
-        foreach (var st in data.OfType("AttackStance"))
+        int accuracy;
+        if (includeBreakdown)
         {
-            var stStyle = data.Get("CombatStyle", ActionCtx.Str(st.Json, "CombatStyle") ?? "");
-            double evLevel = L(stStyle is not null && stStyle.Json.TryGetProperty("EvasionLevels", out var el) ? el : default);
-            string evStat = ActionCtx.Str(st.Json, "EvasionStat") ?? "";
-            int baseEv = (int)Math.Floor((evLevel + 9) * (stats.GetValueOrDefault(evStat) + 64));
-            var ectx = Context(s.Component, ActionCtx.Str(st.Json, "CombatStyle") ?? style, st.Id, s.ElementId);
-            evasion[st.Id] = Math.Max((int)(Math.Floor(baseEv * (1 + Q("PercentEvasionRating", ectx).Total) + Q("FlatEvasionRating", ectx).Total) * darkFactor), 1);
+            var pctAcc = Q("PercentAccuracyRating", all);
+            accuracy = Math.Max((int)(Math.Floor(baseAcc * (1 + pctAcc.Total)) * darkFactor), 1);
+            breakdown!.Add(new StatBreakdown("Accuracy rating", accuracy,
+                $"⌊({accLevel:0.#} level + 9) × ({stats.GetValueOrDefault(accStat):0} {Short(data, accStat)} + 64)⌋ = {baseAcc}, × (1 + %){(darkness > 0 ? $", darkness −{5 * Math.Clamp(darkness, 0, MaxDarkness)} %" : "")}",
+                [ModifierPart.From("PercentAccuracyRating", pctAcc)]));
         }
+        else
+            accuracy = Math.Max((int)(Math.Floor(baseAcc * (1 + QT("PercentAccuracyRating", all))) * darkFactor), 1);
+
+        // Evasion against every attacker stance (or just the opponent's stance on the fast path).
+        var evasion = new Dictionary<string, int>(onlyEvasionStance is not null ? 1 : meta.StanceList.Length, StringComparer.Ordinal);
+        void AddEvasion(CombatMeta.StanceDef st)
+        {
+            double evLevel = meta.Styles.TryGetValue(st.StyleId, out var stStyle) ? SumLevels(stStyle.EvasionLevels, levels) : 0;
+            int baseEv = (int)Math.Floor((evLevel + 9) * (stats.GetValueOrDefault(st.EvasionStat) + 64));
+            var ectx = Context(s.Component, st.StyleId, st.Id, s.ElementId);
+            evasion[st.Id] = Math.Max((int)(Math.Floor(baseEv * (1 + QT("PercentEvasionRating", ectx)) + QT("FlatEvasionRating", ectx)) * darkFactor), 1);
+        }
+        if (onlyEvasionStance is not null && meta.Stances.TryGetValue(onlyEvasionStance, out var onlySt))
+            AddEvasion(onlySt);
+        else
+            foreach (var st in meta.StanceList) AddEvasion(st);
 
         // Max/min hit (style formula), interval, HP, ward, armour, lifesteal, crits.
-        int baseMax = BaseMaxHit(styleObj, stats, levels);
-        var flatMax = Q("FlatMaxHit", all); var pctMax = Q("PercentMaxHit", all); var tri = Q("MaxHitCombatTriangle", all);
-        int maxHit = Math.Max((int)Math.Floor((baseMax * (1 + pctMax.Total) + flatMax.Total) * (1 + tri.Total)), 1);
-        breakdown.Add(new StatBreakdown("Max hit", maxHit, $"⌊({baseMax} × (1 + %) + flat) × (1 + combat triangle)⌋",
-            [ModifierPart.From("PercentMaxHit", pctMax), ModifierPart.From("FlatMaxHit", flatMax), ModifierPart.From("MaxHitCombatTriangle", tri)]));
-        var flatMin = Q("FlatMinHit", all); var minOfMax = Q("MinHitBasedOnMaxHit", all);
-        int minHit = Math.Clamp((int)Math.Floor(1 + flatMin.Total + maxHit * minOfMax.Total), 1, maxHit);
-        breakdown.Add(new StatBreakdown("Min hit", minHit, "clamp(⌊1 + flat + max hit × %⌋, 1, max hit)",
-            [ModifierPart.From("FlatMinHit", flatMin), ModifierPart.From("MinHitBasedOnMaxHit", minOfMax)]));
-        int baseInterval = (int)stats.GetValueOrDefault(StyleStat("AttackIntervalStat"));
-        var flatI = Q("FlatAttackInterval", all); var pctI = Q("PercentAttackInterval", all);
-        double interval = Math.Max(Math.Floor(baseInterval * (1 + pctI.Total) + flatI.Total), 250);
-        breakdown.Add(new StatBreakdown("Attack interval", interval, $"max(⌊{baseInterval} × (1 + %) + flat⌋, 250) ms",
-            [ModifierPart.From("PercentAttackInterval", pctI), ModifierPart.From("FlatAttackInterval", flatI)]));
-        string hpLevel = StyleStat("MaxHitpointsLevel");
-        var flatHp = Q("FlatMaxHitpoints", all); var pctHp = Q("PercentMaxHitpoints", all);
-        int maxHp = Math.Max((int)Math.Floor(levels.GetValueOrDefault(hpLevel, 10) * 10 * (1 + pctHp.Total) + flatHp.Total), 1);
-        breakdown.Add(new StatBreakdown("Max hitpoints", maxHp, $"{levels.GetValueOrDefault(hpLevel, 10)} × 10 × (1 + %) + flat",
-            [ModifierPart.From("PercentMaxHitpoints", pctHp), ModifierPart.From("FlatMaxHitpoints", flatHp)]));
-        string wardStat = StyleStat("MaxWardStat"), armourStat = StyleStat("ArmourStat");
+        int baseMax = BaseMaxHit(styleDef, stats, levels);
+        int maxHit, minHit, maxHp;
+        double interval, crit, critMult, dealtTotal, takenTotal, negationTotal;
+        int baseInterval = (int)stats.GetValueOrDefault(styleDef.AttackIntervalStat);
+        string hpLevel = styleDef.MaxHitpointsLevel;
+        int baseHp = levels.GetValueOrDefault(hpLevel, 10) * 10;
+        if (includeBreakdown)
+        {
+            var flatMax = Q("FlatMaxHit", all); var pctMax = Q("PercentMaxHit", all); var tri = Q("MaxHitCombatTriangle", all);
+            maxHit = Math.Max((int)Math.Floor((baseMax * (1 + pctMax.Total) + flatMax.Total) * (1 + tri.Total)), 1);
+            breakdown!.Add(new StatBreakdown("Max hit", maxHit, $"⌊({baseMax} × (1 + %) + flat) × (1 + combat triangle)⌋",
+                [ModifierPart.From("PercentMaxHit", pctMax), ModifierPart.From("FlatMaxHit", flatMax), ModifierPart.From("MaxHitCombatTriangle", tri)]));
+            var flatMin = Q("FlatMinHit", all); var minOfMax = Q("MinHitBasedOnMaxHit", all);
+            minHit = Math.Clamp((int)Math.Floor(1 + flatMin.Total + maxHit * minOfMax.Total), 1, maxHit);
+            breakdown.Add(new StatBreakdown("Min hit", minHit, "clamp(⌊1 + flat + max hit × %⌋, 1, max hit)",
+                [ModifierPart.From("FlatMinHit", flatMin), ModifierPart.From("MinHitBasedOnMaxHit", minOfMax)]));
+            var flatI = Q("FlatAttackInterval", all); var pctI = Q("PercentAttackInterval", all);
+            interval = Math.Max(Math.Floor(baseInterval * (1 + pctI.Total) + flatI.Total), 250);
+            breakdown.Add(new StatBreakdown("Attack interval", interval, $"max(⌊{baseInterval} × (1 + %) + flat⌋, 250) ms",
+                [ModifierPart.From("PercentAttackInterval", pctI), ModifierPart.From("FlatAttackInterval", flatI)]));
+            var flatHp = Q("FlatMaxHitpoints", all); var pctHp = Q("PercentMaxHitpoints", all);
+            maxHp = Math.Max((int)Math.Floor(baseHp * (1 + pctHp.Total) + flatHp.Total), 1);
+            breakdown.Add(new StatBreakdown("Max hitpoints", maxHp, $"{levels.GetValueOrDefault(hpLevel, 10)} × 10 × (1 + %) + flat",
+                [ModifierPart.From("PercentMaxHitpoints", pctHp), ModifierPart.From("FlatMaxHitpoints", flatHp)]));
+            var critC = Q("FlatCriticalHitChance", all); var critM = Q("FlatCriticalHitMultiplier", all);
+            crit = Math.Clamp(critC.Total, 0, 1); critMult = Math.Max(1.5 + critM.Total, 1);
+            breakdown.Add(new StatBreakdown("Critical hit", crit, $"{crit:P0} chance, × {critMult:0.##} damage",
+                [ModifierPart.From("FlatCriticalHitChance", critC), ModifierPart.From("FlatCriticalHitMultiplier", critM)]));
+            var dealt = Q("PercentDamageDealt", all); var taken = Q("PercentDamageTaken", all); var negation = Q("AttackDamageNegationChance", all);
+            dealtTotal = dealt.Total; takenTotal = taken.Total; negationTotal = negation.Total;
+            breakdown.Add(new StatBreakdown("Damage dealt / taken", dealtTotal, $"dealt {Pct(dealtTotal)}, taken {Pct(takenTotal)}, negate a hit {negationTotal:P0}",
+                [ModifierPart.From("PercentDamageDealt", dealt), ModifierPart.From("PercentDamageTaken", taken), ModifierPart.From("AttackDamageNegationChance", negation)]));
+        }
+        else
+        {
+            maxHit = Math.Max((int)Math.Floor((baseMax * (1 + QT("PercentMaxHit", all)) + QT("FlatMaxHit", all)) * (1 + QT("MaxHitCombatTriangle", all))), 1);
+            minHit = Math.Clamp((int)Math.Floor(1 + QT("FlatMinHit", all) + maxHit * QT("MinHitBasedOnMaxHit", all)), 1, maxHit);
+            interval = Math.Max(Math.Floor(baseInterval * (1 + QT("PercentAttackInterval", all)) + QT("FlatAttackInterval", all)), 250);
+            maxHp = Math.Max((int)Math.Floor(baseHp * (1 + QT("PercentMaxHitpoints", all)) + QT("FlatMaxHitpoints", all)), 1);
+            crit = Math.Clamp(QT("FlatCriticalHitChance", all), 0, 1);
+            critMult = Math.Max(1.5 + QT("FlatCriticalHitMultiplier", all), 1);
+            dealtTotal = QT("PercentDamageDealt", all);
+            takenTotal = QT("PercentDamageTaken", all);
+            negationTotal = QT("AttackDamageNegationChance", all);
+        }
+        string wardStat = styleDef.MaxWardStat, armourStat = styleDef.ArmourStat;
         int maxWard = (int)stats.GetValueOrDefault(wardStat), armour = Math.Max((int)stats.GetValueOrDefault(armourStat), 0);
         int baseArmour = Math.Max((int)s.BaseStats.GetValueOrDefault(armourStat), 0), baseWard = Math.Max((int)s.BaseStats.GetValueOrDefault(wardStat), 0);
-        double lifesteal = Q("DisableLifesteal", all).Total > 0 ? 0 : stats.GetValueOrDefault(StyleStat("LifestealStat"));
-        var critC = Q("FlatCriticalHitChance", all); var critM = Q("FlatCriticalHitMultiplier", all);
-        double crit = Math.Clamp(critC.Total, 0, 1), critMult = Math.Max(1.5 + critM.Total, 1);
-        breakdown.Add(new StatBreakdown("Critical hit", crit, $"{crit:P0} chance, × {critMult:0.##} damage",
-            [ModifierPart.From("FlatCriticalHitChance", critC), ModifierPart.From("FlatCriticalHitMultiplier", critM)]));
-        var dealt = Q("PercentDamageDealt", all); var taken = Q("PercentDamageTaken", all); var negation = Q("AttackDamageNegationChance", all);
-        breakdown.Add(new StatBreakdown("Damage dealt / taken", dealt.Total, $"dealt {Pct(dealt.Total)}, taken {Pct(taken.Total)}, negate a hit {negation.Total:P0}",
-            [ModifierPart.From("PercentDamageDealt", dealt), ModifierPart.From("PercentDamageTaken", taken), ModifierPart.From("AttackDamageNegationChance", negation)]));
+        double lifesteal = QT("DisableLifesteal", all) > 0 ? 0 : stats.GetValueOrDefault(styleDef.LifestealStat);
 
-        // Power / protection ratings per damage type: max(⌊(base + flat) × (1 + %)⌋, 1).
-        var power = new Dictionary<string, int>(StringComparer.Ordinal);
-        var protection = new Dictionary<string, int>(StringComparer.Ordinal);
-        foreach (var dt in data.OfType("DamageType"))
+        // Power / protection ratings per damage type (or just the active fight's types on the fast path).
+        var power = new Dictionary<string, int>(onlyPowerType is not null ? 1 : meta.DamageTypeIds.Length, StringComparer.Ordinal);
+        var protection = new Dictionary<string, int>(onlyProtectionType is not null ? 1 : meta.DamageTypeIds.Length, StringComparer.Ordinal);
+        if (onlyPowerType is not null)
         {
-            var dctx = Base(dt: dt.Id);
-            power[dt.Id] = Math.Max((int)((s.PowerRatings.GetValueOrDefault(dt.Id) + Q("FlatPowerRating", dctx).Total) * (1 + Q("PercentPowerRating", dctx).Total)), 1);
-            protection[dt.Id] = Math.Max((int)((s.ProtectionRatings.GetValueOrDefault(dt.Id) + Q("FlatProtectionRating", dctx).Total) * (1 + Q("PercentProtectionRating", dctx).Total)), 1);
+            var dctx = Base(dt: onlyPowerType);
+            power[onlyPowerType] = Math.Max((int)((s.PowerRatings.GetValueOrDefault(onlyPowerType) + QT("FlatPowerRating", dctx)) * (1 + QT("PercentPowerRating", dctx))), 1);
+        }
+        else
+        {
+            foreach (var dt in meta.DamageTypeIds)
+            {
+                var dctx = Base(dt: dt);
+                power[dt] = Math.Max((int)((s.PowerRatings.GetValueOrDefault(dt) + QT("FlatPowerRating", dctx)) * (1 + QT("PercentPowerRating", dctx))), 1);
+            }
+        }
+        if (onlyProtectionType is not null)
+        {
+            var dctx = Base(dt: onlyProtectionType);
+            protection[onlyProtectionType] = Math.Max((int)((s.ProtectionRatings.GetValueOrDefault(onlyProtectionType) + QT("FlatProtectionRating", dctx)) * (1 + QT("PercentProtectionRating", dctx))), 1);
+        }
+        else
+        {
+            foreach (var dt in meta.DamageTypeIds)
+            {
+                var dctx = Base(dt: dt);
+                protection[dt] = Math.Max((int)((s.ProtectionRatings.GetValueOrDefault(dt) + QT("FlatProtectionRating", dctx)) * (1 + QT("PercentProtectionRating", dctx))), 1);
+            }
         }
 
         return new CombatantStats(s, style, levels, stats, accuracy, evasion, maxHit, minHit, interval, maxHp, Math.Max(maxWard, 0), armour,
-            baseArmour, baseWard, lifesteal, crit, critMult, darkness, dealt.Total, taken.Total, Math.Clamp(negation.Total, 0, 1), power, protection, breakdown,
-            levels.GetValueOrDefault(hpLevel, 10) * 10);
+            baseArmour, baseWard, lifesteal, crit, critMult, darkness, dealtTotal, takenTotal, Math.Clamp(negationTotal, 0, 1), power, protection,
+            breakdown ?? (IReadOnlyList<StatBreakdown>)[], baseHp);
     }
 
     private static string Pct(double v) => $"{(v >= 0 ? "+" : "")}{v * 100:0.#} %";
-    private static bool Flag(JsonElement o, string k) => o.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.True;
     private static string Short(GameData data, string stat) => data.Get("CombatStat", stat)?.DisplayName ?? stat;
 
     /// <summary>The style's MaxHitFormula: StrengthBonus (melee/ranged) or DamageBonus (magic).</summary>
-    private static int BaseMaxHit(GameObject style, IReadOnlyDictionary<string, double> stats, IReadOnlyDictionary<string, int> levels)
+    private static int BaseMaxHit(CombatMeta.StyleDef style, IReadOnlyDictionary<string, double> stats, IReadOnlyDictionary<string, int> levels)
     {
-        if (!style.Json.TryGetProperty("MaxHitFormula", out var f)) return 1;
-        var d = f.TryGetProperty("Data", out var dd) ? dd : default;
-        double l = d.ValueKind == JsonValueKind.Object && d.TryGetProperty("Levels", out var ls)
-            ? ls.EnumerateArray().Sum(r => levels.GetValueOrDefault(ActionCtx.Str(r, "Level") ?? "") * ActionCtx.Num(r, "Ratio")) : 0;
-        switch (ActionCtx.Str(f, "Type"))
+        double l = 0;
+        foreach (var r in style.MaxHitLevels) l += levels.GetValueOrDefault(r.LevelId) * r.Ratio;
+        switch (style.MaxHitType)
         {
             case "MelvorBase:StrengthBonus":
-                double str = stats.GetValueOrDefault(ActionCtx.Str(d, "StrengthBonusStat") ?? "");
+                double str = stats.GetValueOrDefault(style.StrengthBonusStat);
                 return (int)Math.Floor(22 + l + (l + 17) * str / 64);
             case "MelvorBase:DamageBonus":
-                double spell = stats.GetValueOrDefault(ActionCtx.Str(d, "MaxHitStat") ?? "");
-                double bonus = stats.GetValueOrDefault(ActionCtx.Str(d, "DamageBonusStat") ?? "");
+                double spell = stats.GetValueOrDefault(style.MaxHitStat);
+                double bonus = stats.GetValueOrDefault(style.DamageBonusStat);
                 return (int)Math.Floor(spell * (1 + bonus) * (1 + (l + 1) / 200));
             default:
                 return 1;
@@ -191,7 +253,7 @@ public static class CombatModel
         int a = attacker.AccuracyRating, e = defender.EvasionRatings.GetValueOrDefault(attacker.Setup.StanceId, 1);
         double h = a >= e ? 1 - e / 2.0 / a : a / 2.0 / e;
         var actx = Context(attacker.Setup.Component, attacker.StyleId, attacker.Setup.StanceId, attacker.Setup.ElementId);
-        return Math.Clamp(h + mods.Query(TargetStats, "FlatHitChance", actx).Total, 0, 1);
+        return Math.Clamp(h + mods.QueryTotal(TargetStats, "FlatHitChance", actx), 0, 1);
     }
 
     /// <summary>clamp(clamp((P/(power + P) + flat) × (1 + %), 0, 0.7) × (1 + triangle), 0, 1).</summary>
@@ -199,39 +261,39 @@ public static class CombatModel
     {
         var ctx = DefenderContext(attacker, defender);
         int p = attacker.Power.GetValueOrDefault(damageType, 1), d = defender.Protection.GetValueOrDefault(damageType, 1);
-        double r = Math.Clamp(((double)d / (p + d) + mods.Query(TargetStats, "FlatResistance", ctx).Total)
-            * (1 + mods.Query(TargetStats, "PercentResistance", ctx).Total), 0, 0.7);
-        return Math.Clamp(r * (1 + mods.Query(TargetStats, "ResistanceCombatTriangle", ctx).Total), 0, 1);
+        double r = Math.Clamp(((double)d / (p + d) + mods.QueryTotal(TargetStats, "FlatResistance", ctx))
+            * (1 + mods.QueryTotal(TargetStats, "PercentResistance", ctx)), 0, 0.7);
+        return Math.Clamp(r * (1 + mods.QueryTotal(TargetStats, "ResistanceCombatTriangle", ctx)), 0, 1);
     }
 
     /// <summary>TargetCharacterStats.PercentDamageTakenFrom (any damage from this attacker).</summary>
     public static double TakenFrom(CombatantStats attacker, CombatantStats defender, ModifierSet mods) =>
-        mods.Query(TargetStats, "PercentDamageTakenFrom", DefenderContext(attacker, defender)).Total;
+        mods.QueryTotal(TargetStats, "PercentDamageTakenFrom", DefenderContext(attacker, defender));
 
     /// <summary>TargetCharacterStats.PercentDamageTakenFromAttacks (attacks only, not effects).</summary>
     public static double TakenFromAttacks(CombatantStats attacker, CombatantStats defender, ModifierSet mods) =>
-        mods.Query(TargetStats, "PercentDamageTakenFromAttacks", DefenderContext(attacker, defender)).Total;
+        mods.QueryTotal(TargetStats, "PercentDamageTakenFromAttacks", DefenderContext(attacker, defender));
 
     /// <summary>A Character stat of this combatant not kept in <see cref="CombatantStats"/> (reflect, double ward damage…).</summary>
     public static double Stat(CombatantStats c, ModifierSet mods, string name) =>
-        mods.Query(CharacterStats, name, Context(c.Setup.Component, c.StyleId, c.Setup.StanceId, c.Setup.ElementId)).Total;
+        mods.QueryTotal(CharacterStats, name, Context(c.Setup.Component, c.StyleId, c.Setup.StanceId, c.Setup.ElementId));
 
     /// <summary>A CombatEffectStats value for an effect on (or from) this combatant: AvoidanceChance, PercentDamageTaken, EffectLifesteal.</summary>
     public static double EffectStat(CombatantStats c, ModifierSet mods, string name, string effectId) =>
-        mods.Query("MelvorBase:CombatEffect", name, new HashSet<string> { Ctx(c.Setup.Component), $"Effect={effectId}" }).Total;
+        mods.QueryTotal("MelvorBase:CombatEffect", name, new HashSet<string> { Ctx(c.Setup.Component), $"Effect={effectId}" });
 
     /// <summary>Damage multiplier before armour: (1 + dealt) × (1 + taken + taken-from + taken-from-attacks) × (1 − resistance).</summary>
     public static double DamageFactor(CombatantStats attacker, CombatantStats defender, ModifierSet mods, string damageType)
     {
         var ctx = DefenderContext(attacker, defender);
-        double taken = defender.PercentDamageTaken + mods.Query(TargetStats, "PercentDamageTakenFrom", ctx).Total
-            + mods.Query(TargetStats, "PercentDamageTakenFromAttacks", ctx).Total;
+        double taken = defender.PercentDamageTaken + mods.QueryTotal(TargetStats, "PercentDamageTakenFrom", ctx)
+            + mods.QueryTotal(TargetStats, "PercentDamageTakenFromAttacks", ctx);
         return (1 + attacker.PercentDamageDealt) * (1 + taken) * (1 - Resistance(attacker, defender, mods, damageType));
     }
 
     /// <summary>The defender is immune to this attacker (ImmunityFrom).</summary>
     public static bool Immune(CombatantStats attacker, CombatantStats defender, ModifierSet mods) =>
-        mods.Query(TargetStats, "ImmunityFrom", DefenderContext(attacker, defender)).Total > 0;
+        mods.QueryTotal(TargetStats, "ImmunityFrom", DefenderContext(attacker, defender)) > 0;
 
     /// <summary>
     /// Expected landed hits to kill (CombatEngine.PerformAttack / ModifyAttackDamage), in phases: the target's ward (each
@@ -246,17 +308,29 @@ public static class CombatModel
         int armour, int maxWard, int hp, out double meanOn)
     {
         double on = 0, off = 0, breaks = 0;
-        int n = Math.Max(1, max - min + 1);
-        for (int x = min; x <= Math.Max(min, max); x++)
-            foreach (var (roll, p) in new[] { (x, 1 - critChance), ((int)(x * critMult), critChance) })
+        int hi = Math.Max(min, max);
+        int n = Math.Max(1, hi - min + 1);
+        double invN = (1 - negation) / n;
+        double wNormal = (1 - critChance) * invN;
+        double wCrit = critChance * invN;
+        for (int x = min; x <= hi; x++)
+        {
+            if (wNormal > 0)
             {
-                if (p <= 0) continue;
-                double w = p * (1 - negation) / n;
-                int dOn = (int)Math.Max(roll * factor - armour, 1);
-                on += w * dOn;
-                off += w * (int)Math.Max(roll * factor, 1);
-                if (armour > 0 && dOn >= armour) breaks += w;
+                int dOn = (int)Math.Max(x * factor - armour, 1);
+                on += wNormal * dOn;
+                off += wNormal * (int)Math.Max(x * factor, 1);
+                if (armour > 0 && dOn >= armour) breaks += wNormal;
             }
+            if (wCrit > 0)
+            {
+                int roll = (int)(x * critMult);
+                int dOn = (int)Math.Max(roll * factor - armour, 1);
+                on += wCrit * dOn;
+                off += wCrit * (int)Math.Max(roll * factor, 1);
+                if (armour > 0 && dOn >= armour) breaks += wCrit;
+            }
+        }
         meanOn = on;
         if (off <= 0 || hp <= 0) return hp <= 0 ? 0 : double.PositiveInfinity;
         double hits = 0, left = hp;
@@ -279,6 +353,24 @@ public static class CombatModel
         return hits;
     }
 
+    /// <summary>Allocation-free mean of <see cref="HitDamage"/> for callers that do not need the full distribution.</summary>
+    public static double MeanHitDamage(int min, int max, double critChance, double critMult,
+        double negation, double factor, int armour)
+    {
+        int hi = Math.Max(min, max);
+        int n = Math.Max(1, hi - min + 1);
+        double invN = (1 - negation) / n;
+        double wNormal = (1 - critChance) * invN;
+        double wCrit = critChance * invN;
+        double mean = 0;
+        for (int x = min; x <= hi; x++)
+        {
+            if (wNormal > 0) mean += wNormal * (int)Math.Max(x * factor - armour, 1);
+            if (wCrit > 0) mean += wCrit * (int)Math.Max((int)(x * critMult) * factor - armour, 1);
+        }
+        return mean;
+    }
+
     /// <summary>
     /// Damage dealt by one landed hit rolling uniformly in [min, max]: crits, negation, the damage factor and
     /// armour (max(1, ⌊x × factor − armour⌋)). Armour is subtracted until a hit ≥ armour breaks it; here
@@ -288,14 +380,22 @@ public static class CombatModel
         double negation, double factor, int armour)
     {
         var dist = new Dictionary<int, double>();
-        int n = Math.Max(1, max - min + 1);
-        for (int x = min; x <= Math.Max(min, max); x++)
+        int hi = Math.Max(min, max);
+        int n = Math.Max(1, hi - min + 1);
+        double invN = (1 - negation) / n;
+        double wNormal = (1 - critChance) * invN;
+        double wCrit = critChance * invN;
+        for (int x = min; x <= hi; x++)
         {
-            foreach (var (roll, p) in new[] { (x, 1 - critChance), ((int)(x * critMult), critChance) })
+            if (wNormal > 0)
             {
-                if (p <= 0) continue;
-                int d = (int)Math.Max(roll * factor - armour, 1);
-                dist[d] = dist.GetValueOrDefault(d) + p * (1 - negation) / n;
+                int d = (int)Math.Max(x * factor - armour, 1);
+                dist[d] = dist.GetValueOrDefault(d) + wNormal;
+            }
+            if (wCrit > 0)
+            {
+                int d = (int)Math.Max((int)(x * critMult) * factor - armour, 1);
+                dist[d] = dist.GetValueOrDefault(d) + wCrit;
             }
         }
         double mean = dist.Sum(kv => kv.Key * kv.Value);

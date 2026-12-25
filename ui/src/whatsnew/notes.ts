@@ -21,10 +21,16 @@ export interface WhatsNew {
 }
 
 export const WHATS_NEW: WhatsNew = {
-  version: "1.4.0",
-  title: "Melvor II Foreman 1.4.0",
+  version: "1.4.1",
+  title: "Melvor II Foreman 1.4.1",
   intro: "New: Enemies shows which drops you already have, so you can see what's left to farm.",
   sections: [
+    {
+      heading: "Faster in 1.4.1",
+      items: [
+        "Best loadout, Training and Slayer masters find their answers faster. This is the combat speedup from MelvorII Companion 0.7.3, by ForestSquirrel and SONG Zechen.",
+      ],
+    },
     {
       heading: "New in 1.4.0",
       items: [

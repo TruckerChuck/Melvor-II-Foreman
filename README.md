@@ -153,11 +153,10 @@ included here.
 The changes in this version were made with Claude. The original project's author thanks:
 - **Claude Opus 5.5** and **DeepSeek-V4-Pro**, for help with digging through the game data,
   implementation and co-authoring.
+- **Terra (GPT-6 / Codex)** and **6.3 Astra**, for their contributions to development and review.
 - **Gemini Hydrogen** and **Nano Banana**, for app icon ideas.
 
 ## Acknowledgements
 
 - [melvor-idle-2-companion](https://github.com/badoomtch/melvor-idle-2-companion) by **badoomtch** (MIT): the approach to
   picking the cheapest guild tasks for a rank, and to leaving out what can kill you while you're away.
-- Sam Altman, for leaving some DRAM for non-OpenAI models and in my PC.
-- Jensen Huang, for facilitating ~~vibe~~ agentic coding with his GPUs.
