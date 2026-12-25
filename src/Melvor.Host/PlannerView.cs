@@ -84,8 +84,8 @@ public sealed record PlanStepDto(string GoalId, string Title, double Hours, doub
     IReadOnlyList<CalcOptionDto>? Options = null, IReadOnlyList<PlanQuantityDto>? Free = null, IReadOnlyList<PlanQuantityDto>? Currencies = null,
     double Wait = 0, string? Lane = null, double Quantity = 0, IReadOnlyDictionary<string, double>? Advances = null, PlanUnlockDto? Unlock = null);
 
-/// <summary>The level that opens a step that can't be done yet: of a skill (its calculator key; Now: the one you have), for Action. The closest one when there are several ways.</summary>
-public sealed record PlanUnlockDto(string Skill, ObjectRefDto SkillRef, int Level, int Now, string Action);
+/// <summary>The level that opens a step that can't be done yet: of a skill (its calculator key; Now: the one you have), for Action (with its icon). The closest one when there are several ways.</summary>
+public sealed record PlanUnlockDto(string Skill, ObjectRefDto SkillRef, int Level, int Now, string Action, string? Icon);
 
 /// <summary>An item no step could make: how many, and the hours to get one (and all) from scratch when known.</summary>
 public sealed record PlanShoppingDto(ObjectRefDto Item, double Quantity, double? UnitHours, double? Hours);
@@ -495,7 +495,7 @@ internal sealed class PlannerView(Lookups lk, SaveWatcher? save, CalcView calc, 
             int now = state.Level(entity);
             if (row.LevelRequired <= now || (best is not null && best.Level <= row.LevelRequired)
                 || (!RecipeRequirements.OtherThanLevel(state)(recipe) && RecipeRequirements.MadeFirst(recipe, entity, state) is null)) continue;
-            best = new PlanUnlockDto(skill, SkillRef(entity), row.LevelRequired, now, row.Name);
+            best = new PlanUnlockDto(skill, SkillRef(entity), row.LevelRequired, now, row.Name, row.Icon);
         }
         return best;
     }

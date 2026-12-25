@@ -477,7 +477,7 @@ function StepRow({
   const split = r.kind === "action" && stretches(r).length > 1;
   const main: Ref | undefined =
     mains[0]?.item ?? [...r.mains.values()][0] ?? missing[0]?.item;
-  const icon = main?.icon ?? r.firstSeg?.row.icon ?? r.enemy?.icon;
+  const icon = main?.icon ?? r.firstSeg?.row.icon ?? r.enemy?.icon ?? r.steps.find((s) => s.unlock)?.unlock?.icon;
   const sub: ReactNode[] = [];
   // The title says the level range when the stretches are listed.
   for (const l of split && levels.length === 1 ? [] : levels)

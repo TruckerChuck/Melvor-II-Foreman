@@ -2037,6 +2037,7 @@ export interface PlanUnlock {
   level: number;
   now: number;
   action: string;
+  icon?: IconPath;
 }
 
 /** An item no step could make: quantity, hours for one (and all) from scratch when known. */

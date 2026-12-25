@@ -67,7 +67,7 @@ function choices(text: string, skills: CalcSkill[], items: ItemSummary[], enemie
   }
   if (count && count <= MAX_LEVEL)
     for (const [name, id] of Object.entries(COMBAT).filter(([name]) => named(name)))
-      out.push({ key: id, icon: `Assets/Icons/${name}.png`, title: `${name} to level ${count}`, note: "finds the best place to train", goal: () => ({ id: newGoalId(), kind: "combat", skills: [id], target: count }) });
+      out.push({ key: id, icon: `Assets/Icons/${name === "Defence" ? "Defence_64" : name}.png`, title: `${name} to level ${count}`, note: "finds the best place to train", goal: () => ({ id: newGoalId(), kind: "combat", skills: [id], target: count }) });
   const foes = enemies.filter((e) => e.lootTotal !== undefined && named(e.name)).sort((a, b) => a.combatLevel - b.combatLevel);
   const things = rankItems(items, words).list;
   for (const i of things.slice(0, 7))
