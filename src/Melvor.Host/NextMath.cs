@@ -183,10 +183,11 @@ internal static class NextMath
     /// </summary>
     /// <param name="rowsAt">Every row at a level (rates and what's unlocked change as you level).</param>
     /// <param name="stock">The bank as it is now; what the way uses is taken out of it.</param>
-    public static Way Route(Func<int, IReadOnlyList<CalcRowDto>> rowsAt, int level, double xp, int to, Func<int, double> xpFor, Stock stock)
+    /// <param name="doing">The row being done already: going on with it isn't a change.</param>
+    public static Way Route(Func<int, IReadOnlyList<CalcRowDto>> rowsAt, int level, double xp, int to, Func<int, double> xpFor, Stock stock, string? doing = null)
     {
         var legs = new List<Leg>();
-        string? prev = null;
+        string? prev = doing;
         for (int guard = 0; level < to && guard < 1000; guard++)
         {
             var rows = rowsAt(level);
@@ -238,6 +239,24 @@ internal static class NextMath
         return Done(null);
 
         Way Done(int? stuck) => new(legs, legs.Sum(l => l.Hours + l.GetHours), legs.Sum(l => l.GetHours), stuck);
+    }
+
+    /// <summary>
+    /// The way to a level for someone in the middle of something: they carry on with it unless the fastest way is at least
+    /// <see cref="SwitchHours"/> quicker by the level they'd stop at (what comes after is the same choice either way). Otherwise the advice flips as a level gets close and fewer actions are left,
+    /// to save half a minute. Stays: that is why it doesn't start with what's fastest.
+    /// </summary>
+    /// <param name="stock">A fresh bank for each try.</param>
+    public static (Way Way, bool Stays) RouteFrom(string? doing, Func<int, IReadOnlyList<CalcRowDto>> rowsAt, int level, double xp, int to, Func<int, double> xpFor, Func<Stock> stock)
+    {
+        var fastest = Route(rowsAt, level, xp, to, xpFor, stock());
+        if (doing is null || fastest.Legs.Count == 0 || fastest.Legs[0].Row.Id == doing) return (fastest, false);
+        var stay = Route(rowsAt, level, xp, to, xpFor, stock(), doing);
+        if (stay.Legs.Count == 0 || stay.Legs[0].Row.Id != doing || (stay.Stuck ?? int.MaxValue) < (fastest.Stuck ?? int.MaxValue)) return (fastest, false);
+        int stop = Math.Min(to, Math.Max(level + 1, stay.Legs[0].To));
+        double slower = stop == to ? stay.Hours - fastest.Hours
+            : Route(rowsAt, level, xp, stop, xpFor, stock(), doing).Hours - Route(rowsAt, level, xp, stop, xpFor, stock()).Hours;
+        return slower < SwitchHours ? (stay, true) : (fastest, false);
     }
 
     /// <summary>What a row does over some hours, level by level, stopping when the bank runs out of something it spends.</summary>

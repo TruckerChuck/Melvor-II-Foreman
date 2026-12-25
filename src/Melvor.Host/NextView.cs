@@ -29,9 +29,10 @@ public sealed record RouteLegDto(ObjectRefDto Row, int From, int To, double Acti
 
 /// <summary>
 /// The fastest way from the save's XP to a level. GetHours: the part of Hours spent on materials the bank is short of. NeedsItems:
-/// some action of the skill spends any. Stuck: the level the bank gets you to when nothing after it can be kept up.
+/// some action of the skill spends any. Stuck: the level the bank gets you to when nothing after it can be kept up. Stays: it goes
+/// on with what the character is doing now, because changing to something faster would hardly save any time.
 /// </summary>
-public sealed record RouteDto(int From, int To, double Hours, double GetHours, bool NeedsItems, int? Stuck, IReadOnlyList<RouteLegDto> Legs);
+public sealed record RouteDto(int From, int To, double Hours, double GetHours, bool NeedsItems, int? Stuck, bool Stays, IReadOnlyList<RouteLegDto> Legs);
 
 public sealed record NextTaskDto(string Id, string Name, int Points, double Hours, double? Progress, double? Max, string? How);
 
@@ -346,17 +347,19 @@ internal sealed partial class NextView(Lookups lookups, SaveWatcher? watcher, Ca
         private CalcTableDto? TableAt(string key, string entity, int level) =>
             level <= Level(entity) ? Table(key) : tablesAt.TryGetValue((key, level), out var t) ? t : tablesAt[(key, level)] = calc.Table(key, None, AtLevel(entity, level));
 
-        private readonly Dictionary<(string, int), NextMath.Way> routes = [];
+        private readonly Dictionary<(string, int), (NextMath.Way Way, bool Stays)> routes = [];
 
-        private NextMath.Way Way(string key, string entity, int to) => routes.TryGetValue((key, to), out var w) ? w : routes[(key, to)] =
-            NextMath.Route(l => TableAt(key, entity, l)?.Rows ?? [], Level(entity), Math.Max(state.Xp.GetValueOrDefault(entity), ExperienceTable.XpForLevel(Level(entity))),
-                to, ExperienceTable.XpForLevel, new Stock(InBank, SafeWay, Crafts));
+        private NextMath.Way Way(string key, string entity, int to) => WayFrom(key, entity, to).Way;
+
+        private (NextMath.Way Way, bool Stays) WayFrom(string key, string entity, int to) => routes.TryGetValue((key, to), out var w) ? w : routes[(key, to)] =
+            NextMath.RouteFrom(v.Doing?.Invoke() is { Action: { } action } now && now.Entity == entity ? action : null, l => TableAt(key, entity, l)?.Rows ?? [], Level(entity), Math.Max(state.Xp.GetValueOrDefault(entity), ExperienceTable.XpForLevel(Level(entity))),
+                to, ExperienceTable.XpForLevel, () => new Stock(InBank, SafeWay, Crafts));
 
         public RouteDto? RouteTo(string key, string entity, int to)
         {
             if (to <= Level(entity) || Table(key) is not { } table || calc.SourceType(key) is not { } type) return null;
-            var way = Way(key, entity, to);
-            return new RouteDto(Level(entity), to, way.Hours, way.GetHours, table.Rows.Any(r => r.Costs.Any(c => c.Item.Type == "Item" && !NextMath.IsTool(c))), way.Stuck,
+            var (way, stays) = WayFrom(key, entity, to);
+            return new RouteDto(Level(entity), to, way.Hours, way.GetHours, table.Rows.Any(r => r.Costs.Any(c => c.Item.Type == "Item" && !NextMath.IsTool(c))), way.Stuck, stays,
                 way.Legs.Select(l => new RouteLegDto(new ObjectRefDto(l.Row.Id, type, l.Row.Name, l.Row.Icon), l.From, l.To, Math.Ceiling(l.Actions - 1e-6), l.Hours + l.GetHours,
                     l.Get.Select(g => new RouteGetDto(lk.Ref("Item", g.Key), Math.Ceiling(g.Value.Quantity - 1e-6), g.Value.Hours, Source(g.Key))).ToList())).ToList());
         }

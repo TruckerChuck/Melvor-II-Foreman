@@ -131,6 +131,27 @@ public class NextMathTests
     }
 
     [Fact]
+    public void A_route_keeps_you_on_what_you_are_doing_unless_changing_pays()
+    {
+        CalcRowDto[] rows = [Row("bottoms", 35000), Row("staff", 44500)];
+        (NextMath.Way Way, bool Stays) from(string? doing, int to) => NextMath.RouteFrom(doing, _ => rows, 1, 0, to, Thousand, () => Bank(NoBank, NoSource));
+        string first((NextMath.Way Way, bool Stays) r) => r.Way.Legs[0].Row.Id;
+        // 1,000 XP: half a minute in it.
+        Assert.Equal(("bottoms", true), (first(from("bottoms", 2)), from("bottoms", 2).Stays));
+        // 10,000 XP saves 3.7 minutes, 20,000 saves 7.3.
+        Assert.Equal("bottoms", first(from("bottoms", 11)));
+        Assert.Equal(("staff", false), (first(from("bottoms", 21)), from("bottoms", 21).Stays));
+        // Only the part you'd stay for counts, however far the goal is: from level 2 there's something better than both.
+        var far = NextMath.RouteFrom("bottoms", l => [.. rows, At(Row("robes", 90000), 2, l)], 1, 0, 90, Thousand, () => Bank(NoBank, NoSource));
+        Assert.Equal(["bottoms", "robes"], far.Way.Legs.Select(l => l.Row.Id));
+        Assert.True(far.Stays);
+        // Not doing either, or already doing the fastest: nothing to keep to.
+        Assert.Equal(("staff", false), (first(from(null, 2)), from(null, 2).Stays));
+        Assert.Equal(("staff", false), (first(from("staff", 2)), from("staff", 2).Stays));
+        Assert.Equal(("staff", false), (first(from("fishing", 2)), from("fishing", 2).Stays));
+    }
+
+    [Fact]
     public void A_route_uses_up_the_bank_then_does_something_else()
     {
         // Ore for 1.5 levels, and no more to be had.
