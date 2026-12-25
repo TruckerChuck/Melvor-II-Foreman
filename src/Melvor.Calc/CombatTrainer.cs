@@ -66,15 +66,18 @@ public static class CombatTrainer
             return new TrainingResult([], input.Targets.Count, 0, 0, 0, clock.Elapsed.TotalMilliseconds,
                 ["No stance trains all of the chosen skills together."]);
 
-        // Stage 0: bounds.
+        // Stage 0: bounds + shared player pool (built once and reused across every enemy and probe).
+        var pool = PreparedOptimizerPool.Build(input.Template);
+        var fights = new System.Collections.Concurrent.ConcurrentDictionary<string, PreparedFight>(StringComparer.Ordinal);
+        PreparedFight FightOf(TrainingTarget t) => fights.GetOrAdd($"{t.Enemy.Id}|{t.Area?.Id}", _ => PreparedFight.Build(data, t.Enemy, t.Area));
         double spawn = SpawnSeconds(input.Template.BaseMods);
         var order = input.Targets.Select(t => (Target: t, Bound: Bound(data, obj, stances, t, spawn)))
             .OrderByDescending(x => x.Bound).ToList();
 
-        // Stage 1: the loadout search by the formulas, several enemies at once (one search alone rarely fills the cores
-        // once the stance is fixed), highest bound first so the cut tightens early. With many enemies, only the
-        // highest-bound few get it first; their best loadouts then value every other enemy cheaply (all slots pinned:
-        // a handful of formula evaluations), and only the most promising of those get the full search.
+        // Stage 1: the loadout search by the formulas, several enemies at once (outer-parallel, inner-serial to avoid
+        // thread-pool oversubscription), highest bound first so the cut tightens early. With many enemies, only the
+        // highest-bound few get it first; their best loadouts then value every other enemy directly via ScoreLoadout
+        // (zero optimizer setup), and only the most promising of those get the full search.
         var scores = new List<(TrainingTarget Target, double Value)>();
         var refs = new List<ScreenedLoadout>();
         var cut = new SortedSet<(double V, int I)>();
@@ -94,7 +97,7 @@ public static class CombatTrainer
                 lock (gate)
                     if (cut.Count >= keep && bound < cut.Min.V) { skipped++; return; }
                 OptimizerResult r;
-                try { r = CombatOptimizer.Find(For(input, t, simulate: false), cancel); }
+                try { r = CombatOptimizer.Find(pool, FightOf(t), SearchOpts(input, t, simulate: false, maxParallelism: 1), cancel); }
                 catch (OperationCanceledException) { throw; }
                 catch (Exception) { return; }
                 lock (gate)
@@ -121,11 +124,15 @@ public static class CombatTrainer
             {
                 try
                 {
+                    var t = order[i].Target;
+                    var fight = FightOf(t);
+                    var (slayerTask, slayerTargets) = SlayerFor(input, t);
                     foreach (var l in seeds)
                     {
-                        var r = CombatOptimizer.Find(Pinned(For(input, order[i].Target, simulate: false), l), cancel);
-                        Interlocked.Add(ref screened, r.Screened);
-                        estimate[i] = Math.Max(estimate[i], r.ScreenBest);
+                        cancel.ThrowIfCancellationRequested();
+                        double v = CombatOptimizer.ScoreLoadout(pool, fight, l, obj, slayerTask, slayerTargets, out int sc);
+                        Interlocked.Add(ref screened, sc);
+                        if (v > estimate[i]) estimate[i] = v;
                     }
                 }
                 catch (OperationCanceledException) { throw; }
@@ -137,7 +144,7 @@ public static class CombatTrainer
             Parallel.ForEach(next.OrderByDescending(i => order[i].Bound), po, Screen);
         }
 
-        // Stage 2: simulate the best.
+        // Stage 2: simulate the best (reusing the same PreparedOptimizerPool and PreparedFight).
         var best = scores.OrderByDescending(s => s.Value).Take(keep).ToList();
         var spots = new List<TrainingSpot>();
         for (int i = 0; i < best.Count; i++)
@@ -146,7 +153,7 @@ public static class CombatTrainer
             progress?.Invoke(new TrainingProgress("simulating", i, best.Count, Ranked(spots, input.Top)));
             var (t, screen) = best[i];
             OptimizerResult r;
-            try { r = CombatOptimizer.Find(For(input, t, simulate: true), cancel); }
+            try { r = CombatOptimizer.Find(pool, FightOf(t), SearchOpts(input, t, simulate: true, maxParallelism: null), cancel); }
             catch (OperationCanceledException) { throw; }
             catch (Exception) { continue; }
             screened += r.Screened;
@@ -171,28 +178,34 @@ public static class CombatTrainer
     public static OptimizerCandidate? Best(TrainingInput input, TrainingTarget t, CancellationToken cancel) =>
         CombatOptimizer.Find(For(input, t, simulate: true), cancel).Best.FirstOrDefault();
 
+    private static (bool SlayerTask, IReadOnlyDictionary<string, IReadOnlyList<string>>? SlayerTargets) SlayerFor(TrainingInput input, TrainingTarget t)
+    {
+        var tpl = input.Template;
+        bool isSlayer = input.Objective.Skills.Contains(TrainingObjective.Slayer);
+        var targets = isSlayer && t.Masters.Count > 0
+            ? new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal) { [t.Enemy.Id] = [t.Masters[0]] }
+            : tpl.SlayerTargets;
+        return (tpl.SlayerTask && !isSlayer, targets);
+    }
+
+    private static OptimizerSearchOptions SearchOpts(TrainingInput input, TrainingTarget t, bool simulate, int? maxParallelism)
+    {
+        var tpl = input.Template;
+        var (slayerTask, targets) = SlayerFor(input, t);
+        return new OptimizerSearchOptions(tpl.Pinned, tpl.Start, tpl.Stance, tpl.Style,
+            slayerTask, targets, input.Objective, simulate, tpl.BigHitAt,
+            tpl.StartStance, tpl.StartSpell, tpl.FinalKills, tpl.FinalTop, MaxParallelism: maxParallelism);
+    }
+
     private static OptimizerInput For(TrainingInput input, TrainingTarget t, bool simulate)
     {
         var tpl = input.Template;
-        // Slayer: the enemy is this master's task, and stays one (no kill limit).
-        var targets = input.Objective.Skills.Contains(TrainingObjective.Slayer) && t.Masters.Count > 0
-            ? new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal) { [t.Enemy.Id] = [t.Masters[0]] }
-            : tpl.SlayerTargets;
+        var (slayerTask, targets) = SlayerFor(input, t);
         return tpl with
         {
             Enemy = t.Enemy, Area = t.Area, Objective = input.Objective, Simulate = simulate,
-            SlayerTask = tpl.SlayerTask && !input.Objective.Skills.Contains(TrainingObjective.Slayer), SlayerTargets = targets,
+            SlayerTask = slayerTask, SlayerTargets = targets,
         };
-    }
-
-    /// <summary>The search with every slot fixed to a screened loadout: just its value against another enemy.</summary>
-    private static OptimizerInput Pinned(OptimizerInput input, ScreenedLoadout l)
-    {
-        var pins = new Dictionary<string, string?>(input.Pinned, StringComparer.Ordinal);
-        foreach (var s in input.Slots) pins[s.SlotId] = l.Slots.GetValueOrDefault(s.SlotId);
-        foreach (var (k, v) in l.Slots) pins[k] = v;
-        if (!pins.ContainsKey("MelvorBase:Weapon")) pins["MelvorBase:Weapon"] = null;
-        return input with { Pinned = pins, Stance = l.Stance, Spells = l.Spell is null ? [] : [l.Spell], Start = new Dictionary<string, string>() };
     }
 
     private static double SpawnSeconds(ModifierSet mods)
@@ -211,8 +224,8 @@ public static class CombatTrainer
     {
         if (obj.Skills.Contains(TrainingObjective.Prayer)) return double.PositiveInfinity;
         var empty = new ModifierSet();
-        var est = CombatFight.EnemyStances(t.Enemy).MaxBy(x => x.Weight).Stance;
-        var e = CombatModel.Compute(data, CombatFight.EnemySetup(t.Enemy, est, empty));
+        var est = CombatFight.EnemyBaseOf(t.Enemy).DominantStance;
+        var e = CombatModel.ComputeFast(data, CombatFight.EnemySetup(t.Enemy, est, empty), onlyEvasionStance: est);
         double perDamage = 0;
         foreach (var st in stances)
         {

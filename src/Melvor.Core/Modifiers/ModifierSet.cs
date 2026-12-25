@@ -190,6 +190,27 @@ public sealed class ModifierSet
     /// <summary>Adds entries (e.g. an active combat effect's modifiers) from another set.</summary>
     public void AddRange(IEnumerable<ModifierEntry> entries) => _entries.AddRange(entries);
 
+    /// <summary>
+    /// Appends only active entries from <paramref name="source"/>, resolving conditions inline via <paramref name="isMet"/>.
+    /// Skips already-unevaluated entries, unmet conditions, combat effects and notes — for hot-path scoring that only queries totals.
+    /// </summary>
+    public void AddEntriesResolved(ModifierSet source, Func<JsonElement, bool?> isMet)
+    {
+        foreach (var e in source._entries)
+        {
+            if (e.Conditional is not { } c)
+            {
+                if (e.Unevaluated is null) _entries.Add(e);
+                continue;
+            }
+            if (c.IfMet is null && isMet(c.Condition) == true)
+                _entries.Add(e with { Unevaluated = null, Conditional = null });
+        }
+    }
+
+    /// <summary>Pre-builds the stat index so a read-only set can be queried concurrently without rebuilding it.</summary>
+    public void WarmIndex() => _ = StatIndex();
+
     private void AddComponent(ModifierSource source, JsonElement m, double multiplier)
     {
         if (!m.TryGetProperty("Stat", out var stat) || stat.ValueKind != JsonValueKind.Object) return;
@@ -276,6 +297,49 @@ public sealed class ModifierSet
         return new ModifierTotal(counted.Sum(e => e.Value), counted, skipped);
     }
 
+    /// <summary>Allocation-free total for hot-path callers that do not need counted/skipped breakdowns.</summary>
+    public double QueryTotal(string statsType, string name, IReadOnlySet<string> context) =>
+        QueryTotal(statsType, name, context, fromContext: null, globalGroup: null);
+
+    /// <summary>Same, with optional FromContext and a single global stat group (matches <see cref="Query"/> addition order).</summary>
+    public double QueryTotal(string statsType, string name, IReadOnlySet<string> context, IReadOnlySet<string>? fromContext, string? globalGroup = null)
+    {
+        // Short-lived small sets (e.g. optimizer Score()): a linear scan avoids allocating EntryIndex dictionaries/arrays.
+        var ix = Volatile.Read(ref _index);
+        if ((ix is null || ix.Count != _entries.Count) && _entries.Count <= 64)
+        {
+            double sum = 0;
+            for (int i = 0; i < _entries.Count; i++)
+            {
+                var e = _entries[i];
+                if (e.Unevaluated is not null) continue;
+                bool applies = e.IsGlobal
+                    ? globalGroup is not null && e.Name == globalGroup
+                    : e.Name == name && e.StatsType == statsType
+                        && Subset(e.Context, context)
+                        && (e.FromContext is null || (fromContext is not null && Subset(e.FromContext, fromContext)));
+                if (applies) sum += e.Value;
+            }
+            return sum;
+        }
+        ix = StatIndex();
+        int[] stat = ix.ByStat.TryGetValue((statsType, name), out var found) ? found : [];
+        int[] globals = globalGroup is not null ? ix.Globals : [];
+        double total = 0;
+        int a = 0, b = 0;
+        while (a < stat.Length || b < globals.Length)
+        {
+            int i = b >= globals.Length || (a < stat.Length && stat[a] < globals[b]) ? stat[a++] : globals[b++];
+            var e = _entries[i];
+            if (e.Unevaluated is not null) continue;
+            bool applies = e.IsGlobal
+                ? e.Name == globalGroup
+                : Subset(e.Context, context) && (e.FromContext is null || (fromContext is not null && Subset(e.FromContext, fromContext)));
+            if (applies) total += e.Value;
+        }
+        return total;
+    }
+
     private static bool Subset(IReadOnlySet<string> part, IReadOnlySet<string> whole)
     {
         foreach (var x in part) if (!whole.Contains(x)) return false;
@@ -288,7 +352,7 @@ public sealed class ModifierSet
 
     private EntryIndex StatIndex()
     {
-        var ix = _index;
+        var ix = Volatile.Read(ref _index);
         if (ix is not null && ix.Count == _entries.Count) return ix;
         var lists = new Dictionary<(string?, string), List<int>>();
         var globals = new List<int>();
@@ -299,8 +363,10 @@ public sealed class ModifierSet
             if (!lists.TryGetValue((e.StatsType, e.Name), out var l)) lists[(e.StatsType, e.Name)] = l = [];
             l.Add(i);
         }
-        ix = new EntryIndex(_entries.Count, lists.ToDictionary(kv => kv.Key, kv => kv.Value.ToArray()), globals.ToArray());
-        _index = ix;
+        var byStat = new Dictionary<(string?, string), int[]>(lists.Count);
+        foreach (var (k, v) in lists) byStat[k] = v.ToArray();
+        ix = new EntryIndex(_entries.Count, byStat, globals.ToArray());
+        Volatile.Write(ref _index, ix);
         return ix;
     }
 }
