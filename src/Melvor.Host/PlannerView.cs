@@ -60,10 +60,11 @@ public sealed record PlanListsDto(IReadOnlyList<ObjectRefDto> Whitelist, IReadOn
 /// <summary>A stretch of one calculator row (Row: its id, source type and name) between two levels of Skill (calculator key).</summary>
 /// BankInputs: true when the stretch ran on the bank's own inputs, false when its inputs were got for it, null when it spends none.
 /// NoPotion: the row without the toolbelt's consumables. Makes / Uses: what the stretch makes and spends. Reason: why the plan
-/// switched to it from the stretch before (null for the first).
+/// switched to it from the stretch before (null for the first). LevelRequired: the level the row opens at.
+/// Kept: how often an action keeps its ingredients (0 to 1; Uses has that counted).
 public sealed record PlanSegmentDto(string Skill, ObjectRefDto Row, int FromLevel, int ToLevel, double XpPerHour, double Hours, double Actions,
     bool? BankInputs = null, bool NoPotion = false, IReadOnlyList<PlanQuantityDto>? Makes = null, IReadOnlyList<PlanQuantityDto>? Uses = null,
-    string? Reason = null);
+    string? Reason = null, int LevelRequired = 0, double Kept = 0);
 
 /// <summary>A skill's levels over a step (or the plan) and its XP when that started (StartXp), for live progress.</summary>
 public sealed record PlanSkillChangeDto(ObjectRefDto Skill, int FromLevel, int ToLevel, double XpGained, double StartXp);
@@ -485,7 +486,7 @@ internal sealed class PlannerView(Lookups lk, SaveWatcher? save, CalcView calc, 
             o.PerHour, o.Available, o.HoursPerUnit, o.Note, SourceKind(o.Key), o.Takes is { Count: > 0 } t ? Quantities(t) : null)).ToList(),
         s.Segments.Select(x => new PlanSegmentDto(x.Skill, rates.RowRef(x.Skill, x.RowId, x.Name), x.FromLevel, x.ToLevel, x.XpPerHour, x.Hours, x.Actions,
             x.BankInputs, x.Variant == PlanRow.NoPotion, x.Gives is { Count: > 0 } g ? Quantities(g) : null, x.Costs is { Count: > 0 } c ? Quantities(c) : null,
-            x.Reason)).ToList(),
+            x.Reason, x.LevelRequired, x.Kept)).ToList(),
         s.Skills.Select(Skill).ToList(), Quantities(s.Consumed), Quantities(s.Produced), Quantities(s.Missing), Quantities(s.FromBank),
         [.. s.Segments.Where(x => rates.Deadly(x.Skill, x.RowId)).Select(x => x.Name).Distinct()
                 .Select(n => $"{n} can kill you if you leave it running: its hits get past your auto-eat."), .. s.Notes],
@@ -952,7 +953,7 @@ internal sealed class PlannerView(Lookups lk, SaveWatcher? save, CalcView calc, 
             var earns = r.Items.Where(i => i.Item.Type == "Currency" && i.PerHour > 0).GroupBy(i => i.Item.Id)
                 .ToDictionary(g => g.Key, g => g.Sum(i => i.PerHour), StringComparer.Ordinal);
             return new PlanRow(r.Id, r.Name, r.Unlocked, r.LevelRequired, xp, actions, gives, costs,
-                Progress: progress is { Count: > 0 } ? progress : null, Earns: earns.Count > 0 ? earns : null) { Steps = Math.Max(1, V("steps")) };
+                Progress: progress is { Count: > 0 } ? progress : null, Earns: earns.Count > 0 ? earns : null) { Steps = Math.Max(1, V("steps")), Kept = V("kept") };
         }
 
         public (string Name, int Cap)? Technique(string techniqueId) =>

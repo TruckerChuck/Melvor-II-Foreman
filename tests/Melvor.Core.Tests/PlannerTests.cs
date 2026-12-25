@@ -1461,11 +1461,13 @@ public class PlannerTests
     [Fact]
     public void Steps_are_counted_as_steps()
     {
-        var rates = new FakeRates { Extra = (skill, _) => skill == "smithing" ? [new PlanRow("shield", "Shield", true, 1, 1, 50, D(("shield", 50)), D()) { Steps = 4 }] : [] };
+        var rates = new FakeRates { Extra = (skill, _) => skill == "smithing" ? [new PlanRow("shield", "Shield", true, 1, 1, 50, D(("shield", 50)), D()) { Steps = 4, Kept = 0.1 }] : [] };
         var step = Assert.Single(new Planner(rates, Xp(), D()).Run([new ActionGoal("g", "smithing", ["shield"], 600) { Steps = true }]).Steps);
         // 600 steps are 150 shields, three hours.
         Assert.Equal(3, step.TotalHours, 6);
         Assert.Equal(150, step.Produced["shield"], 6);
+        // The app says the level it opens at and how often its ingredients are kept.
+        Assert.Equal((1, 0.1), (step.Segments[0].LevelRequired, step.Segments[0].Kept));
     }
 
     [Fact]

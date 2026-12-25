@@ -21,13 +21,21 @@ export interface WhatsNew {
 }
 
 export const WHATS_NEW: WhatsNew = {
-  version: "1.5.1",
-  title: "Melvor II Foreman 1.5.1",
-  intro: "The Planner stops stealing what you can make.",
+  version: "1.5.2",
+  title: "Melvor II Foreman 1.5.2",
+  intro: "The Planner stops stealing what you can make, and lists its steps in a better order.",
   sections: [
     {
-      heading: "Fixed in 1.5.1",
+      heading: "Fixed in 1.5.2",
       tone: "hotfix",
+      items: [
+        "A goal's steps are grouped by what they are: Gather, Prepare (made for a later step) and Make. Cooking a soup base used to be under Gather.",
+        "A step never comes before the ones that get you to its level.",
+        "A step says how often to do it and how often your gear keeps the ingredients, so 254 cooks using 227 bread makes sense.",
+      ],
+    },
+    {
+      heading: "Fixed in 1.5.1",
       items: [
         "Guild tasks in the Planner use what's in your bank. They were planned as if it were empty, so a Cooking rank had you steal pancakes for 18 hours. Plans you already made are fixed too.",
         "A Cook, Brew or Gain task is done with that skill, since nothing else counts for it.",

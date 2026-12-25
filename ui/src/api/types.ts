@@ -1954,6 +1954,10 @@ export interface PlanSegment {
   uses?: PlanQuantity[];
   /** Why the plan switched to this stretch from the one before ("Thug unlocks at level 44"); absent for the first. */
   reason?: string;
+  /** The level its row opens at. */
+  levelRequired?: number;
+  /** How often an action keeps its ingredients (0 to 1); `uses` has that counted. */
+  kept?: number;
 }
 
 /**
