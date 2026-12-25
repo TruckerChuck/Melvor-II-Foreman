@@ -12,7 +12,7 @@ export interface PlannerLayout {
   defaultView: PlannerView;
   /** The tab the Planner opens on: Overview, or the goal viewed last. */
   openOn: "overview" | "last";
-  /** Steps grouped in phases (Gather → Process → Make, Fight, Buy); off: one list. */
+  /** Steps grouped in phases (Gather, Prepare, Make, Fight, Buy); off: one list. */
   phases: boolean;
   /** The Steps view's side column (materials, levels, what the goal leaves). */
   side: boolean;

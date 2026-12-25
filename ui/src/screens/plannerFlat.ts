@@ -6,8 +6,8 @@ import { clamp01 } from "./plannerLogic";
 
 /**
  * A computed goal flattened into rows: each target's step tree walked inputs-first; steps doing the same thing (same
- * calculator rows, same enemy) merged into one row with the totals added up. Rows are then put in phases (Gather →
- * Process → Make, Fight, Buy) by their place in the dependency chain. Only reads PlanStep data.
+ * calculator rows, same enemy) merged into one row with the totals added up. Rows are then put in the order to do them, in
+ * phases (Gather, Prepare, Make, Fight, Buy). Only reads PlanStep data.
  */
 
 export type Ref = PlanQuantity["item"];
@@ -261,66 +261,89 @@ export function rowFraction(
 export interface Phase {
   key: string;
   label: string;
+  kind?: Kind;
   rows: FlatRow[];
 }
 
+/** Skills that bring in raw materials: nothing is made there, whatever they take along (nets, bait). */
+const GATHERING = new Set(["woodcutting", "fishing", "mining", "thieving", "hunting", "farming", "ranching"]);
+
+type Kind = "gather" | "prepare" | "make" | "fight";
+
+const LABELS: Record<Kind, string> = { gather: "Gather", prepare: "Prepare", make: "Make", fight: "Fight" };
+
 /**
- * Rows in phases by their place in the dependency chain: a row that uses what no earlier row makes is "Gather"; the
- * last level is "Make"; levels between are "Process". Combat training rows are "Fight", rows with nothing to do but a
- * missing item are "Buy". A goal with one level is one "Steps" phase.
+ * Rows in the order to do them, in phases by what they are: "Gather" (raw materials, by a gathering skill or a fight), "Prepare" (made
+ * for a later step), "Make" (what the goal is about) and "Fight" (what a goal asks to kill). A row comes after what makes its inputs,
+ * after its own sub-steps, and after what gets its skill to the level it needs; so a phase can come back (a net to hunt with is
+ * prepared before the hunt). Combat training comes last, then "Buy": a missing item nothing gets. One phase is just "Steps".
  */
 export function phases(rows: FlatRow[]): Phase[] {
   const chain = rows.filter((r) => r.kind === "action" || r.kind === "fight");
-  // Makers from every row, not only earlier ones: a level step's input sub-step comes before the step, yet may spend
-  // what the step's other stretches make (issue 5: Ironsteel Spikes from the bars Smithing training smelted).
-  const makers = new Map<string, FlatRow[]>();
-  for (const r of chain)
-    for (const id of r.produced.keys())
-      makers.set(id, [...(makers.get(id) ?? []), r]);
-  // Two rows that spend each other's output (the spikes and the level step that both makes their bars and uses
-  // them): the earlier row in the list, the sub-step, is the input of the later one.
-  const order = new Map(rows.map((r, i) => [r, i]));
-  const feeds = (m: FlatRow, r: FlatRow) =>
-    m !== r &&
-    (order.get(m)! < order.get(r)! ||
-      ![...r.produced.keys()].some((id) => m.consumed.has(id)));
-  const level = new Map<FlatRow, number>();
-  const visiting = new Set<FlatRow>();
-  const depth = (r: FlatRow): number => {
-    const known = level.get(r);
-    if (known !== undefined) return known;
-    if (visiting.has(r)) return 0; // a longer loop: break it here
-    visiting.add(r);
-    let l = 0;
-    for (const id of r.consumed.keys())
-      for (const m of makers.get(id) ?? [])
-        if (feeds(m, r) && !visiting.has(m)) l = Math.max(l, depth(m) + 1);
-    visiting.delete(r);
-    level.set(r, l);
-    return l;
+  const { feeds, before } = dependencies(rows, chain);
+  const kindOf = (r: FlatRow): Kind => {
+    if (r.segs.some((g) => GATHERING.has(g.skill))) return "gather";
+    if (feeds.has(r)) return r.kind === "fight" ? "gather" : "prepare";
+    return r.kind === "fight" ? "fight" : "make";
   };
-  chain.forEach(depth);
-  const max = Math.max(0, ...chain.map((r) => level.get(r) ?? 0));
-  const name = (l: number) =>
-    max === 0
-      ? "Steps"
-      : l === 0
-        ? "Gather"
-        : l === max
-          ? "Make"
-          : max > 2
-            ? `Process ${l}`
-            : "Process";
+  const kinds = new Map(chain.map((r) => [r, kindOf(r)]));
   const out: Phase[] = [];
-  for (let l = 0; l <= max; l++) {
-    const list = chain.filter((r) => level.get(r) === l);
-    if (list.length) out.push({ key: `l${l}`, label: name(l), rows: list });
+  const done = new Set<FlatRow>();
+  let left = chain;
+  const next = (...of: Kind[]) => left.find((r) => of.includes(kinds.get(r)!) && [...before.get(r)!].every((b) => done.has(b)));
+  while (left.length) {
+    // The phase it's in first, then what else can be got ready; what the goal is about waits, unless something needs the levels it gives.
+    const last = out[out.length - 1]?.kind;
+    const r = (last && last !== "make" && last !== "fight" ? next(last) : undefined) ?? next("gather") ?? next("prepare") ?? next("make", "fight") ?? left[0];
+    const kind = kinds.get(r)!;
+    if (last !== kind) out.push({ key: `${kind}${out.length}`, label: LABELS[kind], kind, rows: [] });
+    out[out.length - 1].rows.push(r);
+    done.add(r);
+    left = left.filter((x) => x !== r);
   }
+  if (out.length === 1) out[0].label = "Steps";
   const train = rows.filter((r) => r.kind === "train");
   if (train.length) out.push({ key: "train", label: "Fight", rows: train });
   const buy = rows.filter((r) => r.kind === "missing");
   if (buy.length) out.push({ key: "buy", label: "Buy", rows: buy });
   return out;
+}
+
+/** Which rows make something another one uses, and what each row has to come after. No loops: of two rows that need each other, the later one waits. */
+function dependencies(rows: FlatRow[], chain: FlatRow[]): { feeds: Set<FlatRow>; before: Map<FlatRow, Set<FlatRow>> } {
+  // Makers from every row, not only earlier ones: a level step's input sub-step comes before the step, yet may spend
+  // what the step's other stretches make (issue 5: Ironsteel Spikes from the bars Smithing training smelted).
+  const makers = new Map<string, FlatRow[]>();
+  for (const r of chain) for (const id of r.produced.keys()) makers.set(id, [...(makers.get(id) ?? []), r]);
+  const order = new Map(rows.map((r, i) => [r, i]));
+  const before = new Map(chain.map((r) => [r, new Set<FlatRow>()]));
+  const needs = (r: FlatRow, m: FlatRow, seen = new Set<FlatRow>()): boolean =>
+    r === m || (!seen.has(r) && (seen.add(r), [...before.get(r)!].some((x) => needs(x, m, seen))));
+  const after = (r: FlatRow, m: FlatRow) => {
+    if (r === m || needs(m, r)) return false;
+    before.get(r)!.add(m);
+    return true;
+  };
+  const feeds = new Set<FlatRow>();
+  for (const r of chain)
+    for (const id of r.consumed.keys())
+      for (const m of makers.get(id) ?? []) {
+        // Two rows that spend each other's output (the spikes and the level step that both makes their bars and uses
+        // them): the earlier row in the list, the sub-step, is the input of the later one.
+        const mutual = [...r.produced.keys()].some((x) => m.consumed.has(x));
+        if (m !== r && (!mutual || order.get(m)! < order.get(r)!) && after(r, m)) feeds.add(m);
+      }
+  // A step's own sub-steps (a weaker potion that has to be made first isn't an ingredient).
+  const rowOf = new Map(chain.flatMap((r) => r.steps.map((s) => [s, r] as const)));
+  for (const r of chain) for (const s of r.steps) for (const c of s.children) if (rowOf.has(c)) after(r, rowOf.get(c)!);
+  // Levels: what the plan trains before a row that the skill's level at the start doesn't open.
+  const start = new Map<string, number>();
+  for (const r of chain) for (const g of r.segs) start.set(g.skill, Math.min(start.get(g.skill) ?? Infinity, g.fromLevel));
+  for (const [i, r] of chain.entries()) {
+    const g = r.firstSeg;
+    if (g && (g.levelRequired ?? 0) > start.get(g.skill)!) for (const m of chain.slice(0, i)) if (m.segs.some((x) => x.skill === g.skill)) after(r, m);
+  }
+  return { feeds, before };
 }
 
 // ---- inputs a later step makes ------------------------------------------------------------------------------------

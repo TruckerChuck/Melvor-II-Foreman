@@ -21,8 +21,8 @@ import { GoalDot } from "./PlannerTabs";
 import { readTicks, saveTicks } from "./plannerTicks";
 
 /**
- * A goal tab's Steps view: its targets' steps flattened (inputs first, same steps merged) and put in phases (Gather →
- * Process → Make, Fight, Buy), with the step being done now highlighted and what other goals share each step; a side
+ * A goal tab's Steps view: its targets' steps flattened (inputs first, same steps merged) and put in phases (Gather, Prepare,
+ * Make, Fight, Buy), with the step being done now highlighted and what other goals share each step; a side
  * column with this goal's materials, levels and what it leaves for the next goal. Also the Materials ledger.
  */
 
@@ -466,8 +466,10 @@ function StepRow({
   renderSettings: (step: PlanStep) => ReactNode;
 }) {
   const outputs = [...r.produced.values()];
-  const mains = outputs.filter((q) => r.mains.has(q.item.id));
-  const extras = outputs.filter((q) => !r.mains.has(q.item.id));
+  // A task to do an action so often isn't about an item, but what the action is named after is still what it makes.
+  const isMain = (q: PlanQuantity) => r.mains.has(q.item.id) || (r.mains.size === 0 && q.item.name === r.title);
+  const mains = outputs.filter(isMain);
+  const extras = outputs.filter((q) => !isMain(q));
   const inputs = [...r.consumed.values()];
   const free = [...r.free.values()];
   const missing = [...r.missing.values()];
@@ -486,10 +488,16 @@ function StepRow({
         {l.skill.name} {l.from} → {l.to}
       </span>,
     );
-  if (r.actions && !mains.length)
+  // How often to do it, when that isn't how many it makes; and why it uses fewer ingredients than that.
+  const kept = Math.round((r.firstSeg?.kept ?? 0) * 100);
+  if (r.actions && !split && (!mains.length || (inputs.length > 0 && Math.abs(r.actions - mains[0].quantity) >= 1)))
     sub.push(
-      <span key="a">{formatNumber(Math.round(r.actions))} actions</span>,
+      <span key="a">
+        {formatNumber(Math.round(r.actions))} actions
+        {kept > 0 && inputs.length ? ` (${kept} % keep the ingredients)` : ""}
+      </span>,
     );
+  else if (r.actions && !mains.length) sub.push(<span key="a">{formatNumber(Math.round(r.actions))} actions</span>);
   if (r.kills)
     sub.push(<span key="k">{formatNumber(Math.round(r.kills))} kills</span>);
   if (inputs.length && !split)

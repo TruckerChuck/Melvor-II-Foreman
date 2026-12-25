@@ -172,6 +172,9 @@ public sealed record PlanRow(string RowId, string Name, bool Unlocked, int Level
 
     /// <summary>Steps one action takes on average (a craft of several steps).</summary>
     public double Steps { get; init; } = 1;
+
+    /// <summary>How often an action keeps its ingredients (0 to 1), already counted in <see cref="Costs"/>.</summary>
+    public double Kept { get; init; }
 }
 
 /// <summary>
@@ -309,6 +312,12 @@ public sealed record PlanSegment(string Skill, string RowId, string Name, int Fr
     bool? BankInputs = null, string? Variant = null, IReadOnlyDictionary<string, double>? Gives = null, IReadOnlyDictionary<string, double>? Costs = null,
     string? Reason = null)
 {
+    /// <summary>The level its row opens at.</summary>
+    public int LevelRequired { get; init; }
+
+    /// <summary><see cref="PlanRow.Kept"/>.</summary>
+    public double Kept { get; init; }
+
     /// <summary>Two quantity maps added up (null: none).</summary>
     public static IReadOnlyDictionary<string, double>? Plus(IReadOnlyDictionary<string, double>? a, IReadOnlyDictionary<string, double>? b)
     {

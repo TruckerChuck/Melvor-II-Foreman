@@ -426,7 +426,7 @@ public sealed class Planner
             if (stop is Stop.Technique tt && Math.Abs(target - _tech.GetValueOrDefault(tt.Id)) <= 1e-7 * Math.Max(1, target))
                 _tech[tt.Id] = Math.Max(_tech.GetValueOrDefault(tt.Id), target);
             AddSegment(step, new PlanSegment(skillKey, row.RowId, row.Name, level, Level(newXp), row.XpPerHour, hours, row.ActionsPerHour * hours,
-                bankInputs, row.Variant, Times(PlanSegment.Plus(row.Gives, row.Earns)!, hours), Times(row.Costs, hours), SwitchReason(step, skillKey, row, level, xp, bankInputs)));
+                bankInputs, row.Variant, Times(PlanSegment.Plus(row.Gives, row.Earns)!, hours), Times(row.Costs, hours), SwitchReason(step, skillKey, row, level, xp, bankInputs)) { LevelRequired = row.LevelRequired, Kept = row.Kept });
         }
         double endXp = _xp.GetValueOrDefault(entity);
         if (endXp != startXp) AddSkill(step, entity, startXp, endXp);
