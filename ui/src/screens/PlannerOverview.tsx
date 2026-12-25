@@ -359,7 +359,7 @@ function RunFirst({ steps }: { steps: PlanStep[] }) {
         {steps.map((s) => (
           <li key={s.goalId} className="planner-shared-row">
             <span className="planner-step-icon" aria-hidden="true">
-              <ItemIcon icon={s.item?.icon} name={s.item?.name ?? s.title} size={22} />
+              <ItemIcon icon={s.item?.icon ?? s.segments[0]?.row.icon ?? s.enemy?.icon ?? s.unlock?.icon} name={s.item?.name ?? s.title} size={22} />
             </span>
             <span className="planner-shared-title">
               <b>{s.item?.name ?? s.title}</b>{" "}

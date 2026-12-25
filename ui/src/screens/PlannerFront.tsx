@@ -475,7 +475,7 @@ function TodoRow({ t, several, onTick }: { t: Todo; several: boolean; onTick: ()
   return (
     <li className={`plan-todo-row${several ? "" : " is-single"}`}>
       <input type="checkbox" checked={t.done} aria-label={`${t.title}: done`} onChange={onTick} />
-      <ItemIcon icon={t.icon} name={t.title.replace(/^\w+ /, "")} size={22} />
+      <ItemIcon icon={t.icon} name={t.title.replace(/^\w+ /, "")} size={28} />
       <span className="plan-todo-title">
         {t.title} <span className="plan-until">{t.until}</span>
         {t.uses.length ? <span className="planner-hint plan-todo-uses">uses {things(t.uses, 3)}</span> : null}

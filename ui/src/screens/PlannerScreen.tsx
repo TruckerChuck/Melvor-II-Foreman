@@ -542,7 +542,7 @@ function TargetStrip({
             label={
               <>
                 <span className="planner-step-icon" aria-hidden="true">
-                  <ItemIcon icon={item?.icon ?? step?.segments[0]?.row.icon ?? step?.combat?.enemy.icon ?? step?.enemy?.icon} name={goalTitle(g, skills, lookup)} size={22} />
+                  <ItemIcon icon={item?.icon ?? step?.segments[0]?.row.icon ?? step?.combat?.enemy.icon ?? step?.enemy?.icon ?? step?.unlock?.icon ?? skills.find((s) => s.key === g.skill)?.icon} name={goalTitle(g, skills, lookup)} size={22} />
                 </span>
                 <span className="planner-target-text">
                   <span className="planner-target-title">{goalTitle(g, skills, lookup)}</span>
