@@ -114,7 +114,7 @@ function idName(id: string): string {
 
 /** A short name for a goal, from what it asks for ("Smithing 50", "Iron Bar ×100"). */
 export function goalTitle(g: PlanGoal, skills: CalcSkill[], lookup: Lookup): string {
-  if (g.label && g.kind !== "note") return g.label;
+  if (g.label && g.kind !== "note" && (g.kind !== "kill" || g.group)) return g.label;
   const skill = () => skills.find((s) => s.key === g.skill)?.name ?? g.skill ?? "Skill";
   switch (g.kind) {
     case "level":
@@ -126,7 +126,7 @@ export function goalTitle(g: PlanGoal, skills: CalcSkill[], lookup: Lookup): str
     case "combat":
       return `${(g.skills ?? []).map((s) => COMBAT_SHORT[s] ?? idName(s)).join(" / ") || "Combat"} ${g.target ?? ""}`.trim();
     case "kill":
-      return g.label && !g.group ? `${g.label} ×${formatNumber(g.count ?? 0)}` : `Fight ×${formatNumber(g.count ?? 0)}`;
+      return g.label ? `${g.label} ×${formatNumber(g.count ?? 0)}` : `Fight ×${formatNumber(g.count ?? 0)}`;
     case "technique":
       return `${g.technique ? idName(g.technique) : "Technique"} ${g.target ?? ""}`.trim();
     case "note":

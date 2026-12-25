@@ -122,7 +122,7 @@ function nodeSub(s: PlanStep): string {
 }
 
 function stepIcon(s: PlanStep) {
-  return s.item?.icon ?? s.segments[0]?.row.icon ?? s.enemy?.icon ?? s.combat?.enemy.icon;
+  return s.item?.icon ?? s.segments[0]?.row.icon ?? s.enemy?.icon ?? s.combat?.enemy.icon ?? s.unlock?.icon;
 }
 
 /** Path ids of every node with children. */

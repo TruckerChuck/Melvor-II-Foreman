@@ -13,7 +13,7 @@ import { GoalDot } from "./PlannerTabs";
 const SHARED_PREFIX = "shared:";
 
 /**
- * The Overview tab: every goal together — KPIs, the order and time of each goal, the materials goals share (one
+ * The numbers behind the plan, under the first page: the order and time of each goal, the materials goals share (one
  * column per goal), steps several goals have, levels gained, the shopping list, and what the plan does to the bank,
  * farming and ranching.
  */
@@ -22,22 +22,15 @@ export function PlannerOverview({
   stats,
   skills,
   result,
-  stale,
 }: {
   /** Every tab, in plan order (done ones included). */
   tabs: PlanTab[];
   stats: Map<string, TabStats>;
   skills: CalcSkill[];
   result?: PlanResult;
-  stale: boolean;
 }) {
   const { lookup, version } = useGameData();
-  const done = tabs.filter((t) => t.meta.done).length;
   const active = tabs.filter((t) => !t.meta.done);
-  const inProgress = active.filter((t) => {
-    const f = stats.get(t.id)?.fraction;
-    return f !== undefined && f > 0.001 && f < 0.999;
-  }).length;
   const total = result?.totalHours ?? 0;
   const ids = new Set(active.map((t) => t.id));
   const demand = (result?.demand ?? []).filter((d) => Object.keys(d.perGoal).some((g) => ids.has(g)));
@@ -50,49 +43,15 @@ export function PlannerOverview({
   const unmerged = result?.unmergedHours;
   const differs = unmerged !== undefined && unmerged !== null && Math.abs(unmerged - total) > Math.max(1 / 60, total * 0.005);
   return (
-    <div className={`planner-overview${stale ? " is-stale" : ""}`}>
-      <div className="planner-pane-head">
-        <div>
-          <h2 className="planner-pane-title">Overview</h2>
-          <p className="screen-subtitle">
-            All {active.length} goal{active.length === 1 ? "" : "s"} together: the order they run in, where the time goes and what is left to get.
-          </p>
-        </div>
-        <button type="button" className="btn" data-help="planner.recompute" title="Plan the remaining work again from your save as it is now" onClick={() => void computePlan(version)}>
-          Re-plan from here
+    <div className="planner-overview">
+      <p className="planner-hint" data-help="planner.summary">
+        {result ? `${formatHours(total)} in all. ` : ""}
+        {first.length ? (differs ? `What several goals need is made first; without that it would be about ${formatHours(unmerged!)}. ` : "What several goals need is made first. ") : ""}
+        {shared.length ? `${shared.length} material${shared.length === 1 ? " is" : "s are"} used by more than one goal. ` : ""}
+        <button type="button" className="btn btn--ghost btn--small" data-help="planner.recompute" title="Plan the remaining work again from your save as it is now" onClick={() => void computePlan(version)}>
+          Work it out again
         </button>
-      </div>
-
-      <div className="planner-kpis" data-help="planner.summary">
-        <div className="planner-kpi">
-          <span className="planner-kpi-k">Total time</span>
-          <span className="planner-kpi-v">{result ? formatHours(total) : "—"}</span>
-          <span className="planner-kpi-sub">
-            {first.length
-              ? differs
-                ? `with shared steps first · ≈ ${formatHours(unmerged!)} without`
-                : "shared steps first · same total as without"
-              : "goals run one after another"}
-          </span>
-        </div>
-        <div className="planner-kpi">
-          <span className="planner-kpi-k">Goals</span>
-          <span className="planner-kpi-v">{active.length}</span>
-          <span className="planner-kpi-sub">
-            {inProgress} in progress · {done} done
-          </span>
-        </div>
-        <div className="planner-kpi">
-          <span className="planner-kpi-k">Shared materials</span>
-          <span className="planner-kpi-v">{shared.length} items</span>
-          <span className="planner-kpi-sub">used by 2 or more goals</span>
-        </div>
-        <div className={`planner-kpi${result?.shopping.length ? " planner-kpi--warn" : ""}`}>
-          <span className="planner-kpi-k">To buy</span>
-          <span className="planner-kpi-v">{result?.shopping.length ?? 0} items</span>
-          <span className="planner-kpi-sub">made by no step</span>
-        </div>
-      </div>
+      </p>
 
       {active.length ? (
         <section className="planner-card" data-help="planner.order">
@@ -148,11 +107,14 @@ export function PlannerOverview({
       {result ? <PlanSummary result={result} tabs={active} /> : null}
 
       {result?.notes.length ? (
-        <ul className="planner-notes">
-          {result.notes.map((t) => (
-            <li key={t}>{t}</li>
-          ))}
-        </ul>
+        <details className="planner-card planner-bank">
+          <summary>How these numbers are worked out</summary>
+          <ul className="planner-notes">
+            {result.notes.map((t) => (
+              <li key={t}>{t}</li>
+            ))}
+          </ul>
+        </details>
       ) : null}
     </div>
   );
@@ -252,7 +214,7 @@ function PlanSummary({ result, tabs }: { result: PlanResult; tabs: PlanTab[] }) 
         </section>
       ) : null}
       {result.ranchUpkeep?.length ? (
-        <details className="planner-card planner-bank" data-help="planner.upkeep" open>
+        <details className="planner-card planner-bank" data-help="planner.upkeep">
           <summary>Ranching upkeep over the plan ({formatHours(result.totalHours)}) — not in the steps</summary>
           {result.ranchUpkeep.map((u) => (
             <div key={u.kind} className="planner-line">
@@ -397,7 +359,7 @@ function RunFirst({ steps }: { steps: PlanStep[] }) {
         {steps.map((s) => (
           <li key={s.goalId} className="planner-shared-row">
             <span className="planner-step-icon" aria-hidden="true">
-              <ItemIcon icon={s.item?.icon} name={s.item?.name ?? s.title} size={22} />
+              <ItemIcon icon={s.item?.icon ?? s.segments[0]?.row.icon ?? s.enemy?.icon ?? s.unlock?.icon} name={s.item?.name ?? s.title} size={22} />
             </span>
             <span className="planner-shared-title">
               <b>{s.item?.name ?? s.title}</b>{" "}

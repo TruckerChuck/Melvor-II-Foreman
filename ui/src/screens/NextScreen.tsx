@@ -7,6 +7,8 @@ import { ItemIcon } from "../components/ItemIcon";
 import { ObjectRefChip } from "../components/ObjectRefChip";
 import { SourceNote } from "../components/SourceNote";
 import { useGameData } from "../data/GameDataContext";
+import { useNavigation } from "../data/Navigation";
+import { planRank } from "../data/planRank";
 import { useFetch } from "../data/useFetch";
 import { formatHours, formatNumber } from "../lib/format";
 
@@ -249,6 +251,14 @@ function SkillName({ icon, name }: { icon?: string; name: string }) {
 
 function RankRow({ r }: { r: NextRank }) {
   const [open, setOpen] = useState(false);
+  const nav = useNavigation();
+  const [state, setState] = useState<"idle" | "busy" | "failed">("idle");
+  const plan = () => {
+    setState("busy");
+    planRank(r)
+      .then(() => nav.openPlanner())
+      .catch(() => setState("failed"));
+  };
   return (
     <div className="next-rank">
       <button type="button" className="next-rank-head" aria-expanded={open} onClick={() => setOpen(!open)}>
@@ -262,6 +272,14 @@ function RankRow({ r }: { r: NextRank }) {
       {open ? (
         <div className="next-rank-body">
           {r.rewards.length > 0 ? <p className="next-line">Gives you {r.rewards.join(", ")}.</p> : null}
+          {r.tasks.length > 0 ? (
+            <p className="next-line">
+              <button type="button" className="btn btn--small" data-help="next.planRank" disabled={state === "busy"} onClick={plan}>
+                {state === "busy" ? "Adding…" : "Plan this rank"}
+              </button>
+              {state === "failed" ? <span className="live-sub"> These tasks can't be planned.</span> : null}
+            </p>
+          ) : null}
           {r.tasks.length === 0 ? <p className="empty-inline">Too few of the open tasks can be timed. See them all under Live &amp; Stats, Masteries.</p> : null}
           {r.trainTo ? (
             <p className="next-line">

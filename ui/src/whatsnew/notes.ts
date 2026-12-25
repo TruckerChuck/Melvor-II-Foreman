@@ -21,10 +21,21 @@ export interface WhatsNew {
 }
 
 export const WHATS_NEW: WhatsNew = {
-  version: "1.4.1",
-  title: "Melvor II Foreman 1.4.1",
-  intro: "New: Enemies shows which drops you already have, so you can see what's left to farm.",
+  version: "1.5.0",
+  title: "Melvor II Foreman 1.5.0",
+  intro: "New: a Planner that tells you what to do now.",
   sections: [
+    {
+      heading: "The Planner, made simpler",
+      items: [
+        "It opens on Do this now: one step, what it uses and when it will be done, with everything after it in order below. Steps tick themselves as you play, or press Done.",
+        "Add goals by typing: \"herblore 45\", \"adamant crossbow\" or \"jack o lantern 200\".",
+        "A goal that's stuck says why, like Needs Fletching 49, with a button that puts that level in front of it.",
+        "All your goals are in one list with arrows to change the order, and Undo when you remove one. The tables are still there, folded away under it.",
+        "Potions that ask for a weaker one first are planned with it. They used to count as impossible.",
+        "Plan this rank, on What next, adds a guild rank's tasks as one goal.",
+      ],
+    },
     {
       heading: "Faster in 1.4.1",
       items: [

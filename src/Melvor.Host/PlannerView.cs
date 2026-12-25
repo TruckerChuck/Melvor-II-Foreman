@@ -82,7 +82,10 @@ public sealed record PlanStepDto(string GoalId, string Title, double Hours, doub
     IReadOnlyList<PlanQuantityDto> Consumed, IReadOnlyList<PlanQuantityDto> Produced, IReadOnlyList<PlanQuantityDto> Missing,
     IReadOnlyList<PlanQuantityDto> FromBank, IReadOnlyList<string> Notes, IReadOnlyList<PlanStepDto> Children,
     IReadOnlyList<CalcOptionDto>? Options = null, IReadOnlyList<PlanQuantityDto>? Free = null, IReadOnlyList<PlanQuantityDto>? Currencies = null,
-    double Wait = 0, string? Lane = null, double Quantity = 0, IReadOnlyDictionary<string, double>? Advances = null);
+    double Wait = 0, string? Lane = null, double Quantity = 0, IReadOnlyDictionary<string, double>? Advances = null, PlanUnlockDto? Unlock = null);
+
+/// <summary>The level that opens a step that can't be done yet: of a skill (its calculator key; Now: the one you have), for Action (with its icon). The closest one when there are several ways.</summary>
+public sealed record PlanUnlockDto(string Skill, ObjectRefDto SkillRef, int Level, int Now, string Action, string? Icon);
 
 /// <summary>An item no step could make: how many, and the hours to get one (and all) from scratch when known.</summary>
 public sealed record PlanShoppingDto(ObjectRefDto Item, double Quantity, double? UnitHours, double? Hours);
@@ -169,7 +172,7 @@ internal sealed class PlannerView(Lookups lk, SaveWatcher? save, CalcView calc, 
     {
         if (save?.Current is null || calc.State is not { } state)
             throw new InvalidOperationException("The Planner needs a save: none is loaded.");
-        var goals = req.Goals.Select(ToGoal).ToList();
+        var (goals, open) = MadeFirst(req.Goals.Select(ToGoal).ToList(), state);
         var bank = save.Bank.ToDictionary(kv => kv.Key, kv => (double)kv.Value, StringComparer.Ordinal);
         // Skilling consumables already on a toolbelt (potions) are owned stock too: rows spend them before more are made.
         var belts = save.Current.ReadToolbelts();
@@ -186,7 +189,7 @@ internal sealed class PlannerView(Lookups lk, SaveWatcher? save, CalcView calc, 
             var bestFor = req.Goals.SelectMany(g => g.BestLoadout ?? []).ToHashSet(StringComparer.Ordinal);
             var loadout = (req.Loadout ?? PlanLoadoutDto.Default).Normalized();
             var rates = new Rates(lk, calc, items, sim, combat, DroppedBy(), state, _combatCache, CombatSignature(state) + "|" + loadout.Key, bestFor, _loadoutCache,
-                req.AlwaysBestLoadout, belts, Setup(req.Farming), bank, loadout);
+                req.AlwaysBestLoadout, belts, Setup(req.Farming), bank, loadout) { Open = open };
             var lists = new PlanLists((req.Whitelist ?? []).ToHashSet(StringComparer.Ordinal), (req.Blacklist ?? []).ToHashSet(StringComparer.Ordinal));
             var techniques = save.Current.ReadAgilityTechniques();
             Action<PlanProgress> progress = p =>
@@ -194,7 +197,8 @@ internal sealed class PlannerView(Lookups lk, SaveWatcher? save, CalcView calc, 
                     p.Phase == "planning" ? p.Goals : p.Total, p.Fraction, 0, false, null, null));
             var result = new Planner(rates, state.Xp, bank, cancel, lists, req.Overnight, req.FightSupplies, techniques).Run(goals, progress);
             var tabs = req.Goals.ToDictionary(g => g.Id, g => g.Group ?? g.Id, StringComparer.Ordinal);
-            string Key(string id) => id.StartsWith(PlanMerge.Prefix, StringComparison.Ordinal) ? SharedTab : tabs.GetValueOrDefault(id, id);
+            string Key(string id) => id.StartsWith(PlanMerge.Prefix, StringComparison.Ordinal) ? SharedTab
+                : id.EndsWith(FirstGoal, StringComparison.Ordinal) ? Key(id[..^FirstGoal.Length]) : tabs.GetValueOrDefault(id, id);
             // Merged mode: plan again with the items two or more goals make run first, sized for all of them.
             double? plain = null;
             var planned = goals;
@@ -204,7 +208,7 @@ internal sealed class PlannerView(Lookups lk, SaveWatcher? save, CalcView calc, 
                 planned = [.. first, .. goals];
                 result = new Planner(rates, state.Xp, bank, cancel, lists, req.Overnight, req.FightSupplies, techniques).Run(planned, progress);
             }
-            var dto = Dto(result, rates, planned, state, Key) with { UnmergedHours = plain };
+            var dto = Dto(WithFirst(result), rates, planned, state, Key) with { UnmergedHours = plain };
             return new JobStatusDto<PlanResultDto>(job.Id, "done", goals.Count, goals.Count, 1, 0, true, null, dto);
         });
         return Status(job.Id)!;
@@ -370,7 +374,12 @@ internal sealed class PlannerView(Lookups lk, SaveWatcher? save, CalcView calc, 
         skills.ExceptWith(r.Skills.Select(k => k.Skill));
         var list = skills.Order(StringComparer.Ordinal).ToList();
         return new(
-            r.Steps.Select(s => Step(s, rates, goals.FirstOrDefault(g => g.Id == s.GoalId)?.Options)).ToList(), r.TotalHours, r.Skills.Select(Skill).ToList(),
+            r.Steps.Select(s =>
+            {
+                var goal = goals.FirstOrDefault(g => g.Id == s.GoalId);
+                var step = Step(s, rates, goal?.Options);
+                return !s.Reached && step.Unlock is null && goal is ActionGoal a ? step with { Unlock = Unlock(a.Rows.Select(x => (a.Skill, x))) } : step;
+            }).ToList(), r.TotalHours, r.Skills.Select(Skill).ToList(),
             r.Shopping.Select(l => new PlanShoppingDto(ItemRef(l.ItemId), l.Quantity, l.UnitHours, l.UnitHours * l.Quantity)).ToList(),
             Quantities(r.BankChange), r.Notes, list, combat, Signature(state, list, combat),
             bankItems.ToDictionary(i => i, i => (double)(save?.Bank.GetValueOrDefault(i) ?? 0), StringComparer.Ordinal),
@@ -471,7 +480,74 @@ internal sealed class PlannerView(Lookups lk, SaveWatcher? save, CalcView calc, 
         [.. s.Segments.Where(x => rates.Deadly(x.Skill, x.RowId)).Select(x => x.Name).Distinct()
                 .Select(n => $"{n} can kill you if you leave it running: its hits get past your auto-eat."), .. s.Notes],
         s.Children.Select(c => Step(c, rates, options)).ToList(), HuntingOptions(s, rates, options?.GetValueOrDefault("hunting")),
-        Quantities(s.Free), Quantities(s.Currencies), s.Wait, s.Lane, s.Quantity, s.Advances.Count > 0 ? s.Advances : null);
+        Quantities(s.Free), Quantities(s.Currencies), s.Wait, s.Lane, s.Quantity, s.Advances.Count > 0 ? s.Advances : null,
+        s.Reached ? null : Unlock(s.Sources.Where(o => !o.Available && o.Skill is not null && o.Key.StartsWith("row:", StringComparison.Ordinal)).Select(o => (o.Skill!, o.Key[(o.Key.IndexOf('/') + 1)..]))));
+
+    /// <summary>The closest of these calculator rows that a level would open, and nothing but a level (or what the plan makes first, <see cref="MadeFirst"/>).</summary>
+    private PlanUnlockDto? Unlock(IEnumerable<(string Skill, string Row)> rows)
+    {
+        if (calc.State is not { } state) return null;
+        PlanUnlockDto? best = null;
+        foreach (var (skill, id) in rows)
+        {
+            if (CalcView.SkillKeys.FirstOrDefault(k => k.Key == skill).Entity is not { } entity || calc.SourceType(skill) is not { } type || lk.Data.Get(type, id) is not { } recipe
+                || calc.Table(skill, new Dictionary<string, string?>())?.Rows.FirstOrDefault(r => r.Id == id) is not { } row) continue;
+            int now = state.Level(entity);
+            if (row.LevelRequired <= now || (best is not null && best.Level <= row.LevelRequired)
+                || (!RecipeRequirements.OtherThanLevel(state)(recipe) && RecipeRequirements.MadeFirst(recipe, entity, state) is null)) continue;
+            best = new PlanUnlockDto(skill, SkillRef(entity), row.LevelRequired, now, row.Name, row.Icon);
+        }
+        return best;
+    }
+
+    private const string FirstGoal = "#first";
+
+    /// <summary>
+    /// Goals for a recipe that only opens after making enough of another (a P2 potion after its P1) get that other one planned right
+    /// before them, once for all of them; Open: those recipes ("skill|row"), which the plan may then use.
+    /// </summary>
+    private (List<PlanGoal> Goals, HashSet<string> Open) MadeFirst(IReadOnlyList<PlanGoal> goals, PlayerState state)
+    {
+        var open = new HashSet<string>(StringComparer.Ordinal);
+        var made = new HashSet<string>(StringComparer.Ordinal);
+        var all = new List<PlanGoal>();
+        foreach (var g in goals)
+        {
+            var rows = g switch
+            {
+                ActionGoal a => a.Rows.Select(r => (a.Skill, Row: r)).ToList(),
+                ItemGoal i => calc.Producers(i.ItemId).Select(e => (e.Skill, Row: e.RowId)).ToList(),
+                _ => [],
+            };
+            var needs = rows.Select(r => (r.Skill, r.Row, First: CalcView.SkillKeys.FirstOrDefault(k => k.Key == r.Skill).Entity is { } entity && calc.SourceType(r.Skill) is { } type
+                && lk.Data.Get(type, r.Row) is { } recipe ? RecipeRequirements.MadeFirst(recipe, entity, state) : null)).ToList();
+            // Any of its actions open without it: nothing to make first.
+            if (needs.Count > 0 && needs.TrueForAll(n => n.First is not null) && needs[0].First is { } first && needs.TrueForAll(n => n.First!.Value.Item == first.Item))
+            {
+                foreach (var n in needs) open.Add(n.Skill + "|" + n.Row);
+                var makers = calc.Producers(first.Item).Where(e => e.Skill == needs[0].Skill).Select(e => e.RowId).ToList();
+                if (made.Add(first.Item) && makers.Count > 0)
+                    all.Add(new ActionGoal(g.Id + FirstGoal, needs[0].Skill, makers, Math.Ceiling(needs.Max(n => n.First!.Value.Count))) { Outputs = true });
+            }
+            all.Add(g);
+        }
+        return (all, open);
+    }
+
+    /// <summary>What was planned to be made first becomes the first part of the goal it's for.</summary>
+    private static PlanResult WithFirst(PlanResult r)
+    {
+        var steps = new List<PlanStep>();
+        PlanStep? first = null;
+        foreach (var s in r.Steps)
+        {
+            if (s.GoalId.EndsWith(FirstGoal, StringComparison.Ordinal)) { first = s; continue; }
+            if (first is not null) s.Children.Insert(0, first);
+            first = null;
+            steps.Add(s);
+        }
+        return r with { Steps = steps };
+    }
 
     /// <summary>Source kind: the key's prefix (row, enemy, shop, open, upgrade); passive producers: farm or ranch.</summary>
     private static string SourceKind(string key)
@@ -704,6 +780,9 @@ internal sealed class PlannerView(Lookups lk, SaveWatcher? save, CalcView calc, 
         bool alwaysBest, IReadOnlyDictionary<string, Dictionary<string, (string Item, int Quantity)>> belts, PassiveSetup setup,
         IReadOnlyDictionary<string, double> stock, PlanLoadoutDto loadout) : IPlanRates
     {
+        /// <summary>Recipes ("skill|row") the plan makes what they wait for: open at their level.</summary>
+        public IReadOnlySet<string> Open { get; init; } = new HashSet<string>();
+
         private static readonly IReadOnlyDictionary<string, string?> NoOptions = new Dictionary<string, string?>();
         private readonly Dictionary<string, IReadOnlyList<CalcOptionDto>> _calcOptions = new(StringComparer.Ordinal);
 
@@ -750,7 +829,8 @@ internal sealed class PlannerView(Lookups lk, SaveWatcher? save, CalcView calc, 
             {
                 _rowInfo[skillKey + "|" + r.Id] = (r.Icon, calc.SourceType(skillKey) ?? "CalcRow");
                 if (r.Risk == "deadly") _deadly.Add(skillKey + "|" + r.Id);
-                return ToRow(r);
+                bool opened = !r.Unlocked && Open.Contains(skillKey + "|" + r.Id) && SkillEntity(skillKey) is { } own && r.LevelRequired <= who.Level(own);
+                return ToRow(opened ? r with { Unlocked = true } : r);
             }).ToList();
             if (table is not null) WithRequiredTools(skillKey, options, who, table, rows);
             // Rows that spend toolbelt consumables (potions) also come without them: the planner takes the faster in total time.

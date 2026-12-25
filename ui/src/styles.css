@@ -9270,3 +9270,353 @@ button.sync-badge:focus-visible,
   min-height: 0;
   overflow-y: auto;
 }
+
+/* ---------- Planner: first page ---------- */
+.plan-search-wrap {
+  padding: 4px 22px 14px;
+  background: var(--bg-elevated);
+}
+
+.plan-search {
+  position: relative;
+  max-width: 760px;
+}
+
+.plan-search-input {
+  width: 100%;
+  padding: 11px 14px;
+  font-size: 14px;
+}
+
+.plan-search-list {
+  position: absolute;
+  z-index: 30;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  max-height: min(430px, 60vh);
+  padding: 4px;
+  overflow-y: auto;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--bg-panel);
+  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.45);
+}
+
+.plan-search-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+
+.plan-search-row.is-active {
+  background: var(--accent-soft);
+}
+
+.plan-search-row .planner-hint {
+  margin-left: auto;
+}
+
+.plan-search-hint {
+  margin: 0;
+  padding: 8px 10px;
+  color: var(--text-muted);
+}
+
+.planner-start {
+  max-width: 900px;
+}
+
+.plan-start-text {
+  max-width: 62ch;
+  margin: 4px 0 20px;
+  color: var(--text-muted);
+}
+
+.plan-ideas-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 10px;
+}
+
+.plan-idea {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-panel);
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+
+.plan-idea:hover {
+  border-color: var(--accent-strong);
+}
+
+.plan-idea > span {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.plan-front {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.plan-front.is-stale {
+  opacity: 0.6;
+}
+
+.plan-front > .planner-card {
+  margin: 0;
+}
+
+.plan-now {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px 18px;
+  border: 1px solid var(--accent-strong);
+  border-radius: var(--radius);
+  background: var(--accent-soft);
+}
+
+.plan-now-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.plan-now-label {
+  color: var(--accent);
+  font-weight: 700;
+}
+
+.plan-goal-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 260px;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.plan-goal-link:hover {
+  color: var(--text);
+  text-decoration: underline;
+}
+
+.plan-now-main {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.plan-now-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.plan-now-title {
+  font-size: 21px;
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+.plan-until {
+  color: var(--text-muted);
+  font-weight: 400;
+}
+
+.plan-now-sub {
+  margin-top: 4px;
+  color: var(--text-muted);
+}
+
+.plan-now-side {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.plan-now--done {
+  color: var(--good);
+  font-weight: 700;
+}
+
+.plan-todo,
+.plan-goals {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.plan-todo-row {
+  display: grid;
+  grid-template-columns: 18px 28px minmax(0, 1fr) minmax(0, 200px) 62px;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 0;
+  border-top: 1px solid var(--border);
+}
+
+.plan-todo-row.is-single {
+  grid-template-columns: 18px 28px minmax(0, 1fr) 62px;
+}
+
+.plan-todo-row:first-child {
+  border-top: 0;
+}
+
+.plan-todo.is-done .plan-todo-title {
+  color: var(--text-faint);
+  text-decoration: line-through;
+}
+
+.plan-todo-uses {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.plan-todo-time {
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.plan-more {
+  display: flex;
+  gap: 8px;
+}
+
+.plan-more:empty {
+  display: none;
+}
+
+.plan-goal {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1.2fr) minmax(0, 1.4fr) auto;
+  align-items: center;
+  gap: 12px;
+  padding: 9px 0;
+  border-top: 1px solid var(--border);
+}
+
+.plan-goal:first-child {
+  border-top: 0;
+}
+
+.plan-goal-order {
+  display: flex;
+  flex-direction: column;
+}
+
+.plan-goal-order button {
+  padding: 2px;
+  border: 0;
+  background: transparent;
+  color: var(--text-faint);
+  font-size: 9px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.plan-goal-order button:hover:not(:disabled) {
+  color: var(--accent);
+}
+
+.plan-goal-order button:disabled {
+  opacity: 0.25;
+  cursor: default;
+}
+
+.plan-goal-main {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+
+.plan-goal-main:hover .plan-goal-name {
+  text-decoration: underline;
+}
+
+.plan-goal-name {
+  font-weight: 600;
+}
+
+.plan-goal-state {
+  color: var(--text-muted);
+}
+
+.plan-goal-acts {
+  display: flex;
+  gap: 4px;
+}
+
+.plan-stop {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  color: var(--warn);
+}
+
+.plan-undo {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 0;
+  color: var(--text-muted);
+}
+
+.plan-details > summary,
+.plan-settings > summary {
+  color: var(--text-muted);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.plan-details[open] > summary {
+  margin-bottom: 12px;
+}
+
+.plan-settings {
+  margin: 4px 0 12px;
+}
+
+.plan-settings > summary {
+  font-size: 12px;
+}
