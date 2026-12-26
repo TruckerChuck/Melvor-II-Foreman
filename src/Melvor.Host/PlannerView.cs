@@ -7,7 +7,7 @@ using Melvor.Core.Saves;
 namespace Melvor.Host;
 
 /// <summary>
-/// One goal of a plan, as the UI sends it. Kind: "level" (Skill, Target, Method fastest|selfsufficient|chosen, Rows),
+/// One goal of a plan, as the UI sends it. Kind: "level" (Skill, Target, Method fastest|xprate|chosen, Rows),
 /// "action" (Skill, RowId — or Rows, any of which counts — Count; Outputs: of the items made, Steps: of the steps completed, not the actions), "item" (Item, Quantity, UseBank; From: only what this skill gives counts, a calculator key or "combat"), "combat" (Skills, Target, XpPerHour from a training
 /// spot or null), "note" (Text). Group/GroupLabel: the Mastery Guild task the goal came from (UI grouping only).
 /// </summary>
@@ -166,6 +166,9 @@ internal sealed class PlannerView(Lookups lk, SaveWatcher? save, CalcView calc, 
 {
     private readonly JobSlot<JobStatusDto<PlanResultDto>> _job = new();
 
+    /// <summary>The calculators' fastest way to a level from an XP and a bank (<see cref="NextView.Legs"/>).</summary>
+    public Func<string, double, int, Func<string, double>, IReadOnlyList<PlanLeg>>? Route { get; set; }
+
     /// <summary>Goal key of merged mode's shared-item goals (<see cref="PlanMerge"/>): they belong to no goal tab.</summary>
     public const string SharedTab = "shared";
 
@@ -190,7 +193,7 @@ internal sealed class PlannerView(Lookups lk, SaveWatcher? save, CalcView calc, 
             var bestFor = req.Goals.SelectMany(g => g.BestLoadout ?? []).ToHashSet(StringComparer.Ordinal);
             var loadout = (req.Loadout ?? PlanLoadoutDto.Default).Normalized();
             var rates = new Rates(lk, calc, items, sim, combat, DroppedBy(), state, _combatCache, CombatSignature(state) + "|" + loadout.Key, bestFor, _loadoutCache,
-                req.AlwaysBestLoadout, belts, Setup(req.Farming), bank, loadout) { Open = open };
+                req.AlwaysBestLoadout, belts, Setup(req.Farming), bank, loadout) { Open = open, Way = Route };
             var lists = new PlanLists((req.Whitelist ?? []).ToHashSet(StringComparer.Ordinal), (req.Blacklist ?? []).ToHashSet(StringComparer.Ordinal));
             var techniques = save.Current.ReadAgilityTechniques();
             Action<PlanProgress> progress = p =>
@@ -313,9 +316,9 @@ internal sealed class PlannerView(Lookups lk, SaveWatcher? save, CalcView calc, 
     {
         "level" => new SkillLevelGoal(g.Id, g.Skill ?? "", g.Target ?? 1, g.Method switch
         {
-            "selfsufficient" => LevelMethod.SelfSufficient,
+            "xprate" => LevelMethod.XpPerHour,
             "chosen" => LevelMethod.Chosen,
-            _ => LevelMethod.Fastest,
+            _ => LevelMethod.Fastest,   // "selfsufficient" too: what plans from before 1.5.4 call it
         }, g.Rows ?? []) { UseBank = g.UseBank ?? true },
         "action" => new ActionGoal(g.Id, g.Skill ?? "", g.RowId is { } one ? [one] : g.Rows ?? [], g.Count ?? 0) { UseBank = g.UseBank ?? true, Outputs = g.Outputs == true, Steps = g.Steps == true },
         "item" => new ItemGoal(g.Id, g.Item ?? "", g.Quantity ?? 0, g.UseBank ?? true)
@@ -712,7 +715,7 @@ internal sealed class PlannerView(Lookups lk, SaveWatcher? save, CalcView calc, 
             else if (r.Ref is null && LevelCondition(r.Label) is { } lv)
                 goals.Add(lv.Combat
                     ? new PlanGoalDto(Id(), "combat", Skills: [lv.Skill], Target: lv.Level, Label: null, Group: group, GroupLabel: groupLabel)
-                    : new PlanGoalDto(Id(), "level", Skill: lv.Skill, Target: lv.Level, Method: "selfsufficient", Group: group, GroupLabel: groupLabel));
+                    : new PlanGoalDto(Id(), "level", Skill: lv.Skill, Target: lv.Level, Method: "fastest", Group: group, GroupLabel: groupLabel));
             else if (r.Ref is { Type: "Item" } item && (r.Before ?? "").StartsWith("Equip", StringComparison.Ordinal))
             {
                 if ((r.Owned ?? 0) < 1)
@@ -802,6 +805,11 @@ internal sealed class PlannerView(Lookups lk, SaveWatcher? save, CalcView calc, 
     {
         /// <summary>Recipes ("skill|row") the plan makes what they wait for: open at their level.</summary>
         public IReadOnlySet<string> Open { get; init; } = new HashSet<string>();
+
+        public Func<string, double, int, Func<string, double>, IReadOnlyList<PlanLeg>>? Way { get; init; }
+
+        public IReadOnlyList<PlanLeg> Route(string skillKey, double xp, int to, IReadOnlyDictionary<string, double> bank) =>
+            Way?.Invoke(skillKey, xp, to, id => bank.GetValueOrDefault(id)) ?? [];
 
         private static readonly IReadOnlyDictionary<string, string?> NoOptions = new Dictionary<string, string?>();
         private readonly Dictionary<string, IReadOnlyList<CalcOptionDto>> _calcOptions = new(StringComparer.Ordinal);

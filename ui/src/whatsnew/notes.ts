@@ -21,13 +21,23 @@ export interface WhatsNew {
 }
 
 export const WHATS_NEW: WhatsNew = {
-  version: "1.5.3",
-  title: "Melvor II Foreman 1.5.3",
-  intro: "While you're away says when your arrows run out.",
+  version: "1.5.4",
+  title: "Melvor II Foreman 1.5.4",
+  intro: "The Planner and the calculators agree on the fastest way to a level.",
   sections: [
     {
-      heading: "Fixed in 1.5.3",
+      heading: "Fixed in 1.5.4",
       tone: "hotfix",
+      items: [
+        "Planning a level follows the calculator's Fastest way to level, step by step. It used to take whatever trains fastest once you have the materials, however long those take: 7.6 h for Beastcrafting 36 instead of 1.3 h. Levels you planned before fix themselves.",
+        "Fastest way to level counts what you make along the way: Runite Bars smelted for XP are there for the lanterns after them. Making materials with the same skill counts as XP too.",
+        "It names how it really gets a material, so dough you'd mix yourself no longer says it's stolen.",
+        "Planning a guild rank does the tasks you can do now before it trains, so training doesn't use up what they need.",
+        "Agility plans leave out courses that can kill you while you're away.",
+      ],
+    },
+    {
+      heading: "Fixed in 1.5.3",
       items: [
         "While you're away counts the arrows you have equipped: when they run out, and how many the whole time takes. A fight stops without them.",
         "A chosen prayer isn't counted when you have no prayer points, here and in the combat numbers. Running out of points no longer ends the forecast, since the fight goes on.",

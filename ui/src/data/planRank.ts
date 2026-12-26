@@ -3,20 +3,25 @@ import type { NextRank, NextTask, PlanGoal } from "../api/types";
 import { addGoalTab, newGoalId } from "./planStore";
 
 /**
- * A guild rank as one goal: the level to train to first, if any, then the tasks What next picked, in its order. Tasks the others
- * already do on the way are left out. Planned again, it replaces the old one.
+ * A guild rank as one goal: the tasks What next picked, in its order, with the level to train to, if any, right before the first one
+ * that needs it (the tasks you can do now come first: training would use up what they take). Tasks the others already do on the way
+ * are left out. Planned again, it replaces the old one.
  */
 export async function planRank(r: NextRank, stay = false): Promise<void> {
   // A skill's calculator goes by its name: "MelvorBase:Herblore" is "herblore".
   const skill = r.skill.slice(r.skill.indexOf(":") + 1).toLowerCase();
   const tasks = r.tasks.filter((t) => !t.along);
   const planned = await Promise.all(tasks.map((t) => api.planMasteryTask(t.id)));
-  const goals = tasks.flatMap((t, i) => rankGoals(skill, t, planned[i].goals));
-  if (r.trainTo) goals.unshift({ id: newGoalId(), kind: "level", skill, target: r.trainTo, method: "selfsufficient" });
-  if (goals.length === 0) throw new Error("None of these tasks can be planned.");
+  const goals = tasks.map((t, i) => rankGoals(skill, t, planned[i].goals));
+  if (r.trainTo) {
+    const first = tasks.findIndex((t) => t.opensAt);
+    goals.splice(first < 0 ? goals.length : first, 0, [{ id: newGoalId(), kind: "level", skill, target: r.trainTo, method: "fastest" }]);
+  }
+  const all = goals.flat();
+  if (all.length === 0) throw new Error("None of these tasks can be planned.");
   const label = `${r.skillRef.name} guild: ${r.rank}`;
   addGoalTab(
-    goals.map((g) => ({ ...g, group: `rank:${r.skill}`, groupLabel: label })),
+    all.map((g) => ({ ...g, group: `rank:${r.skill}`, groupLabel: label })),
     label,
     stay,
   );

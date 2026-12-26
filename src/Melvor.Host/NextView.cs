@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Melvor.Calc;
+using Melvor.Calc.Planning;
 using Melvor.Core.Data;
 using Melvor.Core.Index;
 using Melvor.Core.Modifiers;
@@ -115,6 +116,17 @@ internal sealed partial class NextView(Lookups lookups, SaveWatcher? watcher, Ca
         lock (_gate) return PassFor(current, state).RouteTo(skillKey, entity, Math.Min(MaxLevel, to));
     }
 
+    /// <summary>
+    /// The same way for the Planner, from where a plan has got to: the skill's XP and the bank then. Each row, and the XP it stops at
+    /// (empty: nothing can be done; short of the level: what comes after can't be kept up).
+    /// </summary>
+    public IReadOnlyList<PlanLeg> Legs(string skillKey, double xp, int to, Func<string, double> inBank)
+    {
+        if (save?.Current is not { } current || calc.State is not { } state || Passive(skillKey)
+            || CalcView.SkillKeys.FirstOrDefault(s => s.Key == skillKey).Entity is not { } entity) return [];
+        lock (_gate) return PassFor(current, state).LegsTo(skillKey, entity, xp, Math.Min(MaxLevel, to), inBank);
+    }
+
     /// <summary>Null without a save. Worked out once per save read (it takes a few seconds).</summary>
     public NextDto? Get()
     {
@@ -191,16 +203,25 @@ internal sealed partial class NextView(Lookups lookups, SaveWatcher? watcher, Ca
         /// <summary>The recipes for an item you can make now.</summary>
         private IReadOnlyList<ItemWay> Crafts(string item) => crafts.TryGetValue(item, out var known) ? known : crafts[item] =
             calc.Producers(item).Where(e => e.Unlocked && !Passive(e.Skill) && calc.SourceType(e.Skill) is { } type && Makes.Contains(type) && type != "FiremakingRecipe")
-                .Select(e => (Row: Table(e.Skill)?.Rows.FirstOrDefault(r => r.Id == e.RowId), PerHour: e.Gives.GetValueOrDefault(item)))
+                .Select(e => (e.Skill, Row: Table(e.Skill)?.Rows.FirstOrDefault(r => r.Id == e.RowId), PerHour: e.Gives.GetValueOrDefault(item)))
                 .Where(e => e.Row is not null && e.PerHour > 0 && NextMath.LeaveRunning(e.Row))
-                .Select(e => new ItemWay(1 / e.PerHour, NextMath.Spends(e.Row!).Where(c => c.Item != item).GroupBy(c => c.Item).ToDictionary(g => g.Key, g => g.Sum(c => c.PerHour) / e.PerHour, StringComparer.Ordinal))).ToList();
+                .Select(e => new ItemWay(1 / e.PerHour, NextMath.Spends(e.Row!).Where(c => c.Item != item).GroupBy(c => c.Item).ToDictionary(g => g.Key, g => g.Sum(c => c.PerHour) / e.PerHour, StringComparer.Ordinal))
+                    { From = (calc.SourceType(e.Skill)!, e.Row!.Id), Trains = Trains(e.Skill, e.Row!, e.PerHour) }).ToList();
+
+        /// <summary>The XP one of an item brings, for a row that makes so many an hour.</summary>
+        private static (string, double)? Trains(string key, CalcRowDto row, double perHour) =>
+            CalcView.SkillKeys.FirstOrDefault(s => s.Key == key).Entity is { } entity && perHour > 0 ? (entity, NextMath.Value(row, "xp") / perHour) : null;
+
+        private (string, double)? Trains(string type, string id, string item) =>
+            lk.Skills.SkillOf(type, id) is { } skill && calc.SkillKey(skill) is { } key && !Passive(key) && Table(key)?.Rows.FirstOrDefault(r => r.Id == id) is { } row
+                ? Trains(key, row, NextMath.Makes(row, item)) : null;
 
         /// <summary>The fastest way to make or get an item that can't kill you while you're away (null: there is none).</summary>
         private (string Type, string Id, ItemWay Way)? SafeSource(string item)
         {
             if (safe.TryGetValue(item, out var known)) return known;
             if (!ways.TryGetValue(item, out var way)) return safe[item] = null;
-            if (!Deadly(way.SourceType, way.SourceId)) return safe[item] = (way.SourceType, way.SourceId, new ItemWay(way.OwnHours, way.Inputs));
+            if (!Deadly(way.SourceType, way.SourceId)) return safe[item] = (way.SourceType, way.SourceId, new ItemWay(way.OwnHours, way.Inputs) { From = (way.SourceType, way.SourceId), Trains = Trains(way.SourceType, way.SourceId, item) });
             (string, string, ItemWay)? best = null;
             double quickest = double.MaxValue;
             foreach (var e in calc.Producers(item).Where(e => e.Unlocked && !Passive(e.Skill)))
@@ -209,7 +230,7 @@ internal sealed partial class NextView(Lookups lookups, SaveWatcher? watcher, Ca
                     || e.Gives.GetValueOrDefault(item) is not (> 0 and var perHour)) continue;
                 var takes = NextMath.Spends(row).Where(c => c.Item != item).ToDictionary(c => c.Item, c => c.PerHour / perHour, StringComparer.Ordinal);
                 double hours = 1 / perHour + takes.Sum(t => t.Value * (UnitHours(t.Key) ?? double.PositiveInfinity));
-                if (hours < quickest) (best, quickest) = ((type, e.RowId, new ItemWay(1 / perHour, takes)), hours);
+                if (hours < quickest) (best, quickest) = ((type, e.RowId, new ItemWay(1 / perHour, takes) { From = (type, e.RowId), Trains = Trains(e.Skill, row, perHour) }), hours);
             }
             return safe[item] = best;
         }
@@ -275,6 +296,11 @@ internal sealed partial class NextView(Lookups lookups, SaveWatcher? watcher, Ca
         private static bool UsedUp(JsonElement tb) =>
             tb.TryGetProperty("CanEquipQuantity", out var q) && q.ValueKind == JsonValueKind.True
             && tb.TryGetProperty("ConsumesOn", out var on) && on.ValueKind == JsonValueKind.Array && on.GetArrayLength() > 0;
+
+        /// <summary>How a route gets an item: the way it counted, which isn't always the quickest from nothing (dough mixed from flour you have, not stolen).</summary>
+        private NextSourceDto? Source(string item, (double Quantity, double Hours, ItemWay? Way) got) =>
+            got.Way?.From is { } from && from.Type is not ("Free" or "Bank") && got.Quantity > 0 ? new NextSourceDto(v.items.SourceRef(from.Type, from.Id), lk.Skills.SkillOf(from.Type, from.Id) is { } skill ? SkillRef(skill) : null,
+                got.Hours / got.Quantity, Deadly(from.Type, from.Id)) : Source(item);
 
         private NextSourceDto? Source(string item)
         {
@@ -387,11 +413,15 @@ internal sealed partial class NextView(Lookups lookups, SaveWatcher? watcher, Ca
 
         private readonly Dictionary<(string, int), (NextMath.Way Way, bool Stays)> routes = [];
 
+        private double Xp(string entity) => Math.Max(state.Xp.GetValueOrDefault(entity), ExperienceTable.XpForLevel(Level(entity)));
+
+        /// <summary>The skill's action being done right now (null: something else).</summary>
+        private string? DoingIn(string entity) => v.Doing?.Invoke() is { Action: { } action } now && now.Entity == entity ? action : null;
+
         private NextMath.Way Way(string key, string entity, int to) => WayFrom(key, entity, to).Way;
 
         private (NextMath.Way Way, bool Stays) WayFrom(string key, string entity, int to) => routes.TryGetValue((key, to), out var w) ? w : routes[(key, to)] =
-            NextMath.RouteFrom(v.Doing?.Invoke() is { Action: { } action } now && now.Entity == entity ? action : null, l => RowsAt(key, entity, l), Level(entity), Math.Max(state.Xp.GetValueOrDefault(entity), ExperienceTable.XpForLevel(Level(entity))),
-                to, ExperienceTable.XpForLevel, () => new Stock(InBank, SafeWay, Crafts), r => First(key, entity, r.Id));
+            NextMath.RouteFrom(DoingIn(entity), l => RowsAt(key, entity, l), Level(entity), Xp(entity), to, ExperienceTable.XpForLevel, () => new Stock(InBank, SafeWay, Crafts) { Skill = entity }, r => First(key, entity, r.Id));
 
         private readonly Dictionary<(string, int), IReadOnlyList<CalcRowDto>> rowsAt = [];
 
@@ -411,13 +441,17 @@ internal sealed partial class NextView(Lookups lookups, SaveWatcher? watcher, Ca
             return firsts[row] = calc.SourceType(key) is { } type && lk.Data.Get(type, row) is { } recipe ? RecipeRequirements.MadeFirst(recipe, entity, state) : null;
         }
 
+        public IReadOnlyList<PlanLeg> LegsTo(string key, string entity, double xp, int to, Func<string, double> inBank) =>
+            NextMath.RouteFrom(xp <= Xp(entity) ? DoingIn(entity) : null, l => RowsAt(key, entity, l), Math.Min(MaxLevel, ExperienceTable.LevelFromXp(xp)), xp, to, ExperienceTable.XpForLevel,
+                () => new Stock(inBank, SafeWay, Crafts) { Skill = entity }, r => First(key, entity, r.Id)).Way.Legs.Select(l => new PlanLeg(l.Row.Id, l.ToXp)).ToList();
+
         public RouteDto? RouteTo(string key, string entity, int to)
         {
             if (to <= Level(entity) || Table(key) is not { } table || calc.SourceType(key) is not { } type) return null;
             var (way, stays) = WayFrom(key, entity, to);
             return new RouteDto(Level(entity), to, way.Hours, way.GetHours, table.Rows.Any(r => r.Costs.Any(c => c.Item.Type == "Item" && !NextMath.IsTool(c))), way.Stuck, stays,
                 way.Legs.Select(l => new RouteLegDto(new ObjectRefDto(l.Row.Id, type, l.Row.Name, l.Row.Icon), l.From, l.To, Math.Ceiling(l.Actions - 1e-6), l.Hours + l.GetHours,
-                    l.Get.Select(g => new RouteGetDto(lk.Ref("Item", g.Key), Math.Ceiling(g.Value.Quantity - 1e-6), g.Value.Hours, Source(g.Key))).ToList())).ToList());
+                    l.Get.Select(g => new RouteGetDto(lk.Ref("Item", g.Key), Math.Ceiling(g.Value.Quantity - 1e-6), g.Value.Hours, Source(g.Key, g.Value))).ToList())).ToList());
         }
 
         private PlayerState AtLevel(string entity, int level) =>
@@ -447,7 +481,7 @@ internal sealed partial class NextView(Lookups lookups, SaveWatcher? watcher, Ca
                     bool trained = key is not null && !Passive(key);
                     plan = RankMath.Plan(open.Select(t => Ask(skill.Id, trained ? key : null, t)).OfType<RankTask<NextTaskDto>>().ToList(), needed,
                         l => trained ? RowsAt(key!, skill.Id, l) : [], Level(skill.Id), state.Xp.GetValueOrDefault(skill.Id), ExperienceTable.XpForLevel,
-                        () => new Stock(InBank, SafeWay, Crafts), r => First(key!, skill.Id, r.Id), MaxLevel);
+                        () => new Stock(InBank, SafeWay, Crafts) { Skill = skill.Id }, r => First(key!, skill.Id, r.Id), MaxLevel);
                 }
                 var (xp, gp) = plan is null ? (0, 0)
                     : key is null ? (Level(skill.Id) >= MaxLevel ? 0 : (1 + calc.CombatXpBonus(skill.Id, RankBonus(next.Id))) / (1 + calc.CombatXpBonus(skill.Id)) - 1, 0)

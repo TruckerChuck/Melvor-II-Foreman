@@ -1888,8 +1888,9 @@ export interface HelpOverride {
 // ---------- Planner ----------
 
 /**
- * One goal of a plan (POST /api/plan). Kind "level": skill (calculator key) to target, by method (fastest |
- * selfsufficient | chosen: the fastest of rows); "action": a calculator row count times; "item": quantity of an item
+ * One goal of a plan (POST /api/plan). Kind "level": skill (calculator key) to target, by method (fastest: the
+ * calculator's own way; xprate: the most XP per hour, materials not counted; chosen: the fastest of rows;
+ * selfsufficient: what plans from before 1.5.4 call fastest); "action": a calculator row count times; "item": quantity of an item
  * (useBank: what the bank holds counts); "combat": skills (entity ids) to target, xpPerHour from a training spot (or
  * none: the planner searches); "note": a checklist line. group/groupLabel: the Mastery Guild task it came from.
  */
@@ -1898,7 +1899,7 @@ export interface PlanGoal {
   kind: "level" | "action" | "item" | "combat" | "kill" | "technique" | "note";
   skill?: string;
   target?: number;
-  method?: "fastest" | "selfsufficient" | "chosen";
+  method?: "fastest" | "selfsufficient" | "xprate" | "chosen";
   rows?: string[];
   rowId?: string;
   rowName?: string;

@@ -283,7 +283,8 @@ function RankRow({ r }: { r: NextRank }) {
           {r.tasks.length === 0 ? <p className="empty-inline">Too few of the open tasks can be timed. See them all under Live &amp; Stats, Masteries.</p> : null}
           {r.trainTo ? (
             <p className="next-line">
-              First train to {r.skillRef.name} {r.trainTo}, about {formatHours(r.trainHours)}.
+              {r.tasks.some((t) => !t.along && !t.opensAt) ? "Do the ones you can do now, then train to" : "First train to"} {r.skillRef.name} {r.trainTo}, about{" "}
+              {formatHours(r.trainHours)}.
             </p>
           ) : null}
           {r.tasks.filter((t) => !t.along).length > 1 ? <p className="live-sub">In this order. Each time is what the task adds after the ones above it.</p> : null}
