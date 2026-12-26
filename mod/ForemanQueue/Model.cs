@@ -90,6 +90,14 @@ public sealed class Status
     public DateTime Written { get; set; }
 }
 
+/// <summary>Where the player put the box, and whether it is folded (panel.json).</summary>
+public sealed class Place
+{
+    public float X { get; set; } = 24;
+    public float Y { get; set; } = 96;
+    public bool Folded { get; set; }
+}
+
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase, WriteIndented = true, PropertyNameCaseInsensitive = true)]
-[JsonSerializable(typeof(Plan)), JsonSerializable(typeof(Status)), JsonSerializable(typeof(List<Progress>))]
+[JsonSerializable(typeof(Plan)), JsonSerializable(typeof(Status)), JsonSerializable(typeof(List<Progress>)), JsonSerializable(typeof(Place))]
 internal sealed partial class Json : JsonSerializerContext;

@@ -147,7 +147,7 @@ public sealed class Link(Runner runner, string folder)
         Write(StatusFile, s, Json.Default.Status);
     }
 
-    private static T? Read<T>(string file, System.Text.Json.Serialization.Metadata.JsonTypeInfo<T> type) where T : class
+    internal static T? Read<T>(string file, System.Text.Json.Serialization.Metadata.JsonTypeInfo<T> type) where T : class
     {
         try
         {
@@ -158,7 +158,7 @@ public sealed class Link(Runner runner, string folder)
     }
 
     /// <summary>Written beside it and then swapped in, so nobody ever reads half a file.</summary>
-    private static void Write<T>(string file, T value, System.Text.Json.Serialization.Metadata.JsonTypeInfo<T> type)
+    internal static void Write<T>(string file, T value, System.Text.Json.Serialization.Metadata.JsonTypeInfo<T> type)
     {
         try
         {

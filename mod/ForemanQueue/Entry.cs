@@ -10,7 +10,7 @@ namespace ForemanQueue;
 /// <summary>Finds the game once it is on screen, and follows which character is being played.</summary>
 public static class Entry
 {
-    public const string Version = "1.0.0";
+    public const string Version = "1.0.1";
     public static void LogTo(string file) => Log.File = file;
 
     private static readonly Runner Queue = new();
@@ -74,7 +74,7 @@ public static class Entry
 
     private static void Frame()
     {
-        _panel ??= new Panel(Queue, _main!.GetTree().Root);
+        _panel ??= new Panel(Queue, _main!.GetTree().Root, System.IO.Path.Combine(Link.DefaultFolder, "panel.json"));
         _panel.Refresh(_playing is not null);
         ulong now = Time.GetTicksMsec();
         if (now - _looked < 1000) return;

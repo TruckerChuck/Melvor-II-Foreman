@@ -30,7 +30,7 @@ export const WHATS_NEW: WhatsNew = {
       items: [
         "Run in game, on a goal in the Planner, sends its steps to the game, which does them one after another: gather, prepare, craft, train. It goes on while the game is closed, for as long as the game counts time away.",
         "If a step runs short of materials it goes back for a little more, then carries on. When all is done it keeps doing the last step.",
-        "In the game, a small box shows where it is, with Pause, Skip and Clear. Doing something else yourself pauses it.",
+        "In the game, a small box shows where it is, with Pause, Skip and Clear. Drag it where you like: it stays there. Doing something else yourself pauses it.",
         "The first time, it adds one file and one folder to your game folder. None of the game's own files are changed, it never goes online, and one click takes it out again.",
         "Fights, farming and shopping stay with you. It's not made or approved by the Melvor team, and after a game update it stays off until you turn it on again.",
       ],
