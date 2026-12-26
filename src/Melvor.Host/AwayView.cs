@@ -11,10 +11,13 @@ public sealed record AwaySkillDto(ObjectRefDto Skill, int FromLevel, int ToLevel
 
 /// <summary>
 /// What you're doing now, left running. Hours: how long it lasts (less than asked when OutOf runs out first); Deadly: it can
-/// kill you, which stops it; Note: why there is no estimate.
+/// kill you, which stops it; Note: why there is no estimate. For a fight, OutOfHave and OutOfNeed: how many you have of what runs out
+/// and how many the whole time takes (Worn: the ammo you're wearing, not the bank), and PrayerHours: how long the prayer points last
+/// when that's less (the fight goes on without them).
 /// </summary>
 public sealed record AwayNowDto(string Name, string? Icon, string Activity, double Hours, double? Kills, IReadOnlyList<AwaySkillDto> Skills,
-    IReadOnlyList<AwayItemDto> Items, ObjectRefDto? OutOf, bool Deadly, string? Note = null, double? Runs = null);
+    IReadOnlyList<AwayItemDto> Items, ObjectRefDto? OutOf, bool Deadly, string? Note = null, double? Runs = null,
+    double? OutOfHave = null, double? OutOfNeed = null, bool Worn = false, double? PrayerHours = null);
 
 /// <summary>Something to leave running: what it brings over the whole time, and how long your materials last.</summary>
 public sealed record AwayRowDto(string Id, string Name, string? Icon, ObjectRefDto Skill, string SkillKey, int LevelRequired, double Hours, bool RunsOut, double Xp, double Gp);
@@ -75,16 +78,22 @@ internal sealed class AwayView(Lookups lk, SaveWatcher? save, CalcView calc, Liv
 
     private AwayNowDto Fight(LiveDto l, CalcRowDto row, double hours)
     {
-        // Food and prayer points are what a fight runs on; ammo and runes are partly equipped, which the bank doesn't show.
-        var limit = row.Costs.Where(c => c.PerHour > 0 && c.When is ("eaten" or "prayers"))
-            .Select(c => (Cost: c, Lasts: (c.Item.Type == "Currency" ? Wallet(c.Item.Id) : Bank(c.Item.Id)) / c.PerHour)).OrderBy(c => c.Lasts).FirstOrDefault();
-        double lasts = limit.Cost is null ? hours : Math.Min(hours, limit.Lasts);
+        // A fight stops without food, or without ammo: the stack you're wearing, which the bank doesn't show and doesn't fill up. It goes on
+        // without prayer points or potions.
+        var worn = (save?.Current?.ReadEquipment()?.Slots ?? []).Where(s => s.ItemId is not null && !s.IsOccupied)
+            .GroupBy(s => s.ItemId!).ToDictionary(g => g.Key, g => (double)g.Sum(s => s.Quantity), StringComparer.Ordinal);
+        bool Ammo(ItemRateDto c) => c.When == "used" && worn.ContainsKey(c.Item.Id);
+        var limit = row.Costs.Where(c => c.PerHour > 0 && (c.When == "eaten" || Ammo(c)))
+            .Select(c => (Cost: c, Have: Ammo(c) ? worn[c.Item.Id] : Bank(c.Item.Id))).OrderBy(c => c.Have / c.Cost.PerHour).FirstOrDefault();
+        double lasts = limit.Cost is null ? hours : Math.Min(hours, limit.Have / limit.Cost.PerHour);
+        bool stops = limit.Cost is not null && lasts < hours - 1e-6;
+        double? prayers = row.Costs.FirstOrDefault(c => c.When == "prayers" && c.PerHour > 0) is { } p && Wallet(p.Item.Id) / p.PerHour is var h && h < lasts - 1e-6 ? h : null;
         var skills = (l.SkillXp ?? []).Select(s => new AwaySkillDto(SkillRef(s.Entity), s.Level,
             Math.Max(s.Level, ExperienceTable.LevelFromXp(s.Xp + s.XpPerHour * lasts, 99)), s.XpPerHour * lasts)).ToList();
         return new AwayNowDto(l.ActionName ?? l.EntityName, l.ActionIcon ?? l.EntityIcon, l.EntityName, lasts, NextMath.Value(row, "kills") * lasts, skills,
             Made(row, row.Items.Where(i => double.IsFinite(i.PerHour)).GroupBy(i => i.Item.Id).ToDictionary(g => g.Key, g => g.Sum(i => i.PerHour) * lasts, StringComparer.Ordinal)),
-            limit.Cost is not null && lasts < hours - 1e-6 ? limit.Cost.Item : null, row.Risk == "deadly",
-            Runs: row.Values.ContainsKey("runs") ? NextMath.Value(row, "runs") * lasts : null);
+            stops ? limit.Cost!.Item : null, row.Risk == "deadly", Runs: row.Values.ContainsKey("runs") ? NextMath.Value(row, "runs") * lasts : null,
+            OutOfHave: stops ? limit.Have : null, OutOfNeed: stops ? limit.Cost!.PerHour * hours : null, Worn: stops && Ammo(limit.Cost!), PrayerHours: prayers);
     }
 
     /// <summary>What it made, the most valuable first.</summary>
