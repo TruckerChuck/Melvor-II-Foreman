@@ -21,13 +21,21 @@ export interface WhatsNew {
 }
 
 export const WHATS_NEW: WhatsNew = {
-  version: "1.5.2",
-  title: "Melvor II Foreman 1.5.2",
-  intro: "The Planner stops stealing what you can make, and lists its steps in a better order.",
+  version: "1.5.3",
+  title: "Melvor II Foreman 1.5.3",
+  intro: "While you're away says when your arrows run out.",
   sections: [
     {
-      heading: "Fixed in 1.5.2",
+      heading: "Fixed in 1.5.3",
       tone: "hotfix",
+      items: [
+        "While you're away counts the arrows you have equipped: when they run out, and how many the whole time takes. A fight stops without them.",
+        "A chosen prayer isn't counted when you have no prayer points, here and in the combat numbers. Running out of points no longer ends the forecast, since the fight goes on.",
+        "A two-handed weapon is listed once in your gear on Live & Stats.",
+      ],
+    },
+    {
+      heading: "Fixed in 1.5.2",
       items: [
         "A goal's steps are grouped by what they are: Gather, Prepare (made for a later step) and Make. Cooking a soup base used to be under Gather.",
         "A step never comes before the ones that get you to its level.",

@@ -156,8 +156,19 @@ function Now({ a }: { a: Away }) {
       </div>
       {n.outOf ? (
         <p className="next-line">
-          <strong>You run out of</strong> <ObjectRefChip objectRef={n.outOf} /> <strong>after {formatHours(n.hours)}</strong>, going by your bank.
+          <strong>You run out of</strong> <ObjectRefChip objectRef={n.outOf} /> <strong>after {formatHours(n.hours)}</strong>
+          {n.outOfNeed != null ? (
+            <>
+              . You have {formatNumber(Math.floor(n.outOfHave ?? 0))}
+              {n.worn ? " equipped" : ""}, and {formatHours(a.hours)} takes about <strong>{formatNumber(Math.ceil(n.outOfNeed))}</strong>.
+            </>
+          ) : (
+            ", going by your bank."
+          )}
         </p>
+      ) : null}
+      {n.prayerHours != null ? (
+        <p className="next-line live-sub">Your prayer points last {formatHours(n.prayerHours)}. The fight goes on without them, so expect a bit less.</p>
       ) : null}
       {n.items.length > 0 ? (
         <div className="live-line">

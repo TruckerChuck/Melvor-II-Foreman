@@ -1092,6 +1092,12 @@ export interface AwayNow {
   deadly: boolean;
   /** Why there is no estimate. */
   note?: string;
+  /** In a fight: how many you have of outOf, how many the whole time takes, and whether that's the ammo you're wearing (not the bank). */
+  outOfHave?: number;
+  outOfNeed?: number;
+  worn?: boolean;
+  /** How long the prayer points last, when that's less than the fight (it goes on without them). */
+  prayerHours?: number;
 }
 
 /** GET /api/away */

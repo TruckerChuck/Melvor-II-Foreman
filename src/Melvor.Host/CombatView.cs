@@ -147,7 +147,9 @@ internal sealed class CombatView(Lookups lk, EnemyView enemies, SaveWatcher? sav
         var allStances = Data.OfType("AttackStance").Select(o => o.Id).ToHashSet();
         var savedStances = current?.ReadSelectedStances(weaponTypes, allStances) ?? new Dictionary<string, string>();
         var savedSpell = current?.ReadSelectedSpell().Spell;
-        var savedPrayers = current?.ReadSelectedPrayers().Values.ToList() ?? [];
+        // Without prayer points a chosen prayer does nothing (an empty wallet is one the save can't tell).
+        bool noPoints = current?.ReadWallet() is { Count: > 0 } wallet && wallet.GetValueOrDefault("MelvorBase:PrayerPoints") <= 0;
+        var savedPrayers = noPoints ? [] : current?.ReadSelectedPrayers().Values.ToList() ?? [];
         string? savedFood = current?.ReadSelectedFood(CombatFight.Entity);
         string? food = req.Food switch { null or "" => savedFood, "none" => null, var f => f };
 

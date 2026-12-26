@@ -158,7 +158,8 @@ internal sealed class LiveView(Lookups lk, SaveWatcher? save)
         if (entityId == "MelvorBase:Combat")
         {
             if (save.ReadEquipment() is { } eq)
-                foreach (var s in eq.Slots.Where(s => s.ItemId is not null))
+                // A two-handed weapon also stands in the slot it blocks.
+                foreach (var s in eq.Slots.Where(s => s.ItemId is not null && !s.IsOccupied))
                     list.Add(lk.Ref("Item", s.ItemId!));
         }
         else if (entityId is not null && save.ReadToolbelts().TryGetValue(entityId, out var belt))

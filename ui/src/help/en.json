@@ -111,7 +111,7 @@
 
   "quests.hideDone": {"screen": "quests", "tip": "Hide quests you've completed."},
 
-  "live.away": {"screen": "live", "tip": "What your character will have done when you're back, and what would bring the most in that time.", "more": "It works level by level at your rates and stops when your bank runs out of something. It's an estimate: luck and lag aren't in it."},
+  "live.away": {"screen": "live", "tip": "What your character will have done when you're back, and what would bring the most in that time.", "more": "It works level by level at your rates and stops when your bank runs out of something, or a fight when you run out of food or the arrows you have equipped. It's an estimate: luck and lag aren't in it."},
   "live.collections": {"screen": "live", "tip": "Your collections: pets, openables, masteries, astrology and auroras."},
   "live.masteryHeld": {"screen": "live", "tip": "All this task lacks is equipping an item your bank holds, but you can't equip it yet: here is what the item needs.", "more": "A level, a quest… Once you have it, the task turns into \"equip it to complete\"."},
   "live.masterySearch": {"screen": "live", "tip": "Search this skill's mastery tasks by any word they show: an item, recipe, enemy, area…", "more": "e.g. \"Shrimp\" lists every Shrimp task from Novice to the hardest tier. Every word must match. Groups with a match open while you search."},
