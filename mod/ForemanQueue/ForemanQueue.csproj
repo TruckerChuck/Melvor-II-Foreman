@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Not part of the solution: it needs the game's own DLLs, which aren't in this repository. See README.md in this folder. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <NuGetAudit>false</NuGetAudit>
+    <DebugType>none</DebugType>
+    <Deterministic>true</Deterministic>
+    <PathMap>$(MSBuildProjectDirectory)=/ForemanQueue</PathMap>
+    <CopyLocalLockFileAssemblies>false</CopyLocalLockFileAssemblies>
+    <GenerateDependencyFile>false</GenerateDependencyFile>
+    <GameData Condition="'$(GameData)' == ''">$(MELVOR2_GAME_DATA)</GameData>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="$(GameData)/GamesByMalcs.Melvor2.dll" Private="false" />
+    <Reference Include="$(GameData)/GodotSharp.dll" Private="false" />
+  </ItemGroup>
+</Project>

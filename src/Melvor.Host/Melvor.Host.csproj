@@ -7,6 +7,8 @@
   <ItemGroup>
     <!-- Default Food sources (Food → Sources): the player's list is seeded from it and reset to it. -->
     <EmbeddedResource Include="Defaults\food-sources.json" LogicalName="Melvor.Host.food-sources.json" />
+    <!-- The queue that runs in the game, built from mod/ForemanQueue (it needs the game's own DLLs, so not here: see the README there). -->
+    <EmbeddedResource Include="GameQueue\ForemanQueue.dll" LogicalName="Melvor.Host.ForemanQueue.dll" />
   </ItemGroup>
 
   <ItemGroup>

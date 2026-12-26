@@ -21,13 +21,22 @@ export interface WhatsNew {
 }
 
 export const WHATS_NEW: WhatsNew = {
-  version: "1.5.4",
-  title: "Melvor II Foreman 1.5.4",
-  intro: "The Planner and the calculators agree on the fastest way to a level.",
+  version: "1.6.0",
+  title: "Melvor II Foreman 1.6.0",
+  intro: "The game can do your plan by itself.",
   sections: [
     {
+      heading: "New in 1.6.0: Run in game",
+      items: [
+        "Run in game, on a goal in the Planner, sends its steps to the game, which does them one after another: gather, prepare, craft, train. It goes on while the game is closed, for as long as the game counts time away.",
+        "If a step runs short of materials it goes back for a little more, then carries on. When all is done it keeps doing the last step.",
+        "In the game, a small box shows where it is, with Pause, Skip and Clear. Drag it where you like: it stays there. Doing something else yourself pauses it.",
+        "The first time, it adds one file and one folder to your game folder. None of the game's own files are changed, it never goes online, and one click takes it out again.",
+        "Fights, farming and shopping stay with you. It's not made or approved by the Melvor team, and after a game update it stays off until you turn it on again.",
+      ],
+    },
+    {
       heading: "Fixed in 1.5.4",
-      tone: "hotfix",
       items: [
         "Planning a level follows the calculator's Fastest way to level, step by step. It used to take whatever trains fastest once you have the materials, however long those take: 7.6 h for Beastcrafting 36 instead of 1.3 h. Levels you planned before fix themselves.",
         "Fastest way to level counts what you make along the way: Runite Bars smelted for XP are there for the lanterns after them. Making materials with the same skill counts as XP too.",

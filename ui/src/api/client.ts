@@ -58,6 +58,8 @@ import type {
   PlanFarming,
   PlanLoadout,
   PlanPassiveSetup,
+  GameQueueState,
+  QueueStep,
 } from "./types";
 
 /** Error from the local host API (non-2xx). */
@@ -112,6 +114,9 @@ export const api = {
   next: () => request<WhatNext>("/api/next"),
   away: (hours: number, skill: string) => request<Away>(`/api/away?hours=${hours}${skill ? `&skill=${encodeURIComponent(skill)}` : ""}`),
   calcRoute: (skill: string, to: number) => request<SkillRoute>(`/api/calc/${encodeURIComponent(skill)}/route?to=${to}`),
+  gameQueue: () => request<GameQueueState>("/api/queue"),
+  gameQueuePower: (on: boolean) => request<GameQueueState>("/api/queue/power", { method: "POST", body: JSON.stringify({ on }) }),
+  gameQueueSend: (body: { title: string; steps: QueueStep[]; keepGoing: boolean }) => request<GameQueueState>("/api/queue", { method: "POST", body: JSON.stringify(body) }),
   calcGear: (skill: string) => request<GearSlot[]>(`/api/calc/${encodeURIComponent(skill)}/gear`),
   food: (body: FoodRequest = {}) => request<FoodList>("/api/food", { method: "POST", body: JSON.stringify(body) }),
   foodSourceDefaults: () => request<Record<string, string>>("/api/food/sources/defaults"),

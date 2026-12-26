@@ -1,0 +1,131 @@
+// How each skill's action is found, started and recognised.
+// Adapted from "Melvor Idle 2: Unofficial Action Queue" by andreg1 (MIT License, see LICENSE-andreg1.txt in this folder).
+using System;
+using System.Collections;
+using System.Linq;
+using System.Reflection;
+using GamesByMalcs.Melvor2.Components.Actions;
+using GamesByMalcs.Melvor2.Components.CraftingAction;
+using GamesByMalcs.Melvor2.Entities.Agility;
+using GamesByMalcs.Melvor2.Entities.Astrology;
+using GamesByMalcs.Melvor2.Entities.Fishing;
+using GamesByMalcs.Melvor2.Entities.Hunting;
+using GamesByMalcs.Melvor2.Entities.Mining;
+using GamesByMalcs.Melvor2.Entities.Thieving;
+using GamesByMalcs.Melvor2.Entities.Woodcutting;
+
+namespace ForemanQueue;
+
+/// <summary>A skill's actions: Find one by its data id, Current: the one being done, Start: do what clicking it does.</summary>
+internal abstract class SkillActions
+{
+    public abstract object? Find(string row);
+    public abstract object? Current { get; }
+    public abstract void Start(object target);
+
+    public static SkillActions? For(ActionComponent c) => c switch
+    {
+        WoodcuttingActionComponent w => new Woodcutting(w),
+        MiningActionComponent m => new Mining(m),
+        FishingActionComponent f => new Fishing(f),
+        ThievingActionComponent t => new Thieving(t),
+        AgilityActionComponent a => new Agility(a),
+        HuntingActionComponent h => new Hunting(h),
+        AstrologyActionComponent s => new Astrology(s),
+        _ => Crafting.Base(c.GetType()) is not null ? new Crafting(c) : null,
+    };
+
+    private sealed class Woodcutting(WoodcuttingActionComponent c) : SkillActions
+    {
+        public override object? Find(string row) => c.Trees.Values.FirstOrDefault(t => t.Recipe.Id == row);
+        public override object? Current => c.CuttingTree;
+        public override void Start(object t) => c.SelectTree((WoodcuttingTree)t);
+    }
+
+    private sealed class Mining(MiningActionComponent c) : SkillActions
+    {
+        public override object? Find(string row) => c.Rocks.Values.FirstOrDefault(r => r.Recipe.Id == row);
+        public override object? Current => c.CurrentRock;
+        public override void Start(object t) => c.SelectRock((MiningRock)t);
+    }
+
+    private sealed class Fishing(FishingActionComponent c) : SkillActions
+    {
+        public override object? Find(string row) => c.Recipes.Values.FirstOrDefault(r => r.Recipe.Id == row);
+        public override object? Current => c.CurrentRecipe;
+        public override void Start(object t)
+        {
+            var recipe = (ActiveFishingRecipe)t;
+            c.SetCurrentLocation(recipe.ActiveLocation);
+            c.SelectRecipe(recipe);
+        }
+    }
+
+    private sealed class Thieving(ThievingActionComponent c) : SkillActions
+    {
+        public override object? Find(string row) => c.ActiveRecipes.Values.FirstOrDefault(r => r.Recipe.Id == row);
+        public override object? Current => c.CurrentRecipe;
+        public override void Start(object t) => c.TryStartActiveRecipe((ActiveThievingRecipe)t);
+    }
+
+    /// <summary>Rows are "course/path" in the calculators; a course alone is its first path.</summary>
+    private sealed class Agility(AgilityActionComponent c) : SkillActions
+    {
+        public override object? Find(string row)
+        {
+            int cut = row.IndexOf('/');
+            string course = cut < 0 ? row : row[..cut], path = cut < 0 ? "" : row[(cut + 1)..];
+            return c.Courses.Values.FirstOrDefault(x => x.Course.Id == course)?.ActivePaths.Values.FirstOrDefault(p => path == "" || p.Path.Id == path || p.Path.LocalId == path);
+        }
+        public override object? Current => c.CurrentPath;
+        public override void Start(object t)
+        {
+            var path = (ActiveAgilityCoursePath)t;
+            path.Course.SelectPath(path);
+            c.SelectCourse(path.Course);
+        }
+    }
+
+    private sealed class Hunting(HuntingActionComponent c) : SkillActions
+    {
+        public override object? Find(string row) => c.Animals.Values.FirstOrDefault(a => a.Animal.Id == row);
+        public override object? Current => c.CurrentAnimal;
+        public override void Start(object t)
+        {
+            var animal = (ActiveHuntingAnimal)t;
+            c.SelectLocation(animal.Location);
+            c.SelectAnimal(animal);
+            c.StartTracking();
+        }
+    }
+
+    private sealed class Astrology(AstrologyActionComponent c) : SkillActions
+    {
+        public override object? Find(string row) => c.ActiveConstellations.Values.FirstOrDefault(x => x.Constellation.Id == row);
+        public override object? Current => c.StudiedConstellation;
+        public override void Start(object t) => c.StudyConstellation((ActiveAstrologyConstellation)t);
+    }
+
+    /// <summary>Everything with recipes (the artisan skills, Cooking, Firemaking, Herblore): their types differ, so by name.</summary>
+    private sealed class Crafting(ActionComponent c) : SkillActions
+    {
+        private const BindingFlags Public = BindingFlags.Public | BindingFlags.Instance;
+        private readonly Type type = c.GetType();
+
+        public static Type? Base(Type? t)
+        {
+            for (; t is not null; t = t.BaseType)
+                if (t.IsGenericType && t.GetGenericTypeDefinition() == typeof(CraftingActionComponent<,>)) return t;
+            return null;
+        }
+
+        public override object? Find(string row) =>
+            (type.GetProperty("ActiveRecipes", Public)?.GetValue(c) as IDictionary)?.Values.OfType<IActiveCraftingRecipe>().FirstOrDefault(r => r.Recipe.Id == row);
+        public override object? Current => type.GetProperty("CreatingRecipe", Public)?.GetValue(c);
+        public override void Start(object t)
+        {
+            type.GetMethods(Public).First(m => m.Name == "SelectRecipe" && m.GetParameters().Length == 1).Invoke(c, [t]);
+            type.GetMethod("StartCreating", Public, Type.EmptyTypes)!.Invoke(c, null);
+        }
+    }
+}

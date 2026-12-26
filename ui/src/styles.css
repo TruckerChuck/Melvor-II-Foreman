@@ -9620,3 +9620,15 @@ button.sync-badge:focus-visible,
 .plan-settings > summary {
   font-size: 12px;
 }
+
+/* ---------- Run in game ---------- */
+.queue-modal { width: min(560px, 94vw); }
+.queue-modal .modal-body { display: grid; gap: 10px; }
+.queue-modal .modal-body p { margin: 0; }
+.queue-off { display: grid; gap: 6px; }
+.queue-steps { margin: 0; padding-left: 26px; display: grid; gap: 4px; max-height: 44vh; overflow: auto; }
+.queue-steps li > span { display: inline; }
+.queue-steps .route-time { float: right; padding-left: 12px; }
+.queue-hand { padding: 8px 10px; border-left: 3px solid var(--warn, #e0a030); background: color-mix(in srgb, var(--warn, #e0a030) 10%, transparent); }
+.queue-sent { color: var(--good, #6fbf73); }
+.queue-error { color: var(--bad, #e06c5c); }
