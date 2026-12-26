@@ -109,6 +109,7 @@ public static class ToolHost
         var astrology = new AstrologyView(lookups) { Calc = calc };
         var planner = new PlannerView(lookups, watcher, calc, view, sim, mastery, combat);
         var next = new NextView(lookups, watcher, calc, view, mastery, planner) { Combat = combat, Doing = () => live.Get() is { } l ? (l.EntityId, l.ActionId) : (null, null) };
+        planner.Route = next.Legs;
         var away = new AwayView(lookups, watcher, calc, live);
         var updates = new UpdateChecker(o.UpdateHttp ?? UpdateChecker.CreateHttpClient(o.AppVersion ?? "dev"), o.AppVersion,
             canInstall: o.StartUpdate is not null, assetName: o.UpdateAsset,

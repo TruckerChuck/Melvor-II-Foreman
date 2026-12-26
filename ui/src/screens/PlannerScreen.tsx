@@ -699,9 +699,9 @@ function GoalEditor({ goal, skills }: { goal: PlanGoal; skills: CalcSkill[] }) {
           <SkillSelect skills={skills} value={goal.skill} onChange={(skill) => set({ skill, rows: [] })} />
           <span>to level</span>
           <NumberInput value={goal.target} max={120} onChange={(target) => set({ target })} width={52} />
-          <Select value={goal.method ?? "fastest"} data-help="planner.method" onChange={(v) => set({ method: v as PlanGoal["method"] })}>
-            <option value="selfsufficient">fastest, counting inputs</option>
-            <option value="fastest">fastest XP/h (inputs free)</option>
+          <Select value={goal.method && goal.method !== "selfsufficient" ? goal.method : "fastest"} data-help="planner.method" onChange={(v) => set({ method: v as PlanGoal["method"] })}>
+            <option value="fastest">fastest, like the calculator</option>
+            <option value="xprate">most XP/h (materials not counted)</option>
             <option value="chosen">with chosen actions</option>
           </Select>
           {goal.method === "chosen" && goal.skill ? <RowPicker skill={goal.skill} selected={goal.rows ?? []} onChange={(rows) => set({ rows })} /> : null}

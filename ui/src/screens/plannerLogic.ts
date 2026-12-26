@@ -188,7 +188,7 @@ export function newGoal(kind: PlanGoal["kind"], skills: CalcSkill[]): PlanGoal {
   const first = skills[0];
   switch (kind) {
     case "level":
-      return { id: newGoalId(), kind, skill: first?.key, target: Math.min(120, (first?.level ?? 1) + 1), method: "selfsufficient" };
+      return { id: newGoalId(), kind, skill: first?.key, target: Math.min(120, (first?.level ?? 1) + 1), method: "fastest" };
     case "action":
       return { id: newGoalId(), kind, skill: first?.key, count: 100 };
     case "item":

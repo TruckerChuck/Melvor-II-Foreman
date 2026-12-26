@@ -62,7 +62,7 @@ function choices(text: string, skills: CalcSkill[], items: ItemSummary[], enemie
         icon: s.icon,
         title: `${s.name} to level ${to}`,
         note: `you're ${s.level}`,
-        goal: () => ({ id: newGoalId(), kind: "level", skill: s.key, target: to, method: "selfsufficient" }),
+        goal: () => ({ id: newGoalId(), kind: "level", skill: s.key, target: to, method: "fastest" }),
       });
   }
   if (count && count <= MAX_LEVEL)
@@ -161,7 +161,7 @@ export function PlanIdeas() {
             key={l.skill + l.level}
             type="button"
             className="plan-idea"
-            onClick={() => addGoalTab([{ id: newGoalId(), kind: "level", skill: l.skill, target: l.level, method: "selfsufficient" }], undefined, true)}
+            onClick={() => addGoalTab([{ id: newGoalId(), kind: "level", skill: l.skill, target: l.level, method: "fastest" }], undefined, true)}
           >
             <ItemIcon icon={l.skillRef.icon} name={l.skillRef.name} size={28} />
             <span>
@@ -536,7 +536,7 @@ export function StopNote({ stop, tab }: { stop: Stop; tab: PlanTab }) {
           className="btn btn--small"
           onClick={(e) => {
             e.stopPropagation();
-            addGoalBefore(tab.id, { id: newGoalId(), kind: "level", skill: u.skill, target: u.level, method: "selfsufficient" });
+            addGoalBefore(tab.id, { id: newGoalId(), kind: "level", skill: u.skill, target: u.level, method: "fastest" });
           }}
         >
           Add {u.skillRef.name} {u.level} first

@@ -28,6 +28,15 @@ public class PlannerTests
         public string SkillName(string s) => s;
         public string? SkillEntity(string key) => key switch { "smithing" => Smith, "mining" => Mine, "herblore" => "MelvorBase:Herblore", "agility" => Agil, _ => null };
 
+        /// <summary>The calculators' fastest way to a level (none when empty), and what the planner asked for.</summary>
+        public List<PlanLeg> Way { get; init; } = [];
+        public List<(string Skill, double Xp, int To, double Ore)> Asked { get; } = [];
+        public IReadOnlyList<PlanLeg> Route(string skillKey, double xp, int to, IReadOnlyDictionary<string, double> bank)
+        {
+            Asked.Add((skillKey, xp, to, bank.GetValueOrDefault("ore")));
+            return Way;
+        }
+
         /// <summary>Agility rows from the XP the planner passes (skill and technique XP together).</summary>
         public Func<IReadOnlyDictionary<string, double>, IEnumerable<PlanRow>>? AgilityRows { get; init; }
 
@@ -109,7 +118,7 @@ public class PlannerTests
     public void Stretches_say_why_they_switch_and_what_each_makes_and_uses()
     {
         var planner = new Planner(new FakeRates(), Xp(), new Dictionary<string, double> { ["ore"] = 1e9 });
-        var step = Assert.Single(planner.Run([new SkillLevelGoal("g", "smithing", 15, LevelMethod.Fastest, [])]).Steps);
+        var step = Assert.Single(planner.Run([new SkillLevelGoal("g", "smithing", 15, LevelMethod.XpPerHour, [])]).Steps);
         Assert.Null(step.Segments[0].Reason);
         Assert.Equal("Fast bar unlocks at level 10", step.Segments[1].Reason);
         foreach (var seg in step.Segments)
@@ -140,7 +149,7 @@ public class PlannerTests
     public void Level_goal_sums_hours_and_switches_to_the_faster_row_once_unlocked()
     {
         var planner = new Planner(new FakeRates(), Xp(), new Dictionary<string, double> { ["ore"] = 1e9 });
-        var r = planner.Run([new SkillLevelGoal("g", "smithing", 15, LevelMethod.Fastest, [])]);
+        var r = planner.Run([new SkillLevelGoal("g", "smithing", 15, LevelMethod.XpPerHour, [])]);
         var step = Assert.Single(r.Steps);
         Assert.True(step.Reached);
         Assert.Equal(2, step.Segments.Count);
@@ -279,7 +288,7 @@ public class PlannerTests
     {
         // Banning bars leaves only kit and pick (1 XP/h each): the level goal must use one of those.
         var r = new Planner(new FakeRates(), Xp(), new Dictionary<string, double> { ["ore"] = 1e9, ["pick"] = 1e9 }, lists: Lists(banned: ["bar"]))
-            .Run([new SkillLevelGoal("g", "smithing", 2, LevelMethod.Fastest, [])]);
+            .Run([new SkillLevelGoal("g", "smithing", 2, LevelMethod.XpPerHour, [])]);
         Assert.DoesNotContain(r.Steps[0].Segments, x => x.RowId is "bar" or "fastbar");
         Assert.NotEmpty(r.Steps[0].Segments);
     }
@@ -515,7 +524,7 @@ public class PlannerTests
     public void Rows_are_asked_once_per_level_not_per_segment_merge()
     {
         var fake = new FakeRates();
-        new Planner(fake, Xp(), new Dictionary<string, double> { ["ore"] = 1e9 }).Run([new SkillLevelGoal("g", "smithing", 20, LevelMethod.Fastest, [])]);
+        new Planner(fake, Xp(), new Dictionary<string, double> { ["ore"] = 1e9 }).Run([new SkillLevelGoal("g", "smithing", 20, LevelMethod.XpPerHour, [])]);
         Assert.InRange(fake.RowsCalls, 19, 21);
     }
 
@@ -1200,7 +1209,7 @@ public class PlannerTests
     public void Inputs_got_for_an_action_are_not_left_over_when_it_is_dropped(bool overnight)
     {
         var rates = Plates((skill, lv) => skill == "smithing" ? [new PlanRow("fastplate", "Fast plate", lv >= 10, 10, 50_000, 50, D(("plate", 50)), D())] : []);
-        var r = new Planner(rates, Xp(), D(), overnight: overnight).Run([new SkillLevelGoal("g", "smithing", 20, LevelMethod.Fastest, [])]);
+        var r = new Planner(rates, Xp(), D(), overnight: overnight).Run([new SkillLevelGoal("g", "smithing", 20, LevelMethod.XpPerHour, [])]);
         var step = r.Steps[0];
         Assert.True(step.Reached, string.Join("; ", step.Notes));
         Assert.Contains(step.Segments, x => x.RowId == "plate");
@@ -1232,9 +1241,34 @@ public class PlannerTests
     [Fact]
     public void Level_goal_lands_on_its_level_not_a_hair_under()
     {
-        var r = new Planner(new FakeRates(), Xp(), D(("ore", 1e9))).Run([new SkillLevelGoal("g", "smithing", 37, LevelMethod.Fastest, [])]);
+        var r = new Planner(new FakeRates(), Xp(), D(("ore", 1e9))).Run([new SkillLevelGoal("g", "smithing", 37, LevelMethod.XpPerHour, [])]);
         Assert.Equal(37, r.Skills.Single(k => k.Skill == Smith).ToLevel);
         Assert.Equal(37, r.Steps[0].Segments[^1].ToLevel);
+    }
+
+    [Fact]
+    public void The_fastest_way_to_a_level_is_the_calculators_one()
+    {
+        // Left to itself it would smith "bar" and then "fastbar"; the calculator says kits first, to part way through level 5.
+        double part = ExperienceTable.XpForLevel(5) + 10, goal = ExperienceTable.XpForLevel(12);
+        var rates = new FakeRates { Way = [new("kit", part), new("bar", goal)] };
+        PlanStep plan(FakeRates r, LevelMethod how = LevelMethod.Fastest, bool overnight = false) =>
+            new Planner(r, Xp(), D(("ore", 1e9), ("pick", 1e9)), overnight: overnight).Run([new SkillLevelGoal("g", "smithing", 12, how, [])]).Steps[0];
+        var step = plan(rates);
+        Assert.Equal(["kit", "bar"], step.Segments.Select(x => x.RowId));
+        Assert.Equal((5, 5, 12), (step.Segments[0].ToLevel, step.Segments[1].FromLevel, step.Segments[1].ToLevel));
+        Assert.Equal(part / 1 + (goal - part) / 2000, step.Hours, 3);
+        Assert.Equal([("smithing", 0, 12, 1e9)], rates.Asked);
+        // A blacklist only takes out its own actions.
+        PlanStep banned(string item) => new Planner(rates, Xp(), D(("ore", 1e9), ("pick", 1e9)), lists: new PlanLists(new HashSet<string>(), new HashSet<string> { item }))
+            .Run([new SkillLevelGoal("g", "smithing", 12, LevelMethod.Fastest, [])]).Steps[0];
+        Assert.Equal(["kit", "bar"], banned("something else").Segments.Select(x => x.RowId));
+        Assert.Equal(["bar"], banned("kit").Segments.Select(x => x.RowId));
+        // A way that stops short is carried on; without one, or for a night's plan, it finds its own.
+        Assert.Equal(["kit", "bar", "fastbar"], plan(new FakeRates { Way = [new("kit", part)] }).Segments.Select(x => x.RowId));
+        Assert.Equal(["bar", "fastbar"], plan(new FakeRates()).Segments.Select(x => x.RowId));
+        Assert.DoesNotContain("kit", plan(rates, overnight: true).Segments.Select(x => x.RowId));
+        Assert.DoesNotContain("kit", plan(rates, LevelMethod.XpPerHour).Segments.Select(x => x.RowId));
     }
 
     [Fact]

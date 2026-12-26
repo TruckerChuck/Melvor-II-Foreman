@@ -3,8 +3,10 @@ namespace Melvor.Calc.Planning;
 /// <summary>How a skill-level goal picks the action at each level.</summary>
 public enum LevelMethod
 {
-    /// <summary>The unlocked row with the most XP per hour (inputs taken as free).</summary>
+    /// <summary>The calculators' "Fastest way to level N" (<see cref="IPlanRates.Route"/>), so both say the same; where there is none, like <see cref="SelfSufficient"/>.</summary>
     Fastest,
+    /// <summary>The unlocked row with the most XP per hour, whatever its inputs take to get.</summary>
+    XpPerHour,
     /// <summary>The unlocked row with the most XP per hour of total time, counting the hours to get its inputs from scratch.</summary>
     SelfSufficient,
     /// <summary>The fastest of the rows the user picked (that are unlocked at that level).</summary>
@@ -250,6 +252,9 @@ public sealed record PlanFood(string ItemId, double Hp);
 /// <summary>A calculator row that produces an item.</summary>
 public sealed record PlanProducer(string Skill, string RowId);
 
+/// <summary>A stretch of a way to a level: the row to do until the skill has <see cref="ToXp"/>.</summary>
+public sealed record PlanLeg(string RowId, double ToXp);
+
 /// <summary>What the planner needs from the calculators and the rest of the tool.</summary>
 public interface IPlanRates
 {
@@ -262,6 +267,12 @@ public interface IPlanRates
 
     /// <summary>The skill's rows for a player with this XP (skill entity → XP): levels and unlocks follow it.</summary>
     IReadOnlyList<PlanRow> Rows(string skillKey, IReadOnlyDictionary<string, double> xp, IReadOnlyDictionary<string, string>? options = null);
+
+    /// <summary>
+    /// The fastest way to a level from this XP and bank, with the time to get what the bank is short of: which row, and the XP each
+    /// stretch stops at (empty: none known; it may end short of the level).
+    /// </summary>
+    IReadOnlyList<PlanLeg> Route(string skillKey, double xp, int to, IReadOnlyDictionary<string, double> bank) => [];
 
     /// <summary>Calculator rows that give this item.</summary>
     IReadOnlyList<PlanProducer> Producers(string itemId);

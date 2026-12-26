@@ -433,7 +433,8 @@ public sealed class Planner
         if (inputsFor is not null && step.Segments.Any(x => x.BankInputs == true) && step.Segments.Any(x => x.BankInputs == false))
         {
             double bankHours = step.Segments.Where(x => x.BankInputs == true).Sum(x => x.Hours);
-            if (bankHours >= 0.01) step.Notes.Add($"The bank's inputs last {bankHours:0.##} h; after that the inputs are got as sub-steps.");
+            step.Notes.RemoveAll(n => n.StartsWith(BankLasts, StringComparison.Ordinal));
+            if (bankHours >= 0.01) step.Notes.Add($"{BankLasts} {bankHours:0.##} h; after that the inputs are got as sub-steps.");
         }
     }
 
@@ -658,6 +659,8 @@ public sealed class Planner
 
     // ---- goals --------------------------------------------------------------------------------------------------
 
+    private const string BankLasts = "The bank's inputs last";
+
     private PlanStep SolveLevel(SkillLevelGoal g)
     {
         int target = Math.Clamp(g.Target, 1, LevelCap);
@@ -676,13 +679,26 @@ public sealed class Planner
             return step;
         }
         double goalXp = ExperienceTable.XpForLevel(target);
-        Func<PlanRow, double> score = g.Method == LevelMethod.SelfSufficient ? r => SelfSufficientScore(r, entity, goalXp) : r => r.XpPerHour;
-        RunSkill(step, g.Skill, new Stop.Xp(goalXp), (rows, prev) =>
+        // The calculators' own way first, stretch by stretch; whatever it leaves (or the blacklist rules out) is picked level by level.
+        if (g.Method == LevelMethod.Fastest && entity is not null && !_overnight && _sources is null or { Count: 0 } && _options is null or { Count: 0 })
+            foreach (var leg in _rates.Route(g.Skill, _xp.GetValueOrDefault(entity), target, _bank))
+            {
+                if (Math.Min(goalXp, leg.ToXp) is var until && until <= _xp.GetValueOrDefault(entity)) continue;
+                RunSkill(step, g.Skill, new Stop.Xp(until), (rows, prev) => Best(rows, prev, leg.RowId) ?? Best(rows, prev), g.Id);
+                if (!step.Reached) break;
+            }
+        if (step.Reached) RunSkill(step, g.Skill, new Stop.Xp(goalXp), (rows, prev) => Best(rows, prev), g.Id);
+        var variants = step.Segments.Where(x => x.Variant == PlanRow.NoPotion).Select(x => x.Name).Distinct().ToList();
+        if (variants.Count > 0) step.Notes.Add($"{Names(variants)}: faster in total time without the toolbelt's consumables (potions, tools…) than with them (made or from the bank).");
+        return step;
+
+        PlanRow? Best(IReadOnlyList<PlanRow> rows, PlanRow? prev, string? only = null)
         {
+            double Score(PlanRow r) => g.Method is LevelMethod.Fastest or LevelMethod.SelfSufficient ? SelfSufficientScore(r, entity, goalXp) : r.XpPerHour;
             // With and without the toolbelt's consumables: the setup that needs them must win clearly.
             var bare = rows.Where(r => r.Variant == PlanRow.NoPotion).Select(r => r.RowId).ToHashSet(StringComparer.Ordinal);
-            var scored = rows.Where(r => r.Unlocked && r.XpPerHour > 0 && (g.Method != LevelMethod.Chosen || chosen.Contains(r.RowId)))
-                .Select(r => (Row: r, Score: score(r) / (r.Variant is null && bare.Contains(r.RowId) ? ConsumableMargin : 1)))
+            var scored = rows.Where(r => r.Unlocked && r.XpPerHour > 0 && (g.Method != LevelMethod.Chosen || chosen.Contains(r.RowId)) && (only is null || r.RowId == only))
+                .Select(r => (Row: r, Score: Score(r) / (r.Variant is null && bare.Contains(r.RowId) ? ConsumableMargin : 1)))
                 .Where(x => x.Score > 0).ToList();
             var best = scored.Count == 0 ? default : scored.MaxBy(x => x.Score);
             // Overnight friendly: keep the action unless switching saves more than a switch is worth over the rest of the goal.
@@ -693,10 +709,7 @@ public sealed class Planner
                 if (rest / keep.Score - rest / best.Score < SwitchHours) return keep.Row;
             }
             return best.Row;
-        }, g.Id);
-        var variants = step.Segments.Where(x => x.Variant == PlanRow.NoPotion).Select(x => x.Name).Distinct().ToList();
-        if (variants.Count > 0) step.Notes.Add($"{Names(variants)}: faster in total time without the toolbelt's consumables (potions, tools…) than with them (made or from the bank).");
-        return step;
+        }
     }
 
     /// <summary>

@@ -210,6 +210,32 @@ public class NextMathTests
         Assert.Equal("weak", Assert.Single(NextMath.Route(_ => [weak, strong], 1, 0, 2, Thousand, Bank(NoBank, NoSource), first: r => r.Id == "strong" ? ("weak potion", 1000) : null).Legs).Row.Id);
     }
 
+    [Fact]
+    public void A_route_uses_what_it_made_on_the_way()
+    {
+        // Bars train fastest until lanterns open, which take bars: the ones smelted on the way are there for them.
+        var bars = Row("bar", 2000, gives: [Rate("bar", 100)]);
+        var lantern = Row("lantern", 5000, costs: [Rate("bar", 50)]);
+        var way = NextMath.Route(l => [At(bars, 1, l), At(lantern, 3, l)], 1, 0, 8, Thousand, Bank(NoBank, i => i == "bar" ? 0.01 : null));
+        Assert.Equal(["bar", "lantern"], way.Legs.Select(l => l.Row.Id));
+        Assert.Empty(way.Legs[1].Get);
+        Assert.Equal(1 + 1, way.Hours, 6);
+        Assert.Equal((2000, 7000), (way.Legs[0].ToXp, way.Legs[1].ToXp));
+    }
+
+    [Fact]
+    public void Making_the_materials_with_the_same_skill_trains_it_too()
+    {
+        // 100 pancakes an hour take 100 dough, mixed in an hour for 1,000 XP: 3,000 XP takes an hour of each, not an hour and a half.
+        var pancake = Row("pancake", 2000, costs: [Rate("dough", 100)], xpPer: 20);
+        var dough = new ItemWay(0.01, new Dictionary<string, double>()) { From = ("CookingRecipe", "dough"), Trains = ("cooking", 10) };
+        NextMath.Way way(string skill) => NextMath.Route(_ => [pancake], 1, 0, 4, Thousand, new Stock(NoBank, _ => dough) { Skill = skill });
+        Assert.Equal(2, way("cooking").Hours, 6);
+        Assert.Equal(3000, Assert.Single(way("cooking").Legs).ToXp, 6);
+        Assert.Equal(("CookingRecipe", "dough"), way("cooking").Legs[0].Get["dough"].Way!.From);
+        Assert.Equal(3, way("fishing").Hours, 6);
+    }
+
     private static Stock Empty() => Bank(NoBank, NoSource);
 
     private static RankPlan<string>? Rank(int needed, CalcRowDto[] rows, params RankTask<string>[] tasks) =>
