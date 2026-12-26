@@ -7,6 +7,7 @@ import { IconPicker, itemChoice } from "../components/IconPicker";
 import { enemyPickerOptions } from "../components/combat/enemyOptions";
 import { ItemIcon } from "../components/ItemIcon";
 import { ObjectRefChip } from "../components/ObjectRefChip";
+import { RunInGame } from "../components/RunInGame";
 import { JobProgress } from "../components/combat/JobProgress";
 import { useGameData } from "../data/GameDataContext";
 import { useNavigation } from "../data/Navigation";
@@ -368,6 +369,7 @@ function GoalTabView({
           </p>
         </div>
         <div className="planner-header-actions">
+          {!done ? <RunInGame title={name} roots={roots} goals={tab.goals} /> : null}
           {!done ? <PlannerViewToggle value={view} onChange={setView} /> : null}
           <Popover label="⋯" className="btn" data-help="planner.goalMenu" title="Goal actions">
             {(close) => (

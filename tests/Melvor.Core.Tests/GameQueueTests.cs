@@ -1,0 +1,104 @@
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using Melvor.Host.GameQueue;
+
+namespace Melvor.Core.Tests;
+
+/// <summary>The queue in the game, as far as it goes without the game: what is sent, and what is put into the game folder.</summary>
+public class GameQueueTests
+{
+    private static string Temp() => Directory.CreateTempSubdirectory("foreman-queue-").FullName;
+
+    [Fact]
+    public void The_built_queue_is_the_one_from_these_sources()
+    {
+        var root = new DirectoryInfo(AppContext.BaseDirectory);
+        while (root is not null && !Directory.Exists(Path.Combine(root.FullName, "mod", "ForemanQueue"))) root = root.Parent;
+        if (root is null) return; // the tests run away from the repository
+        var sources = Directory.GetFiles(Path.Combine(root.FullName, "mod", "ForemanQueue"), "*.cs").OrderBy(f => Path.GetFileName(f), StringComparer.Ordinal);
+        string all = string.Concat(sources.Select(File.ReadAllText)).Replace("\r", "", StringComparison.Ordinal);
+        string now = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(all))).ToLowerInvariant();
+        Assert.Equal(File.ReadAllText(Path.Combine(root.FullName, "src", "Melvor.Host", "GameQueue", "ForemanQueue.source.sha256")).Trim(), now);
+        Assert.NotNull(QueueView.Built());
+    }
+
+    [Fact]
+    public void A_plan_is_written_for_the_game_to_take()
+    {
+        string folder = Temp();
+        var view = new QueueView(null, null, folder);
+        Assert.Equal("unsupported", view.Get().State);
+        Assert.Null(view.Send(new QueueSendDto("Smithing 30", [new QueueStepDto("smithing", "MelvorBase:BronzeBar", "Bronze Bar", "xp", 5000, "MelvorBase:BronzeBar", "until level 20", 0.5, 40),
+            new QueueStepDto("smithing", "MelvorBase:BronzeDagger", "Bronze Dagger", "level", 30, Needs: [0])])));
+        using var sent = JsonDocument.Parse(File.ReadAllText(Path.Combine(folder, "queue.json")));
+        var steps = sent.RootElement.GetProperty("steps");
+        Assert.Equal(1, sent.RootElement.GetProperty("v").GetInt32());
+        Assert.True(sent.RootElement.GetProperty("start").GetBoolean());
+        Assert.Equal("MelvorBase:Smithing", steps[0].GetProperty("skill").GetString());
+        Assert.Equal(40, steps[0].GetProperty("makes").GetDouble());
+        Assert.Equal(0, steps[1].GetProperty("needs")[0].GetInt32());
+        // Every time a new one, so the game takes the same plan again.
+        string id = sent.RootElement.GetProperty("id").GetString()!;
+        view.Send(new QueueSendDto("Smithing 30", [new QueueStepDto("smithing", "a", "A", "out", 0)]));
+        Assert.DoesNotContain(id, File.ReadAllText(Path.Combine(folder, "queue.json")));
+        Directory.Delete(folder, true);
+    }
+
+    [Theory]
+    [InlineData("farming", "xp", 1, null)] // grows by itself: nothing to start
+    [InlineData("juggling", "xp", 1, null)]
+    [InlineData("smithing", "whenever", 1, null)]
+    [InlineData("smithing", "gain", 10, null)] // of what?
+    [InlineData("smithing", "xp", double.NaN, null)]
+    public void What_the_queue_cannot_do_is_not_sent(string skill, string stop, double amount, string? item)
+    {
+        string folder = Temp();
+        Assert.NotNull(new QueueView(null, null, folder).Send(new QueueSendDto("x", [new QueueStepDto(skill, "row", "Row", stop, amount, item)])));
+        Assert.Empty(Directory.GetFiles(folder));
+        Directory.Delete(folder, true);
+    }
+
+    [Fact]
+    public void It_says_how_the_queue_in_the_game_is_doing()
+    {
+        string folder = Temp();
+        File.WriteAllText(Path.Combine(folder, "status.json"),
+            $$"""{ "planId": "p1", "title": "Smithing 30", "state": "running", "text": "", "at": 1, "count": 4, "share": 0.5, "written": "{{DateTime.UtcNow:O}}" }""");
+        var now = new QueueView(null, null, folder).Get();
+        Assert.True(now.Playing);
+        Assert.Equal(("running", 1, 4, 0.5), (now.Doing!.State, now.Doing.At, now.Doing.Count, now.Doing.Share));
+        // Nothing heard for a while: the game is closed.
+        File.WriteAllText(Path.Combine(folder, "status.json"), """{ "planId": "p1", "state": "running", "written": "2026-01-01T00:00:00Z" }""");
+        Assert.False(new QueueView(null, null, folder).Get().Playing);
+        Directory.Delete(folder, true);
+    }
+
+    [Fact]
+    public void Another_mod_loader_is_left_alone()
+    {
+        string game = Temp(), data = Path.Combine(game, "data_GamesByMalcs.Melvor2_windows_x86_64"), start = Path.Combine(game, "override.cfg");
+        var queue = new QueueInstaller(game, [1, 2, 3]);
+        Assert.Equal("missing", queue.State());
+        Directory.CreateDirectory(data);
+        File.WriteAllText(Path.Combine(data, "GamesByMalcs.Melvor2.dll"), "game");
+        Assert.Equal("off", queue.State());
+        File.WriteAllText(start, "[dotnet]\nproject/assembly_name=\"SomeLoader\"\n");
+        Assert.Equal("other", queue.State());
+        Assert.NotNull(queue.TurnOn());
+        Assert.Null(queue.TurnOff());
+        Assert.Contains("SomeLoader", File.ReadAllText(start));
+        Directory.Delete(game, true);
+    }
+
+    [Theory]
+    [InlineData("System.Private.CoreLib.dll", true)]
+    [InlineData("coreclr.dll", true)]
+    [InlineData("hostfxr.dll", true)]
+    [InlineData("libclrjit.so", true)]
+    [InlineData("GamesByMalcs.Melvor2.dll", false)] // the game's own come from its own folder, always the current ones
+    [InlineData("GodotSharp.dll", false)]
+    [InlineData("steam_api64.dll", false)]
+    [InlineData("Serilog.dll", false)]
+    public void Only_the_runtime_is_copied(string file, bool copied) => Assert.Equal(copied, QueueInstaller.IsRuntime(file));
+}

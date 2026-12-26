@@ -19,6 +19,8 @@ public sealed class ToolHostOptions
 {
     /// <summary>The game install to load data from. Null starts the setup mode (only the folder settings).</summary>
     public string? GameDir { get; init; }
+    /// <summary>Where the queue in the game and the app leave each other files (null: the app's own folder; tests use another).</summary>
+    public string? QueueFolder { get; init; }
     public required string CacheRoot { get; init; }
     /// <summary>
     /// The player's game/save folders (Settings → Game &amp; save folders). Null (the CLI): no folder settings, and
@@ -133,6 +135,11 @@ public static class ToolHost
             NullIfEmpty(LiveView.StripRes(watcher?.Current?.Header.ActiveActionIcon)),
             o.AppVersion,
             CombatStyleOrNull(combat)));
+        // The queue in the game: whether it's on, what it does; turn it on or off; send it a plan.
+        var queue = new GameQueue.QueueView(o.GameDir, watcher, o.QueueFolder ?? GameQueue.QueueView.DefaultFolder);
+        api.MapGet("/queue", () => queue.Get());
+        api.MapPost("/queue/power", (GameQueue.QueuePowerDto req) => queue.Power(req.On) is { } error ? Results.BadRequest(new { error }) : Results.Ok(queue.Get()));
+        api.MapPost("/queue", (GameQueue.QueueSendDto req) => queue.Send(req) is { } error ? Results.BadRequest(new { error }) : Results.Ok(queue.Get()));
         // Update check against GitHub's latest release (cached; ?force=true asks again). The UI calls it only while
         // the "Check for updates" setting is on, so with it off the app makes no request to GitHub.
         api.MapGet("/update", (bool? force, CancellationToken ct) => updates.CheckAsync(force ?? false, ct));

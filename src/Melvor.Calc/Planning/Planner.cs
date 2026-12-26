@@ -426,7 +426,7 @@ public sealed class Planner
             if (stop is Stop.Technique tt && Math.Abs(target - _tech.GetValueOrDefault(tt.Id)) <= 1e-7 * Math.Max(1, target))
                 _tech[tt.Id] = Math.Max(_tech.GetValueOrDefault(tt.Id), target);
             AddSegment(step, new PlanSegment(skillKey, row.RowId, row.Name, level, Level(newXp), row.XpPerHour, hours, row.ActionsPerHour * hours,
-                bankInputs, row.Variant, Times(PlanSegment.Plus(row.Gives, row.Earns)!, hours), Times(row.Costs, hours), SwitchReason(step, skillKey, row, level, xp, bankInputs)) { LevelRequired = row.LevelRequired, Kept = row.Kept });
+                bankInputs, row.Variant, Times(PlanSegment.Plus(row.Gives, row.Earns)!, hours), Times(row.Costs, hours), SwitchReason(step, skillKey, row, level, xp, bankInputs)) { LevelRequired = row.LevelRequired, Kept = row.Kept, ToXp = newXp });
         }
         double endXp = _xp.GetValueOrDefault(entity);
         if (endXp != startXp) AddSkill(step, entity, startXp, endXp);
@@ -521,7 +521,7 @@ public sealed class Planner
             double hours = a.Hours + seg.Hours;
             into.Segments[i] = a with
             {
-                FromLevel = Math.Min(a.FromLevel, seg.FromLevel), ToLevel = Math.Max(a.ToLevel, seg.ToLevel), Hours = hours, Actions = a.Actions + seg.Actions,
+                FromLevel = Math.Min(a.FromLevel, seg.FromLevel), ToLevel = Math.Max(a.ToLevel, seg.ToLevel), ToXp = Math.Max(a.ToXp, seg.ToXp), Hours = hours, Actions = a.Actions + seg.Actions,
                 Gives = PlanSegment.Plus(a.Gives, seg.Gives), Costs = PlanSegment.Plus(a.Costs, seg.Costs),
                 XpPerHour = hours > 0 ? (a.XpPerHour * a.Hours + seg.XpPerHour * seg.Hours) / hours : seg.XpPerHour,
             };
@@ -642,7 +642,7 @@ public sealed class Planner
             double xpRate = hours > 0 ? (last.XpPerHour * last.Hours + seg.XpPerHour * seg.Hours) / hours : seg.XpPerHour;
             step.Segments[^1] = last with
             {
-                ToLevel = seg.ToLevel, Hours = hours, XpPerHour = xpRate, Actions = last.Actions + seg.Actions,
+                ToLevel = seg.ToLevel, ToXp = seg.ToXp, Hours = hours, XpPerHour = xpRate, Actions = last.Actions + seg.Actions,
                 BankInputs = last.Actions >= seg.Actions ? last.BankInputs : seg.BankInputs,
                 Gives = PlanSegment.Plus(last.Gives, seg.Gives), Costs = PlanSegment.Plus(last.Costs, seg.Costs),
             };

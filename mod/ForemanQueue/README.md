@@ -1,0 +1,30 @@
+# Foreman Queue
+
+The queue that runs inside Melvor Idle 2. Melvor II Foreman sends it a plan's steps ("Run in game"), and it does them one after another:
+start an action, stop it at its goal, start the next. It only starts and stops actions, the way clicking them does. It goes on while the game
+works out time away, and picks up where it was when a save is loaded.
+
+- **No game file is changed.** `override.cfg` (a file the engine looks for) names `ForemanQueue.dll`, which hands over to the game's own start
+  and then starts the queue beside it (`Boot.cs`). Turning it off deletes that file and the queue's folder.
+- **It never goes online**, and never opens the game's saves. It reads and writes only `%LOCALAPPDATA%\MelvorIIForeman\queue`.
+- **After a game update it stays out**: the game starts plain until Foreman has checked that everything the queue uses is still there.
+- **It has no cheats**: levels, materials, chances and time are the game's own.
+
+It isn't made or approved by Games by Malcs or Jagex.
+
+## Building
+
+It needs the game's own `GamesByMalcs.Melvor2.dll` and `GodotSharp.dll`, which don't belong in this repository, so CI can't build it. The built
+DLL is in `src/Melvor.Host/GameQueue/` and goes into the app from there. After a change here:
+
+```
+mod/ForemanQueue/build.sh "<game folder>/data_GamesByMalcs.Melvor2_windows_x86_64"
+```
+
+That builds it, copies the DLL and writes `ForemanQueue.source.sha256`, the fingerprint of these sources; a test fails when it doesn't match.
+Only names the game makes public are used (plus the two listed in `QueueInstaller.ByName`), nothing taken out of its code.
+
+## Credit
+
+`Skills.cs`, how each skill's action is found and started, is adapted from
+[Melvor Idle 2: Unofficial Action Queue](https://github.com/andreg1/melvor-2-unofficial-action-queue) by andreg1, MIT License (`LICENSE-andreg1.txt`).

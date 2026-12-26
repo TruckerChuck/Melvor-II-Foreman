@@ -326,6 +326,9 @@ public sealed record PlanSegment(string Skill, string RowId, string Name, int Fr
     /// <summary>The level its row opens at.</summary>
     public int LevelRequired { get; init; }
 
+    /// <summary>The skill's XP when it ends (it can be part way through a level).</summary>
+    public double ToXp { get; init; }
+
     /// <summary><see cref="PlanRow.Kept"/>.</summary>
     public double Kept { get; init; }
 

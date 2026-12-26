@@ -56,6 +56,9 @@ contract is `ui/src/api/types.ts` (mirrors the C# DTOs in `src/Melvor.Host/ApiMo
   git-ignored (copyrighted material).
 - **Help mode text lives only in `ui/src/help/en.json`** (see `ui/src/help/README.md`). When adding or changing a
   user-facing control, add a `data-help="<key>"` hook and its entry; `npm run build` fails on a hook without text.
+- **The queue in the game** (`mod/ForemanQueue`, its README) is built by hand against the game's own DLLs, which never go into the repo; its DLL
+  is checked in under `src/Melvor.Host/GameQueue`. After any change to its sources run its `build.sh`, or `GameQueueTests` fails. It must not
+  change a game file, go online, open a save, or do anything a click couldn't.
 - **Do not read or send `data/jwt.dat`** (the login token) — see save paths below.
 - **Do not grep across whole `/mnt/c` or `/mnt/z`.** Those mounts contain the entire Windows drive
   (game install, saves, everything). Greping them is prohibited: it is slow and noisy. Game data

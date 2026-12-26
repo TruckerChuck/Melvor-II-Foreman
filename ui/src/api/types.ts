@@ -1965,6 +1965,8 @@ export interface PlanSegment {
   levelRequired?: number;
   /** How often an action keeps its ingredients (0 to 1); `uses` has that counted. */
   kept?: number;
+  /** The skill's XP when it ends (it can be part way through a level). */
+  toXp?: number;
 }
 
 /**
@@ -2209,4 +2211,36 @@ export interface PlanTask {
   skill: ObjectRef;
   points: number;
   goals: PlanGoal[];
+}
+
+// ---------- the queue in the game ----------
+
+/**
+ * One thing for the queue in the game to do: a calculator's row (skill: its key), and when to stop: at an XP total ("xp"), at a level, when the
+ * bank has gained amount of item, after amount actions, or when the materials are out. until: the same in words.
+ */
+export interface QueueStep {
+  skill: string;
+  row: string;
+  name: string;
+  stop: "xp" | "level" | "gain" | "actions" | "out";
+  amount: number;
+  item?: string;
+  until?: string;
+  hours: number;
+  /** With "xp": also make this many of item, which a later step uses. */
+  makes?: number;
+  /** The earlier steps (by index) that get what this one uses. */
+  needs?: number[];
+}
+
+/**
+ * GET /api/queue. state: "on" (it starts with the game), "off", "updated" (the game changed since: off until turned on again), "old" (this app brings
+ * a newer one), "other" (another mod loader is there), "missing" or "unsupported" (no game folder). playing: the game runs with it right now.
+ */
+export interface GameQueueState {
+  state: "on" | "off" | "updated" | "old" | "other" | "missing" | "unsupported";
+  playing: boolean;
+  /** What the game last said; taken: it's the queue sent last. */
+  doing?: { state: "idle" | "running" | "paused" | "done"; title: string; text: string; at: number; count: number; share: number; character?: string; taken: boolean };
 }
