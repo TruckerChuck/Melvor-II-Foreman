@@ -14,6 +14,8 @@ works out time away, and picks up where it was when a save is loaded.
 - **It changes your gear only when the list says so**: a fight can carry a set, which goes on from your bank the way you would do it, with its attack
   style. A later fight without one gets back what you had on when the list was made. When you changed
   gear yourself since then, the list's goes back on too: Foreman only checked the fight in that.
+- **It only touches the game on the game's own tick.** The game works out time away on another thread than its window: whatever the window wants
+  (a new list, Pause, Skip) waits for the next tick. Stopping a fight halfway through one breaks that tick, and the game stays on its loading screen.
 - **It has no cheats**: levels, materials, chances and time are the game's own.
 
 It isn't made or approved by Games by Malcs or Jagex.

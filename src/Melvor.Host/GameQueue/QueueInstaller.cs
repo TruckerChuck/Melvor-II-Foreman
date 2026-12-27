@@ -37,8 +37,11 @@ internal sealed class QueueInstaller(string gameDir, byte[] queue)
     /// <summary>The version in the game folder (null: none).</summary>
     public Version? Installed => GameData is { } data && Path.Combine(Mine(data), Name + ".dll") is var f && File.Exists(f) ? VersionOf(File.ReadAllBytes(f)) : null;
 
-    /// <summary>The first queue that understands all this app sends. Raise it when a step says something new.</summary>
-    internal static readonly Version Needed = new(1, 1, 0);
+    /// <summary>
+    /// The first queue that understands all this app sends. Raise it when a step says something new. Before 1.2.2 a new list could stop the game
+    /// halfway through a tick while it worked out time away, and it then hung on that screen: those take no more lists.
+    /// </summary>
+    internal static readonly Version Needed = new(1, 2, 2);
 
     /// <summary>What the queue calls itself (Entry.Version), read without running it. 0.0 when it doesn't say.</summary>
     internal static Version VersionOf(byte[] dll)
