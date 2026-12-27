@@ -19,8 +19,8 @@ public sealed record AwayNowDto(string Name, string? Icon, string Activity, doub
     IReadOnlyList<AwayItemDto> Items, ObjectRefDto? OutOf, bool Deadly, string? Note = null, double? Runs = null,
     double? OutOfHave = null, double? OutOfNeed = null, bool Worn = false, double? PrayerHours = null);
 
-/// <summary>Something to leave running: what it brings over the whole time, and how long your materials last.</summary>
-public sealed record AwayRowDto(string Id, string Name, string? Icon, ObjectRefDto Skill, string SkillKey, int LevelRequired, double Hours, bool RunsOut, double Xp, double Gp);
+/// <summary>Something to leave running: what it brings over the whole time, how long your materials last, and how often it is done in an hour.</summary>
+public sealed record AwayRowDto(string Id, string Name, string? Icon, ObjectRefDto Skill, string SkillKey, int LevelRequired, double Hours, bool RunsOut, double Xp, double Gp, double ActionsPerHour);
 
 public sealed record AwayDto(double Hours, AwayNowDto? Now, IReadOnlyList<AwayRowDto> Best);
 
@@ -116,7 +116,7 @@ internal sealed class AwayView(Lookups lk, SaveWatcher? save, CalcView calc, Liv
                 double runs = Math.Min(hours, lasts);
                 if (runs < 0.05) continue;
                 list.Add(new AwayRowDto(r.Id, r.Name, r.Icon, SkillRef(entity), key, r.LevelRequired, runs, runs < hours - 0.01,
-                    NextMath.Value(r, "xp") * runs, NextMath.Profit(r, i => MoneyView.SellGp(lk.Data, i)) * runs));
+                    NextMath.Value(r, "xp") * runs, NextMath.Profit(r, i => MoneyView.SellGp(lk.Data, i)) * runs, NextMath.ActionsPerHour(r)));
             }
         return list.OrderByDescending(x => skill is null ? x.Gp : x.Xp).Take(Shown).ToList();
     }

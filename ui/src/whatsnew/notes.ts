@@ -21,10 +21,20 @@ export interface WhatsNew {
 }
 
 export const WHATS_NEW: WhatsNew = {
-  version: "1.7.3",
-  title: "Melvor II Foreman 1.7.3",
-  intro: "Run in game can fight now, and it doesn't leave you standing.",
+  version: "1.8.0",
+  title: "Melvor II Foreman 1.8.0",
+  intro: "Your whole plan in one go, with Slayer and dungeons in between.",
   sections: [
+    {
+      heading: "New in 1.8.0",
+      items: [
+        "Run it all in game, at the top of the Planner: sends all your goals in one list, one after the other. Add Slayer tasks, dungeon runs or something for money (for as many hours as you like) and move them where you want them.",
+        "It remembers what your game did of the list. Change it halfway and send it again: finished Slayer tasks aren't done twice.",
+        "A list trains in the order the plan counts on, and uses its materials for what they were meant for. Before, some goals took longer than Foreman said, 15% in the worst test.",
+        "Things you haven't unlocked in Astrology yet, like Astral Jewellery, no longer show as open or end up in a plan.",
+        "What you have to buy yourself includes a little spare, so the last step doesn't run short.",
+      ],
+    },
     {
       heading: "New in 1.7.3",
       items: [

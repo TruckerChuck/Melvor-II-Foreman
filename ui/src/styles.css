@@ -9633,6 +9633,16 @@ button.sync-badge:focus-visible,
 .queue-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .queue-modal .queue-row .select { width: auto; max-width: 100%; }
 .queue-then { opacity: .75; }
+.queue-steps--then { list-style: none; padding-left: 8px; }
+.queue-list { margin: 0; padding: 0; list-style: none; max-height: 46vh; overflow: auto; }
+.queue-list > li { display: grid; grid-template-columns: 20px minmax(0, 1fr) auto 32px; align-items: center; gap: 10px; padding: 8px 4px 8px 0; border-top: 1px solid var(--border); }
+.queue-list > li:first-child { border-top: 0; }
+.queue-list > li.is-off .queue-list-name { opacity: .6; }
+.queue-list-main { display: grid; gap: 4px; }
+.queue-list-name { font-weight: 600; }
+.queue-list-why { color: var(--warn, #e0a030); font-size: .92em; }
+.queue-list-steps summary { cursor: pointer; color: var(--text-muted); font-size: .92em; }
+.queue-list-steps ol { margin: 4px 0 0; padding-left: 22px; }
 .queue-foes { margin: 6px 0 0; padding: 0; list-style: none; display: grid; gap: 4px; }
 .queue-foes li { display: flex; align-items: center; gap: 6px; }
 .csim-in-game { margin-top: 8px; }

@@ -80,7 +80,38 @@ public sealed class GameData : IDisposable
         if (root.TryGetProperty("EntityConfig", out var ec) && ec.ValueKind == JsonValueKind.Object)
             foreach (var p in ec.EnumerateObject())
                 Add(new GameObject(Qualify(ns, p.Name), EntityConfigType, p.Value));
+        AskWhatTheCategoryAsks();
     }
+
+    private readonly HashSet<(string Type, string Id)> _asked = [];
+
+    /// <summary>
+    /// The game locks a whole category of recipes with the category's own Requirements (Astral Jewellery waits for an Astrology node), which the
+    /// recipes don't repeat. So they get them here, once, for everything that asks what a recipe needs. Levels are left out: each recipe has its own.
+    /// </summary>
+    private void AskWhatTheCategoryAsks()
+    {
+        var locks = new Dictionary<string, List<JsonElement>>(StringComparer.Ordinal);
+        foreach (var c in OfType("RecipeCategory"))
+            if (Asks(c).Where(r => !(r.TryGetProperty("Type", out var t) && t.GetString() == "MelvorBase:Level")).ToList() is { Count: > 0 } asks) locks[c.Id] = asks;
+        if (locks.Count == 0) return;
+        foreach (var (type, list) in _byType)
+            for (int i = 0; i < list.Count; i++)
+            {
+                var o = list[i];
+                if (!o.Json.TryGetProperty("Category", out var c) || c.ValueKind != JsonValueKind.String || !locks.TryGetValue(c.GetString()!, out var asks) || !_asked.Add((type, o.Id))) continue;
+                var own = Asks(o).ToList();
+                var json = o.Json.EnumerateObject().Where(p => p.Name != "Requirements").ToDictionary(p => p.Name, p => p.Value, StringComparer.Ordinal);
+                json["Requirements"] = JsonSerializer.SerializeToElement(own.Concat(asks.Where(a => own.All(r => r.GetRawText() != a.GetRawText()))));
+                var full = o with { Json = JsonSerializer.SerializeToElement(json) };
+                list[i] = _byTypeId[(type, o.Id)] = full;
+                var same = _byId[o.Id];
+                same[same.IndexOf(o)] = full;
+            }
+    }
+
+    private static IEnumerable<JsonElement> Asks(GameObject o) =>
+        o.Json.TryGetProperty("Requirements", out var r) && r.ValueKind == JsonValueKind.Array ? r.EnumerateArray() : [];
 
     public static string Qualify(string ns, string id) => id.Contains(':') ? id : $"{ns}:{id}";
 
