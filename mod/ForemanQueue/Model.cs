@@ -47,13 +47,15 @@ public sealed class Progress
     public string PlanId { get; set; } = "";
     public bool Running { get; set; }
     public int At { get; set; }
+    /// <summary>You died in this plan: what can hurt is left out from then on, until you press Start again.</summary>
+    public bool Died { get; set; }
     /// <summary>What it is doing: the step at At, and on top of it what that one ran out of. The last is the one at hand.</summary>
     public List<Job> Jobs { get; set; } = [];
     /// <summary>How each step before At ended (null: reached; else why not).</summary>
     public List<string?> Ended { get; set; } = [];
     /// <summary>The save this belongs to.</summary>
     public DateTime Saved { get; set; }
-    public Progress Copy() => new() { PlanId = PlanId, Running = Running, At = At, Jobs = [.. Jobs.Select(j => j.Copy())], Ended = [.. Ended], Saved = Saved };
+    public Progress Copy() => new() { PlanId = PlanId, Running = Running, At = At, Died = Died, Jobs = [.. Jobs.Select(j => j.Copy())], Ended = [.. Ended], Saved = Saved };
 }
 
 /// <summary>A step being done, wholly or (Part) a little more of it for a later one.</summary>

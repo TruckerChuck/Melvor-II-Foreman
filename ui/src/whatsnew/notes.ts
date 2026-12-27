@@ -21,10 +21,19 @@ export interface WhatsNew {
 }
 
 export const WHATS_NEW: WhatsNew = {
-  version: "1.6.0",
-  title: "Melvor II Foreman 1.6.0",
+  version: "1.6.1",
+  title: "Melvor II Foreman 1.6.1",
   intro: "The game can do your plan by itself.",
   sections: [
+    {
+      heading: "Fixed in 1.6.1",
+      tone: "hotfix",
+      items: [
+        "Update the queue in your game: close the game, then Run in game, Update the queue. Until then, don't leave Thieving or Agility steps running with the game closed.",
+        "If a step killed you while the game was closed, the queue started it again, and each death can cost an item. Now a step that kills you is over, and anything else that can hurt is left out.",
+        "When you're out of food it stops a step that hurts before you die, and goes on with the next one.",
+      ],
+    },
     {
       heading: "New in 1.6.0: Run in game",
       items: [
