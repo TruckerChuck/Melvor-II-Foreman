@@ -39,9 +39,10 @@ internal sealed class QueueInstaller(string gameDir, byte[] queue)
 
     /// <summary>
     /// The first queue that understands all this app sends. Raise it when a step says something new. Before 1.2.2 a new list could stop the game
-    /// halfway through a tick while it worked out time away, and it then hung on that screen: those take no more lists.
+    /// halfway through a tick while it worked out time away, and it then hung on that screen; before 1.2.3 "30 times" counted every step of a craft
+    /// and never a lap. Those take no more lists.
     /// </summary>
-    internal static readonly Version Needed = new(1, 2, 2);
+    internal static readonly Version Needed = new(1, 2, 3);
 
     /// <summary>What the queue calls itself (Entry.Version), read without running it. 0.0 when it doesn't say.</summary>
     internal static Version VersionOf(byte[] dll)
@@ -128,7 +129,8 @@ internal sealed class QueueInstaller(string gameDir, byte[] queue)
     /// <summary>What the queue finds by name while it runs.</summary>
     private static readonly (string Type, string Member)[] ByName =
     [
-        ("GodotPlugins.Game.Main", "InitializeFromGameProject"), ("GamesByMalcs.Melvor2.Game", "<TickingEntities>k__BackingField"), ("GamesByMalcs.Melvor2.Game", "get_EventBus"),
+        ("GodotPlugins.Game.Main", "InitializeFromGameProject"), ("GamesByMalcs.Melvor2.Game", "<TickingEntities>k__BackingField"), ("GamesByMalcs.Melvor2.Components.CraftingAction.CraftingActionComponent`2", "add_RecipeCreated"),
+        ("GamesByMalcs.Melvor2.Components.CraftingAction.CraftingRecipeCreatedEventArgs`1", "get_IsSuccess"),
     ];
 
     /// <summary>What the queue uses of the game and the engine that this version doesn't have (empty: it fits).</summary>

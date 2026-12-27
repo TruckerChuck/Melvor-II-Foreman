@@ -17,7 +17,6 @@ using GamesByMalcs.Melvor2.Entities;
 using GamesByMalcs.Melvor2.Entities.Agility;
 using GamesByMalcs.Melvor2.Entities.Combat;
 using GamesByMalcs.Melvor2.Entities.Thieving;
-using GamesByMalcs.Melvor2.EventBus;
 using GamesByMalcs.Melvor2.Localization;
 using Godot;
 
@@ -34,7 +33,6 @@ public sealed class Runner
 {
     private readonly object _lock = new();
     private Game? _game;
-    private EventChannel<ActionPerformedEventArgs>? _performed;
     private Plan? _plan;
     private Progress _now = new();
     private Live? _live;
@@ -83,11 +81,8 @@ public sealed class Runner
             if (typeof(Game).GetField("<TickingEntities>k__BackingField", BindingFlags.Instance | BindingFlags.NonPublic) is not { } field
                 || field.GetValue(game) is not List<ITickingEntity> ticking)
                 throw new InvalidOperationException("this game version works differently (no list of what ticks)");
-            if (typeof(Game).GetProperty("EventBus", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public)?.GetValue(game) is not GameEventBus bus)
-                throw new InvalidOperationException("this game version works differently (no action events)");
             // A new list, not a change to the old one: the game may be going through it right now.
             field.SetValue(game, new List<ITickingEntity>(ticking) { new Ticker(this) });
-            (_performed = bus.ActionPerformed).Subscribe(OnPerformed);
             _game = game;
             Listen(true);
             Say("idle", "");
@@ -98,9 +93,8 @@ public sealed class Runner
     {
         lock (_lock)
         {
-            _performed?.Unsubscribe(OnPerformed);
             Listen(false);
-            (_performed, _game, _plan, _live, _after, _stop, _now, _share) = (null, null, null, null, null, null, new Progress(), 0);
+            (_game, _plan, _live, _after, _stop, _now, _share) = (null, null, null, null, null, new Progress(), 0);
             Say("idle", "");
         }
     }
@@ -360,6 +354,7 @@ public sealed class Runner
     private CombatActionComponent? _fights;
     private ThievingActionComponent? _thieving;
     private AgilityActionComponent? _agility;
+    private readonly List<(SkillActions Actions, EventHandler<EventArgs> Tell)> _counted = [];
 
     /// <summary>Dying costs an item, so a step that killed you is over, and so are the others that can hurt. And what counts in a fight.</summary>
     private void Listen(bool on)
@@ -374,6 +369,8 @@ public sealed class Runner
                 if (_combat.SlayerTasks is { } t) t.TaskCompleted -= OnTask;
                 _combat = null;
             }
+            foreach (var (actions, tell) in _counted) actions.Finished(tell, false);
+            _counted.Clear();
             if (_thieving is not null) _thieving.Died -= OnDied;
             if (_agility is not null) _agility.Died -= OnDied;
             (_fights, _thieving, _agility) = (null, null, null);
@@ -386,6 +383,15 @@ public sealed class Runner
             _combat.Areas.DungeonCompleted += OnRun;
             if (_combat.SlayerTasks is { } tasks) tasks.TaskCompleted += OnTask;
         }
+        foreach (var entity in _game!.Entities.GetAllObjects())
+            foreach (var skill in entity.Components.Values.OfType<ActionComponent>())
+                if (SkillActions.For(skill, entity) is { } actions and not Fights)
+                {
+                    // Not by the event's sender: some skills send it from a part of theirs.
+                    EventHandler<EventArgs> tell = (_, e) => { if (actions.Counts(e)) OnFinished(skill); };
+                    actions.Finished(tell, true);
+                    _counted.Add((actions, tell));
+                }
         foreach (var c in _game!.Entities.GetAllObjects().SelectMany(e => e.Components.Values))
             if (c is CombatActionComponent f) (_fights = f).PlayerDied += OnDied;
             else if (c is ThievingActionComponent t) (_thieving = t).Died += OnDied;
@@ -507,10 +513,10 @@ public sealed class Runner
         return null;
     }
 
-    private void OnPerformed(object? sender, ActionPerformedEventArgs e)
+    /// <summary>One more finished: a whole item, lap or catch, the way Foreman counts them, not every step or try on the way there.</summary>
+    private void OnFinished(ActionComponent skill)
     {
-        if (e.IsSubAction || _live is { Actions: Fights }) return;
-        lock (_lock) if (_now is { Running: true, Jobs: [.., { Begun: true } job] } && ReferenceEquals(sender, _live?.Skill)) job.Actions++;
+        lock (_lock) if (_now is { Running: true, Jobs: [.., { Begun: true } job] } && ReferenceEquals(skill, _live?.Skill)) job.Actions++;
     }
 
     private void Say(string state, string text)

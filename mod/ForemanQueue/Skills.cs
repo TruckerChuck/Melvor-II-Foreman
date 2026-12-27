@@ -10,6 +10,7 @@ using GamesByMalcs.Melvor2.Entities;
 using GamesByMalcs.Melvor2.Entities.Agility;
 using GamesByMalcs.Melvor2.Entities.Astrology;
 using GamesByMalcs.Melvor2.Entities.Combat;
+using GamesByMalcs.Melvor2.Entities.Cooking;
 using GamesByMalcs.Melvor2.Entities.Fishing;
 using GamesByMalcs.Melvor2.Entities.Hunting;
 using GamesByMalcs.Melvor2.Entities.Mining;
@@ -27,6 +28,13 @@ internal abstract class SkillActions
     public abstract void Start(object target);
     public virtual bool IsOn(object target) => ReferenceEquals(Current, target);
     public virtual bool Same(object a, object b) => ReferenceEquals(a, b);
+    /// <summary>
+    /// Hears about each one that is finished (or no more). Not the game's ActionPerformed: that comes for every step of a craft, every try
+    /// at an animal, and for each obstacle of a course but never for a lap.
+    /// </summary>
+    public virtual void Finished(EventHandler<EventArgs> tell, bool on) { }
+    /// <summary>Whether that one counts: a rock that only took a hit doesn't, nor a brew that failed.</summary>
+    public virtual bool Counts(EventArgs e) => true;
 
     public static SkillActions? For(ActionComponent c, GameEntity entity) => c switch
     {
@@ -44,6 +52,7 @@ internal abstract class SkillActions
     private sealed class Woodcutting(WoodcuttingActionComponent c) : SkillActions
     {
         protected override object? Find(string row) => c.Trees.Values.FirstOrDefault(t => t.Recipe.Id == row);
+        public override void Finished(EventHandler<EventArgs> tell, bool on) { if (on) c.TreeCut += tell.Invoke; else c.TreeCut -= tell.Invoke; }
         public override object? Current => c.CuttingTree;
         public override void Start(object t) => c.SelectTree((WoodcuttingTree)t);
     }
@@ -51,6 +60,8 @@ internal abstract class SkillActions
     private sealed class Mining(MiningActionComponent c) : SkillActions
     {
         protected override object? Find(string row) => c.Rocks.Values.FirstOrDefault(r => r.Recipe.Id == row);
+        public override void Finished(EventHandler<EventArgs> tell, bool on) { if (on) c.RockMined += tell.Invoke; else c.RockMined -= tell.Invoke; }
+        public override bool Counts(EventArgs e) => e is RockMinedEventArgs { WasBroken: true };
         public override object? Current => c.CurrentRock;
         public override void Start(object t) => c.SelectRock((MiningRock)t);
     }
@@ -58,6 +69,7 @@ internal abstract class SkillActions
     private sealed class Fishing(FishingActionComponent c) : SkillActions
     {
         protected override object? Find(string row) => c.Recipes.Values.FirstOrDefault(r => r.Recipe.Id == row);
+        public override void Finished(EventHandler<EventArgs> tell, bool on) { if (on) c.RecipeFished += tell.Invoke; else c.RecipeFished -= tell.Invoke; }
         public override object? Current => c.CurrentRecipe;
         public override void Start(object t)
         {
@@ -70,6 +82,7 @@ internal abstract class SkillActions
     private sealed class Thieving(ThievingActionComponent c) : SkillActions
     {
         protected override object? Find(string row) => c.ActiveRecipes.Values.FirstOrDefault(r => r.Recipe.Id == row);
+        public override void Finished(EventHandler<EventArgs> tell, bool on) { if (on) c.ThievingActionComplete += tell.Invoke; else c.ThievingActionComplete -= tell.Invoke; }
         public override object? Current => c.CurrentRecipe;
         public override void Start(object t) => c.TryStartActiveRecipe((ActiveThievingRecipe)t);
     }
@@ -83,6 +96,7 @@ internal abstract class SkillActions
             string course = cut < 0 ? row : row[..cut], path = cut < 0 ? "" : row[(cut + 1)..];
             return c.Courses.Values.FirstOrDefault(x => x.Course.Id == course)?.ActivePaths.Values.FirstOrDefault(p => path == "" || p.Path.Id == path || p.Path.LocalId == path);
         }
+        public override void Finished(EventHandler<EventArgs> tell, bool on) { if (on) c.CourseCompleted += tell.Invoke; else c.CourseCompleted -= tell.Invoke; }
         public override object? Current => c.CurrentPath;
         public override void Start(object t)
         {
@@ -95,6 +109,7 @@ internal abstract class SkillActions
     private sealed class Hunting(HuntingActionComponent c) : SkillActions
     {
         protected override object? Find(string row) => c.Animals.Values.FirstOrDefault(a => a.Animal.Id == row);
+        public override void Finished(EventHandler<EventArgs> tell, bool on) { if (on) c.AnimalTrapped += tell.Invoke; else c.AnimalTrapped -= tell.Invoke; }
         public override object? Current => c.CurrentAnimal;
         public override void Start(object t)
         {
@@ -108,6 +123,7 @@ internal abstract class SkillActions
     private sealed class Astrology(AstrologyActionComponent c) : SkillActions
     {
         protected override object? Find(string row) => c.ActiveConstellations.Values.FirstOrDefault(x => x.Constellation.Id == row);
+        public override void Finished(EventHandler<EventArgs> tell, bool on) { if (on) c.ConstellationStudied += tell.Invoke; else c.ConstellationStudied -= tell.Invoke; }
         public override object? Current => c.StudiedConstellation;
         public override void Start(object t) => c.StudyConstellation((ActiveAstrologyConstellation)t);
     }
@@ -127,6 +143,16 @@ internal abstract class SkillActions
 
         protected override object? Find(string row) =>
             (type.GetProperty("ActiveRecipes", Public)?.GetValue(c) as IDictionary)?.Values.OfType<IActiveCraftingRecipe>().FirstOrDefault(r => r.Recipe.Id == row);
+        public override void Finished(EventHandler<EventArgs> tell, bool on)
+        {
+            // The skills are types of their own, each with its own kind of event.
+            var made = type.GetEvent("RecipeCreated", Public)!;
+            var handler = Delegate.CreateDelegate(made.EventHandlerType!, tell.Target, tell.Method);
+            if (on) made.AddEventHandler(c, handler); else made.RemoveEventHandler(c, handler);
+        }
+        private PropertyInfo? _success;
+        /// <summary>Burnt food is still a cook, for the guild's tasks and for Foreman.</summary>
+        public override bool Counts(EventArgs e) => c is CookingActionComponent || (_success ??= e.GetType().GetProperty("IsSuccess", Public))?.GetValue(e) is not false;
         public override object? Current => type.GetProperty("CreatingRecipe", Public)?.GetValue(c);
         public override void Start(object t)
         {
