@@ -3,8 +3,8 @@ import { api } from "../api/client";
 import type { UpdateInfo } from "../api/types";
 
 const CHECK_KEY = "melvor-calc.checkUpdates";
-/** The host caches GitHub's answer for 6 h too; this only picks up a release made while the app stays open. */
-const RECHECK_MS = 6 * 60 * 60 * 1000;
+/** A release made while the app stays open: the strip at the top offers it. The host answers from its cache for 10 minutes. */
+const RECHECK_MS = 15 * 60 * 1000;
 
 /** "Check for updates" setting: on unless turned off. Off means the app never contacts GitHub. */
 export function loadCheckUpdates(): boolean {

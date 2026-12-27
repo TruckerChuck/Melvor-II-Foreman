@@ -18,7 +18,7 @@ const NIGHT = 8;
 
 const WHY_OFF: Partial<Record<GameQueueState["state"], string>> = {
   updated: "The game was updated, so the queue turned itself off. Turning it on again checks it against the new version first.",
-  old: "This version of the app brings a newer queue. Close the game, then update it.",
+  old: "This version of the app needs a newer queue. Close the game, then update it.",
   other: "Another mod loader is in your game folder. Only one can start the game, so take that one out first.",
   missing: "The game's files aren't where they should be. Check the game folder under Paths.",
   unsupported: "The game folder wasn't found. Set it under Paths.",
@@ -273,7 +273,7 @@ function QueueDialog({ title, steps: own, fight = false, children, onClose }: { 
       .finally(() => setBusy(false));
   };
   const state = queue?.state;
-  const on = state === "on";
+  const on = state === "on" || state === "older";
   const canTurnOn = state === "off" || state === "updated" || state === "old";
   const hours = own.reduce((h, s) => h + s.hours, 0);
   return (
@@ -319,6 +319,7 @@ function QueueDialog({ title, steps: own, fight = false, children, onClose }: { 
             </ol>
           ) : null}
           {own.length > 0 && !fight ? <p className="live-sub">About {formatHours(hours)}. If a step runs a little short of materials, it goes back for more.</p> : null}
+          {state === "older" ? <p className="live-sub">There's a newer queue for your game. This one works too: update it some time when the game is closed.</p> : null}
           {sent ? (
             <p className="queue-sent" role="status">
               {queue?.playing ? "Sent. It's running in the game now." : "Sent. It starts as soon as you open the game (restart it once if it's open)."}
@@ -335,6 +336,11 @@ function QueueDialog({ title, steps: own, fight = false, children, onClose }: { 
           {on || state === "updated" || state === "old" ? (
             <button type="button" className="btn btn--ghost" data-help="planner.queueOff" disabled={busy} onClick={() => act(() => api.gameQueuePower(false), () => setSent(false))}>
               Take the queue out of the game
+            </button>
+          ) : null}
+          {state === "older" && !queue?.playing ? (
+            <button type="button" className="btn" disabled={busy} onClick={() => act(() => api.gameQueuePower(true))}>
+              Update the queue
             </button>
           ) : null}
           {canTurnOn ? (

@@ -106,6 +106,14 @@ public class GameQueueTests
     }
 
     [Fact]
+    public void A_queue_says_which_one_it_is()
+    {
+        // One in the game that's a little older still takes plans, so you don't have to close the game for every update.
+        Assert.True(QueueInstaller.VersionOf(QueueView.Built()!) >= QueueInstaller.Needed);
+        Assert.Equal(new Version(0, 0), QueueInstaller.VersionOf([1, 2, 3]));
+    }
+
+    [Fact]
     public void Another_mod_loader_is_left_alone()
     {
         string game = Temp(), data = Path.Combine(game, "data_GamesByMalcs.Melvor2_windows_x86_64"), start = Path.Combine(game, "override.cfg");
