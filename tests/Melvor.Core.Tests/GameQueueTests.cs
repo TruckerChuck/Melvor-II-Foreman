@@ -149,8 +149,8 @@ public class GameQueueTests
     {
         // One in the game that's a little older still takes plans, so you don't have to close the game for every update.
         Assert.True(QueueInstaller.VersionOf(QueueView.Built()!) >= QueueInstaller.Needed);
-        // 1.2.1 could leave the game stuck on its loading screen when a new list came in: it takes no more of them.
-        Assert.True(QueueInstaller.Needed > new Version(1, 2, 1));
+        // 1.2.1 could leave the game stuck on its loading screen when a new list came in, 1.2.2 counted "30 times" wrong: they take no more lists.
+        Assert.True(QueueInstaller.Needed > new Version(1, 2, 2));
         Assert.Equal(new Version(0, 0), QueueInstaller.VersionOf([1, 2, 3]));
     }
 

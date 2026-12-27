@@ -21,15 +21,16 @@ export interface WhatsNew {
 }
 
 export const WHATS_NEW: WhatsNew = {
-  version: "1.9.2",
-  title: "Melvor II Foreman 1.9.2",
+  version: "1.9.3",
+  title: "Melvor II Foreman 1.9.3",
   intro: "Your whole plan in one go, with Slayer and dungeons in between.",
   sections: [
     {
-      heading: "Fixed in 1.9.2",
+      heading: "Fixed in 1.9.3",
       tone: "hotfix",
       items: [
-        "With a new list waiting, the game could get stuck on Loading Offline Progress when you opened it. That was the queue's fault, and it's fixed.",
+        "A step that says 30 times now does 30 whole ones. Before, the queue counted every step of a craft, so guild tasks fell short: 58 times made 12 Chainmail Vambraces in a test. It never counted Agility laps at all, so a course went on until its tickets were gone.",
+        "With a new list waiting, the game could get stuck on Loading Offline Progress when you opened it. That was the queue's fault, and it's fixed (1.9.2).",
         "Update the queue in your game before you send another list: close the game, then press Update the queue in a Run in game window. Stuck on that screen right now? End the game in Task Manager, so it doesn't save over your time away.",
       ],
     },
