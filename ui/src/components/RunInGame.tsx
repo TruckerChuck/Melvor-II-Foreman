@@ -276,6 +276,9 @@ function QueueDialog({ title, steps: own, fight = false, children, onClose }: { 
   const on = state === "on" || state === "older";
   const canTurnOn = state === "off" || state === "updated" || state === "old";
   const hours = own.reduce((h, s) => h + s.hours, 0);
+  const there = inGame(queue, title);
+  // What's in the game already doesn't have to be sent: only to change it.
+  const replaces = sent || there === "running" || there === "paused";
   return (
     <div className="modal-backdrop" onMouseDown={onClose}>
       <div className="modal queue-modal" role="dialog" aria-modal="true" aria-labelledby="queue-title" onMouseDown={(e) => e.stopPropagation()}>
@@ -302,6 +305,7 @@ function QueueDialog({ title, steps: own, fight = false, children, onClose }: { 
           ) : state && !on ? (
             <p>{WHY_OFF[state]}</p>
           ) : null}
+          {on && !sent && there ? <InGame there={there} doing={queue!.doing!} playing={queue!.playing} /> : null}
           {children}
           {own.length > 0 ? (
             <ThenPicker then={then} options={options.value} error={options.error} fight={fight} onPick={(t) => (setPicked(t), saveThen(t), setSent(false))} />
@@ -325,7 +329,6 @@ function QueueDialog({ title, steps: own, fight = false, children, onClose }: { 
               {queue?.playing ? "Sent. It's running in the game now." : "Sent. It starts as soon as you open the game (restart it once if it's open)."}
             </p>
           ) : null}
-          {on && queue?.doing?.taken && queue.doing.state !== "idle" ? <Doing doing={queue.doing} /> : null}
           {error ? (
             <p className="queue-error" role="alert">
               {error}
@@ -351,11 +354,12 @@ function QueueDialog({ title, steps: own, fight = false, children, onClose }: { 
           {on ? (
             <button
               type="button"
-              className="btn btn--primary"
+              className={replaces ? "btn" : "btn btn--primary"}
+              title={replaces ? "Only needed to change it: sends this list in place of the one in the game" : undefined}
               disabled={busy || steps.length === 0 || (!options.value && !options.error)}
               onClick={() => act(() => api.gameQueueSend({ title, steps, keepGoing: true }), () => setSent(true))}
             >
-              {sent ? "Send again" : "Start in game"}
+              {replaces ? "Replace the list" : "Start in game"}
             </button>
           ) : null}
         </footer>
@@ -364,13 +368,40 @@ function QueueDialog({ title, steps: own, fight = false, children, onClose }: { 
   );
 }
 
-function Doing({ doing }: { doing: NonNullable<GameQueueState["doing"]> }) {
-  const at = Math.min(doing.at + 1, doing.count);
-  const now = doing.then ? `all done, now ${doing.then}` : doing.state === "done" ? "all done" : `step ${at} of ${doing.count}, ${Math.floor(doing.share * 100)}%`;
+/** What the queue in the game has now: this very plan, going or paused, another one, or nothing that starting this would end. */
+type InGameNow = "running" | "paused" | "waiting" | "other";
+
+function inGame(queue: GameQueueState | undefined, title: string): InGameNow | undefined {
+  const doing = queue?.doing;
+  if (!doing) return undefined;
+  // Sent, but the game hasn't been open since: what it says is about the plan before.
+  if (!doing.taken) return "waiting";
+  if (doing.state !== "running" && doing.state !== "paused") return undefined;
+  return doing.title === title && !doing.then ? doing.state : "other";
+}
+
+function InGame({ there, doing, playing }: { there: InGameNow; doing: NonNullable<GameQueueState["doing"]>; playing: boolean }) {
+  const step = `step ${Math.min(doing.at + 1, doing.count)} of ${doing.count}${doing.share > 0 ? ` (${Math.floor(doing.share * 100)}% of it done)` : ""}`;
+  if (there === "waiting") return <p className="live-sub">A list you sent is waiting for the game to open. Starting this one takes its place.</p>;
+  if (there === "other")
+    return (
+      <p className="live-sub">
+        Your game is on {doing.then ? `${doing.then}, after ${doing.title}` : `${doing.title}, ${step}`}. Starting this takes its place.
+      </p>
+    );
   return (
-    <p className="live-sub">
-      In the game: {doing.title}, {now}
-      {doing.state === "paused" ? ` (${doing.text.replace(/\.$/, "").toLowerCase() || "paused"})` : ""}.
-    </p>
+    <div className="queue-there" role="status">
+      <p>
+        <strong>{there === "paused" ? "Already in your game, paused" : playing ? "Already running in your game" : "Already in your game"}</strong>: {step}.
+      </p>
+      <p className="live-sub">
+        {there === "paused"
+          ? `${playing ? "Press" : "Open the game and press"} Start on the box in the game to go on.`
+          : playing
+            ? "There's nothing you need to press."
+            : "It goes on while the game is closed, and by itself when you open it."}{" "}
+        Replace the list only to change something, like what comes when it's done.
+      </p>
+    </div>
   );
 }
