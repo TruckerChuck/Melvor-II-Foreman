@@ -84,7 +84,10 @@ function PlanDialog({ tabs, steps: planned, name, stale, onClose }: Props & { on
       }
     }
     const queues = gameQueues(parts.map((p) => p.part), new Map((checked.value ?? []).map((f) => [f.id, f])));
-    return parts.map((p, i) => p.line(queues[i].steps, queues[i].byHand));
+    return parts.map((p, i) => {
+      const l = p.line(queues[i].steps, queues[i].byHand);
+      return "extra" in l ? l : { ...l, steps: l.steps.map((s) => ({ ...s, goal: l.title })) };
+    });
   };
   const lines = work();
 

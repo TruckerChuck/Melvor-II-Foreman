@@ -21,10 +21,16 @@ export interface WhatsNew {
 }
 
 export const WHATS_NEW: WhatsNew = {
-  version: "1.8.0",
-  title: "Melvor II Foreman 1.8.0",
+  version: "1.8.1",
+  title: "Melvor II Foreman 1.8.1",
   intro: "Your whole plan in one go, with Slayer and dungeons in between.",
   sections: [
+    {
+      heading: "New in 1.8.1",
+      items: [
+        "The Planner shows the list that's running in your game, at the top of To do: what it does now, what comes after, Slayer and money included, and about when each part starts.",
+      ],
+    },
     {
       heading: "New in 1.8.0",
       items: [
