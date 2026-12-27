@@ -2242,6 +2242,8 @@ export interface QueueStep {
   then?: boolean;
   /** The Planner's goal it is for. */
   goal?: string;
+  /** What the queue puts on for the fight; without it, it is fought in what you wear. */
+  set?: QueueOutfit;
 }
 
 export type FightKind = "enemy" | "dungeon" | "slayer";
@@ -2265,11 +2267,36 @@ export interface QueueFight {
   gpPerHour: number;
   maxHit: number;
   eatsAt: number;
+  foodPerHour: number;
   lastsHours?: number;
   outOf?: ObjectRef;
   foes?: { enemy: ObjectRef; combatLevel: number; ok: boolean; why?: string }[];
   task?: ObjectRef;
   taskLeft: number;
+}
+
+/** What to wear in a fight: every slot you can use (no id: nothing in it), the attack style and the spell. */
+export interface QueueOutfit {
+  gear: { slot: string; id?: string; name: string; stack: boolean; icon?: IconPath }[];
+  stance?: string;
+  spell?: string;
+  stanceName?: string;
+  spellName?: string;
+}
+
+/**
+ * GET /api/queue/sets?master=: a master's tasks in what you wear, and in the best single set you own (absent: yours is about as good). net: kills an
+ * hour with the time to make the food you eat counted in.
+ */
+export interface QueueSets {
+  worn: QueueFight;
+  wornSet: QueueOutfit;
+  wornNet: number;
+  best?: QueueFight;
+  bestSet?: QueueOutfit;
+  bestNet: number;
+  food?: ObjectRef;
+  foodHours: number;
 }
 
 /** GET /api/queue/then?hours=: what to go on with when a plan is done. */
@@ -2289,6 +2316,8 @@ export interface GameQueueState {
   playing: boolean;
   /** What the game last said; taken: it's the queue sent last. */
   doing?: { state: "idle" | "running" | "paused" | "done"; title: string; text: string; at: number; count: number; share: number; character?: string; taken: boolean; then?: string; ended?: (string | null)[]; written: string };
+  /** The queue in the game can put a set on. */
+  canDress: boolean;
   /** The queue sent last. */
   list?: { title: string; steps: { name: string; until?: string; hours: number; goal?: string; then: boolean }[] };
 }

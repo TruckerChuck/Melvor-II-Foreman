@@ -71,7 +71,7 @@ public class GameQueueTests
             ["Master"] = new("slayer", "MelvorBase:Master", "Master", null, true, null, Foes: [Foe("Bee", true), Foe("Dragon", false)]),
             ["Drake"] = new("enemy", "MelvorBase:Drake", "Drake", null, false, "It can kill you", Area: "MelvorBase:Pass"),
         };
-        var view = new QueueView(null, null, folder) { Fight = (kind, id) => fights.GetValueOrDefault(id) is { } f && f.Kind == kind ? f : null, Gear = () => [("MelvorBase:Bow", "Bow", false), ("MelvorBase:Arrows", "Arrows", true)] };
+        var view = new QueueView(null, null, folder) { Fight = (kind, id, _) => fights.GetValueOrDefault(id) is { } f && f.Kind == kind ? f : null, Gear = () => [("MelvorBase:Bow", "Bow", false), ("MelvorBase:Arrows", "Arrows", true)] };
         QueueStepDto Step(string kind, string row, string stop = "actions", double amount = 3) => new("combat", row, row, stop, amount, Fight: kind, Safe: [new("MelvorBase:Dragon", "Dragon")]);
         Assert.Contains("It can kill you", view.Send(new QueueSendDto("x", [Step("enemy", "Drake")])));
         Assert.NotNull(view.Send(new QueueSendDto("x", [Step("dungeon", "Nowhere")])));
@@ -87,6 +87,25 @@ public class GameQueueTests
         Assert.Equal("MelvorBase:Dragon", Assert.Single(first.GetProperty("risky").EnumerateArray()).GetProperty("id").GetString());
         Assert.True(then.GetProperty("then").GetBoolean());
         Assert.Equal([false, true], sent.RootElement.GetProperty("gear").EnumerateArray().Select(g => g.GetProperty("stack").GetBoolean()));
+        Directory.Delete(folder, true);
+    }
+
+    [Fact]
+    public void A_set_waits_for_a_queue_that_can_put_it_on()
+    {
+        string folder = Temp();
+        var view = new QueueView(null, null, folder)
+        {
+            Fight = (kind, id, set) => new("slayer", "MelvorBase:Master", "Master", null, true, null, Foes: [Foe("Bee", true)]),
+            Set = asked => asked ?? new QueueOutfitDto([], null, null),
+        };
+        var set = new QueueOutfitDto([new QueueWornDto("MelvorBase:Weapon", "MelvorBase:Scimitar")], "MelvorBase:Slash", null);
+        var step = new QueueStepDto("combat", "MelvorBase:Master", "Master", "actions", 3, Fight: "slayer");
+        // An older queue would fight in whatever is on, with the safe monsters of the set.
+        Assert.Contains("update it first", view.Send(new QueueSendDto("x", [step with { Set = set }])));
+        Assert.Empty(Directory.GetFiles(folder));
+        Assert.False(view.Get().CanDress);
+        Assert.Null(view.Send(new QueueSendDto("x", [step])));
         Directory.Delete(folder, true);
     }
 

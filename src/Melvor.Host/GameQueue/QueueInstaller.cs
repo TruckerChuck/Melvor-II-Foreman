@@ -34,6 +34,9 @@ internal sealed class QueueInstaller(string gameDir, byte[] queue)
         return there.AsSpan().SequenceEqual(queue) ? "on" : VersionOf(there) >= Needed ? "older" : "old";
     }
 
+    /// <summary>The version in the game folder (null: none).</summary>
+    public Version? Installed => GameData is { } data && Path.Combine(Mine(data), Name + ".dll") is var f && File.Exists(f) ? VersionOf(File.ReadAllBytes(f)) : null;
+
     /// <summary>The first queue that understands all this app sends. Raise it when a step says something new.</summary>
     internal static readonly Version Needed = new(1, 1, 0);
 

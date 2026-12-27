@@ -21,10 +21,19 @@ export interface WhatsNew {
 }
 
 export const WHATS_NEW: WhatsNew = {
-  version: "1.8.1",
-  title: "Melvor II Foreman 1.8.1",
+  version: "1.9.0",
+  title: "Melvor II Foreman 1.9.0",
   intro: "Your whole plan in one go, with Slayer and dungeons in between.",
   sections: [
+    {
+      heading: "New in 1.9.0",
+      items: [
+        "Your best set for each Slayer master: one set for all the monsters that master gives, by kills an hour with the time to make the food you eat counted in. It's next to what you wear in every Run in game window, and the queue puts it on when that part starts.",
+        "A fight after it that has no set of its own gets back what you had on.",
+        "Fixed: with a master that doesn't go on to the next task by itself, the list paused after the last task instead of going on.",
+        "This needs the new queue in your game: close the game, then press Update the queue in a Run in game window. Until then, it tells you what to put on yourself.",
+      ],
+    },
     {
       heading: "New in 1.8.1",
       items: [

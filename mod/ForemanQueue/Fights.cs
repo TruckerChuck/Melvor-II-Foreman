@@ -1,7 +1,10 @@
 // Fights as something to do: one monster, a dungeon again and again, or a Slayer master's tasks as they come.
 using System.Linq;
 using GamesByMalcs.Melvor2.Components.CombatAreas;
+using GamesByMalcs.Melvor2.Components.Equipment;
 using GamesByMalcs.Melvor2.Components.SlayerTasks;
+using GamesByMalcs.Melvor2.Data;
+using GamesByMalcs.Melvor2.Data.Items;
 using GamesByMalcs.Melvor2.Entities.Combat;
 
 namespace ForemanQueue;
@@ -67,13 +70,44 @@ internal sealed class Fights(CombatEntity combat) : SkillActions
     }
 
     /// <summary>
+    /// Puts a set on the way you would: into each slot from the bank, what was there back into the bank, then the attack style and the spell. Only
+    /// what you own and can wear goes on, because the game itself does it. Null when it's all on, else what isn't.
+    /// </summary>
+    public string? Dress(Outfit set, DataManager data)
+    {
+        var slots = data.GetDataRegistryOutput<EquipmentSlot>();
+        var items = data.GetDataRegistryOutput<Item>();
+        IActiveEquipmentSlot? In(Worn w) => slots.TryGetObjectById(w.Slot, out var slot) && combat.Equipment.TryGetActiveSlot(slot, out var active) ? active : null;
+        bool Is(Worn w) => In(w) is { } now ? w.Id is null ? now.IsEmpty || now.IsOccupied : !now.IsOccupied && now.Equipped?.Item.Id == w.Id : w.Id is null;
+        // Off first: a ring that goes to the other finger has to be in the bank.
+        foreach (var w in set.Gear.Where(w => !Is(w)))
+            if (In(w) is { IsEmpty: false, IsOccupied: false } now) combat.ItemEquipping.UnequipSlot(now.Slot);
+        foreach (var w in set.Gear.Where(w => w.Id is not null && !Is(w)))
+            if (In(w) is { } to && items.TryGetObjectById(w.Id!, out var item) && combat.ItemEquipping.Inventory.GetQuantity(item) is > 0 and var have)
+                combat.ItemEquipping.EquipItem(item, w.Stack ? have : 1, to.Slot);
+        if (set.Gear.FirstOrDefault(w => !Is(w)) is { } not) return not.Id is null ? "couldn't take everything off that isn't in the set" : $"couldn't put on {not.Name}";
+        if (set.Stance is { } style && data.GetDataRegistryOutput<AttackStance>().TryGetObjectById(style, out var stance) && combat.Equipment.CurrentWeapon.Weapon.Type is { } type)
+        {
+            combat.Player.SetSelectedStance(type, stance);
+            if (!ReferenceEquals(combat.Player.GetSelectedStance(type), stance)) return $"couldn't pick {stance.DisplayName}";
+        }
+        if (set.Spell is { } spell)
+        {
+            var (pick, state) = combat.MagicSpells.ActiveSpells.FirstOrDefault(s => s.Key.Id == spell);
+            if (pick is null) return "couldn't pick its spell";
+            if (!state.IsSelected) combat.MagicSpells.SelectSpell(pick);
+        }
+        return null;
+    }
+
+    /// <summary>
     /// Why it shouldn't go on (null: it can). Foreman works out which fights you live through, with what you wore then: so when you wear something
     /// else, when the arrows are gone, or when a task comes up that it didn't find safe, this is over.
     /// </summary>
     public string? Danger(Target t, Step step, Plan plan)
     {
         if (Locked(t) is { } locked) return locked;
-        foreach (var gear in plan.Gear)
+        foreach (var gear in step.Set is { } set ? set.Gear.Where(w => w.Id is not null).Select(w => new Named { Id = w.Id!, Name = w.Name, Stack = w.Stack }) : plan.Gear)
             if (!combat.Equipment.EquippedItems.Any(i => i.Id == gear.Id)) return gear.Stack ? $"out of {gear.Name}" : $"you took off {gear.Name}, so it isn't sure you'd live";
         if (combat.Player.GlobalHealth is { } hp && hp.Current * 2 < hp.Max && !(combat.Food.SelectedFood is { } food && combat.Food.Inventory.GetQuantity(food.Item) > 0))
             return "out of food";

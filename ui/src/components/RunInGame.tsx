@@ -3,11 +3,13 @@ import { api } from "../api/client";
 import type { FightKind, GameQueueState, PlanGoal, PlanStep, QueueFight, QueueStep, QueueThen } from "../api/types";
 import { useGameData } from "../data/GameDataContext";
 import { COUNTED, fightsIn, fightStep, gameQueue, loadThen, rowKey, saveThen, thenSteps, type Then } from "../data/gameQueue";
+import { inSet, useMasterSets } from "../data/slayerSets";
 import { useFetch } from "../data/useFetch";
 import { useFreshPlan } from "../data/useFreshPlan";
 import { formatHours, formatNumber } from "../lib/format";
 import { ItemIcon } from "./ItemIcon";
 import { Select } from "./Select";
+import { SetChoice } from "./SetChoice";
 
 /** What the whole Planner is called in the game. One name, so that it is known again there whatever is in it. */
 export const ALL = "Everything in my plan";
@@ -92,16 +94,21 @@ export function FightInGame({ kind, id, name, small }: { kind: FightKind; id: st
 function FightDialog({ kind, id, name, onClose }: { kind: FightKind; id: string; name: string; onClose: () => void }) {
   const { version } = useGameData();
   const check = useFetch(() => api.queueCheck([{ kind, id }]), `queue-check|${kind}|${id}|${version}`);
-  const fight = check.value?.[0];
+  const [queue, setQueue] = useState<GameQueueState>();
+  const sets = useMasterSets(kind === "slayer" ? [id] : []);
+  const canDress = !!queue?.canDress;
+  const plain = check.value?.[0];
+  const { fight, set } = plain ? (kind === "slayer" ? inSet(plain.id, plain, sets, canDress) : { fight: plain, set: undefined }) : { fight: undefined, set: undefined };
   const [stop, setStop] = useState<"actions" | "level" | "out">("actions");
   const [many, setMany] = useState(kind === "slayer" ? "5" : kind === "dungeon" ? "20" : "100");
   const [level, setLevel] = useState("");
   const what = COUNTED[kind];
   const amount = Math.floor(Number(stop === "level" ? level : many)) || 0;
-  const steps = !fight?.ok || (stop !== "out" && amount <= 0) ? [] : [fightStep(fight, name, stop, amount)];
+  const steps = !fight?.ok || sets.looking || (stop !== "out" && amount <= 0) ? [] : [fightStep(fight, name, stop, amount, set)];
   return (
-    <QueueDialog title={kind === "slayer" ? `Slayer: ${name}` : name} steps={steps} fight onClose={onClose}>
+    <QueueDialog title={kind === "slayer" ? `Slayer: ${name}` : name} steps={steps} fight onQueue={setQueue} onClose={onClose}>
       {!fight ? <p className="live-sub">{check.error ?? "Checking it with the gear you're wearing…"}</p> : <FightFacts fight={fight} about={ABOUT[kind]} />}
+      {plain && kind === "slayer" ? <SetChoice master={plain.id} name={name} sets={sets} canDress={canDress} /> : null}
       {fight?.ok ? (
         <div className="queue-row">
           <span>Do</span>
@@ -218,7 +225,10 @@ export function QueueDialog({ title, heading, steps: own, fight = false, listed 
   // Food runs out, so after a fight it is money unless you say otherwise.
   const [picked, setPicked] = useState<Then>(() => loadThen() ?? (fight ? "money" : "keep"));
   const then = known(picked, options.value);
-  const steps = own.length > 0 ? [...own, ...thenSteps(then, own, options.value)] : [];
+  const after = then.startsWith("slayer:") ? then.slice("slayer:".length) : undefined;
+  const sets = useMasterSets(after ? [after] : []);
+  const canDress = !!queue?.canDress;
+  const steps = own.length > 0 && !sets.looking ? [...own, ...thenSteps(then, own, options.value, (f) => (f.kind === "slayer" ? inSet(f.id, f, sets, canDress) : { fight: f }))] : [];
   useEffect(() => {
     let gone = false;
     const look = () =>
@@ -285,6 +295,7 @@ export function QueueDialog({ title, heading, steps: own, fight = false, listed 
           {own.length > 0 ? (
             <ThenPicker then={then} options={options.value} error={options.error} fight={fight} onPick={(t) => (setPicked(t), saveThen(t), setSent(false))} />
           ) : null}
+          {own.length > 0 && after ? <SetChoice master={after} name={options.value?.slayer.find((f) => f.id === after)?.name ?? "this master"} sets={sets} canDress={canDress} /> : null}
           {steps.length > 0 ? (
             <ol className={listed ? "queue-steps queue-steps--then" : "queue-steps"}>
               {(listed ? steps.filter((s) => s.then) : steps).map((s, i) => (

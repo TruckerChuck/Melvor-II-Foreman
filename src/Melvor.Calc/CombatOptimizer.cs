@@ -44,13 +44,19 @@ public sealed record MixFight(GameObject Enemy, GameObject? Area);
 /// </summary>
 public sealed record TrainingObjective(IReadOnlyList<string> Skills)
 {
+    /// <summary>HP an hour that making food heals: with it, the time to make what the fight eats counts too (null: food is free).</summary>
+    public double? HealedPerHour { get; init; }
+
+    /// <summary>A rate per hour of fighting as one per hour of fighting and making the food for it.</summary>
+    public double WithFood(double perHour, double damageTakenPerHour) => HealedPerHour is > 0 and var heals ? perHour / (1 + damageTakenPerHour / heals) : perHour;
+
     public const string Hitpoints = "MelvorBase:Hitpoints", Prayer = "MelvorBase:Prayer", Slayer = "MelvorBase:Slayer";
 
     /// <summary>The targets a stance must give XP to.</summary>
     public IEnumerable<string> StanceSkills => Skills.Where(s => s is not (Hitpoints or Prayer or Slayer));
 
     /// <summary>The targets' XP per hour in a simulated run (prayer XP is tallied apart from the rest).</summary>
-    public double Of(RunSummary r) => Skills.Sum(s => s == Prayer ? r.PrayerXpPerHour : r.XpBySkill.GetValueOrDefault(s));
+    public double Of(RunSummary r) => WithFood(Skills.Sum(s => s == Prayer ? r.PrayerXpPerHour : r.XpBySkill.GetValueOrDefault(s)), r.DamageTakenPerHour);
 
     /// <summary>The skills a stance gives XP to (AttackStance.ExperienceGain).</summary>
     public static IReadOnlyList<string> StanceGains(GameData data, string stance) =>
@@ -276,7 +282,7 @@ public static class CombatOptimizer
             }
         }
         if (hopeless || cycle <= 0) return (0, 0, dark);
-        if (objective is not null) return (xp / cycle * 3600, taken / cycle * 3600, 0);
+        if (objective is not null) return (objective.WithFood(xp / cycle * 3600, taken / cycle * 3600), taken / cycle * 3600, 0);
         if (bigHitAt is not null) return (bigHits / cycle * 3600, taken / cycle * 3600, 0);
         double perHour = 3600 / cycle * (fight.IsDungeon ? 1 : weightSum);
         return (perHour, taken / cycle * 3600, 0);

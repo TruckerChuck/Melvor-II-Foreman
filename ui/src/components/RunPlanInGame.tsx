@@ -5,6 +5,7 @@ import { useGameData } from "../data/GameDataContext";
 import { COUNTED, fightsIn, gameQueues, type QueuePart } from "../data/gameQueue";
 import { moveTab, usePlan, type PlanTab } from "../data/planStore";
 import { again, arrange, extrasOf, extraStep, leftOf, loadList, loadSent, moved, saveList, saveSent, type Extra, type ListEntry } from "../data/queueList";
+import { inSet, useMasterSets } from "../data/slayerSets";
 import { useFetch } from "../data/useFetch";
 import { useFreshPlan } from "../data/useFreshPlan";
 import { formatHours } from "../lib/format";
@@ -12,6 +13,7 @@ import { tabRoots } from "../screens/plannerFlat";
 import { GoalDot } from "../screens/PlannerTabs";
 import { ALL, QueueDialog } from "./RunInGame";
 import { Select } from "./Select";
+import { SetChoice } from "./SetChoice";
 
 const NIGHT = 8;
 /** Goal ids of what several goals need, made before any of them. */
@@ -63,6 +65,8 @@ function PlanDialog({ tabs, steps: planned, name, stale, onClose }: Props & { on
   const fights = [...new Set(fightsIn(roots))];
   const checked = useFetch(fights.length && !working ? () => api.queueCheck(fights.map((id) => ({ kind: "enemy", id }))) : null, `queue-check|${fights.join(",")}|${version}`);
   const checking = fights.length > 0 && !checked.value && !checked.error;
+  const sets = useMasterSets(list.flatMap((e) => ("extra" in e && e.extra.kind === "slayer" ? [e.extra.id] : [])));
+  const canDress = !!queue?.canDress;
   const ready = !working && !checking && !!options.value && !!queue;
 
   const work = (): Line[] => {
@@ -76,7 +80,7 @@ function PlanDialog({ tabs, steps: planned, name, stale, onClose }: Props & { on
         parts.push({ part: { roots: tabRoots(tab, planned), goals: tab.goals }, line: (s, byHand) => ({ key: tab.id, title: name(tab), steps: s, hours: hours(s), tab, byHand }) });
       } else {
         const left = leftOf(e.extra, sent, doing);
-        const { step, why, note } = extraStep(left, options.value!);
+        const { step, why, note } = extraStep(left, options.value!, (f) => (f.kind === "slayer" ? inSet(f.id, f, sets, canDress) : { fight: f }));
         parts.push({
           part: { steps: step ? [step] : [] },
           line: (s) => ({ key: e.extra.key, title: e.extra.kind === "slayer" ? `Slayer: ${e.extra.name}` : e.extra.name, steps: s, hours: hours(s), extra: e.extra, left, why, note }),
@@ -120,7 +124,7 @@ function PlanDialog({ tabs, steps: planned, name, stale, onClose }: Props & { on
   };
 
   return (
-    <QueueDialog title={ALL} heading="your whole plan" steps={all} listed onQueue={setQueue} onSent={remember} onClose={onClose}>
+    <QueueDialog title={ALL} heading="your whole plan" steps={sets.looking ? [] : all} listed onQueue={setQueue} onSent={remember} onClose={onClose}>
       {!ready ? (
         error || checked.error || options.error ? (
           <p className="queue-error">Your plan couldn't be worked out from your save: {error ?? checked.error ?? options.error}</p>
@@ -162,6 +166,7 @@ function PlanDialog({ tabs, steps: planned, name, stale, onClose }: Props & { on
                       <Amount key={times} x={l.extra} onChange={(to) => change(l.extra, to)} />
                     )
                   ) : null}
+                  {"extra" in l && l.extra.kind === "slayer" && !l.left.done ? <SetChoice master={l.extra.id} name={l.extra.name} sets={sets} canDress={canDress} /> : null}
                   {"extra" in l && !l.left.done && l.left.amount !== l.extra.amount ? <span className="live-sub">Part of it is done: {l.steps[0]?.until} left.</span> : null}
                   {"extra" in l && (l.why ?? l.note) ? <span className={l.why ? "queue-list-why" : "live-sub"}>{l.why ? `Left out: ${l.why.charAt(0).toLowerCase()}${l.why.slice(1)}.` : `${l.note}.`}</span> : null}
                   {"byHand" in l && l.byHand.length > 0 ? <span className="queue-list-why">Do these yourself first: {l.byHand.join(", ")}.</span> : null}

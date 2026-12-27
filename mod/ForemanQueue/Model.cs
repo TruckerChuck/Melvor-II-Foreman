@@ -34,6 +34,8 @@ public sealed class Step
     /// <summary>For a master: the monsters you live through, and the ones that could kill you.</summary>
     public List<Named> Safe { get; set; } = [];
     public List<Named> Risky { get; set; } = [];
+    /// <summary>For a fight: the set to put on before it (null: what the plan was made with).</summary>
+    public Outfit? Set { get; set; }
     /// <summary>What to do when the plan is done, rather than a part of it.</summary>
     public bool Then { get; set; }
     /// <summary>The steps that get what this one uses: when it runs out, they do a little more.</summary>
@@ -45,6 +47,23 @@ public sealed class Named
 {
     public string Id { get; set; } = "";
     public string Name { get; set; } = "";
+    public bool Stack { get; set; }
+}
+
+/// <summary>What to wear in a fight: every slot (Id null: nothing in it), the attack style for its weapon, and the spell.</summary>
+public sealed class Outfit
+{
+    public List<Worn> Gear { get; set; } = [];
+    public string? Stance { get; set; }
+    public string? Spell { get; set; }
+}
+
+public sealed class Worn
+{
+    public string Slot { get; set; } = "";
+    public string? Id { get; set; }
+    public string Name { get; set; } = "";
+    /// <summary>Used up, like arrows: all there are go on.</summary>
     public bool Stack { get; set; }
 }
 
@@ -62,6 +81,8 @@ public sealed class Plan
     public List<Step> Steps { get; set; } = [];
     /// <summary>What you wore when the fights in it were found safe.</summary>
     public List<Named> Gear { get; set; } = [];
+    /// <summary>The same as a set, to put it back on for a fight that has none of its own.</summary>
+    public Outfit? Set { get; set; }
 }
 
 /// <summary>Where the queue has got to.</summary>
@@ -72,13 +93,15 @@ public sealed class Progress
     public int At { get; set; }
     /// <summary>You died in this plan: what can hurt is left out from then on, until you press Start again.</summary>
     public bool Died { get; set; }
+    /// <summary>The queue put a set on in this plan, so what you wear isn't what it was made with.</summary>
+    public bool Dressed { get; set; }
     /// <summary>What it is doing: the step at At, and on top of it what that one ran out of. The last is the one at hand.</summary>
     public List<Job> Jobs { get; set; } = [];
     /// <summary>How each step before At ended (null: reached; else why not).</summary>
     public List<string?> Ended { get; set; } = [];
     /// <summary>The save this belongs to.</summary>
     public DateTime Saved { get; set; }
-    public Progress Copy() => new() { PlanId = PlanId, Running = Running, At = At, Died = Died, Jobs = [.. Jobs.Select(j => j.Copy())], Ended = [.. Ended], Saved = Saved };
+    public Progress Copy() => new() { PlanId = PlanId, Running = Running, At = At, Died = Died, Dressed = Dressed, Jobs = [.. Jobs.Select(j => j.Copy())], Ended = [.. Ended], Saved = Saved };
 }
 
 /// <summary>A step being done, wholly or (Part) a little more of it for a later one.</summary>
