@@ -9,11 +9,17 @@ namespace Melvor.Host.GameQueue;
 /// the bank), "actions" (Amount times) or "out" (until the materials are out). Makes: with "xp", also that many of Item. Needs: the earlier steps
 /// (by index) that get what this one uses. Until: the same in words. Fight: not a skill's row but a monster ("enemy"), a "dungeon" or a Slayer
 /// master's tasks ("slayer"), whose id is Row; "actions" then counts kills, runs or tasks, and "level" is the level of the skill it Trains. Then: for
-/// when the plan is done. Goal: the Planner's goal it is for, to show the list by. Area, Safe and Risky are filled in here, from <see cref="QueueFightDto"/>.
+/// when the plan is done. Set: what the queue puts on for the fight (null: it's fought in what you wear). Goal: the Planner's goal it is for, to show the list by. Area, Safe and Risky are filled in here, from <see cref="QueueFightDto"/>.
 /// </summary>
 public sealed record QueueStepDto(string Skill, string Row, string Name, string Stop, double Amount, string? Item = null, string? Until = null, double Hours = 0,
     double? Makes = null, IReadOnlyList<int>? Needs = null, string? Fight = null, string? Trains = null, bool Then = false,
-    string? Area = null, IReadOnlyList<QueueNamedDto>? Safe = null, IReadOnlyList<QueueNamedDto>? Risky = null, string? Goal = null);
+    string? Area = null, IReadOnlyList<QueueNamedDto>? Safe = null, IReadOnlyList<QueueNamedDto>? Risky = null, string? Goal = null, QueueOutfitDto? Set = null);
+
+/// <summary>What to wear in a fight: every slot you can use (Id null: nothing), the attack style and the spell.</summary>
+public sealed record QueueOutfitDto(IReadOnlyList<QueueWornDto> Gear, string? Stance, string? Spell, string? StanceName = null, string? SpellName = null);
+
+/// <summary>Stack: used up (arrows).</summary>
+public sealed record QueueWornDto(string Slot, string? Id, string Name = "", bool Stack = false, string? Icon = null);
 
 /// <summary>Stack: worn, and used up (arrows).</summary>
 public sealed record QueueNamedDto(string Id, string Name, bool Stack = false);
@@ -26,7 +32,7 @@ public sealed record QueuePowerDto(bool On);
 /// The queue in the game. State: see <see cref="QueueInstaller.State"/>, or "unsupported" (no game folder). Playing: the game is running with it now.
 /// Doing: what it last said it does (null: nothing yet) and when, with Taken: whether that's the queue sent last. List: the queue sent last.
 /// </summary>
-public sealed record QueueDto(string State, bool Playing, QueueDoingDto? Doing, QueueListDto? List = null);
+public sealed record QueueDto(string State, bool Playing, QueueDoingDto? Doing, QueueListDto? List = null, bool CanDress = false);
 
 public sealed record QueueListDto(string Title, IReadOnlyList<QueueLineDto> Steps);
 
@@ -40,7 +46,9 @@ internal sealed class QueueView(string? gameDir, SaveWatcher? save, string folde
     private readonly QueueInstaller? _installer = gameDir is not null && Built() is { } dll ? new QueueInstaller(gameDir, dll) : null;
     private readonly object _gate = new();
     /// <summary>Whether a fight can be left to the queue (null: no such fight), and what you wear.</summary>
-    public Func<string, string, QueueFightDto?>? Fight { get; init; }
+    public Func<string, string, QueueOutfitDto?, QueueFightDto?>? Fight { get; init; }
+    /// <summary>A set with everything looked up (null in: what you wear; null out: you don't have it all).</summary>
+    public Func<QueueOutfitDto?, QueueOutfitDto?>? Set { get; init; }
     public Func<IReadOnlyList<(string Id, string Name, bool Stack)>>? Gear { get; init; }
 
     public static string DefaultFolder =>
@@ -72,9 +80,12 @@ internal sealed class QueueView(string? gameDir, SaveWatcher? save, string folde
             var sent = Read<Sent>("queue.json");
             return new QueueDto(state, playing, s is { PlanId: { } id, State: { } doing }
                 ? new QueueDoingDto(doing, s.Title ?? "", s.Text ?? "", s.At, s.Count, s.Share, s.Character, sent is null || sent.Id == id, s.Then, s.Ended, s.Written.ToUniversalTime()) : null,
-                sent is null ? null : new QueueListDto(sent.Title, sent.Steps.Select(x => new QueueLineDto(x.Name, x.Until, x.Hours, x.Goal, x.Then)).ToList()));
+                sent is null ? null : new QueueListDto(sent.Title, sent.Steps.Select(x => new QueueLineDto(x.Name, x.Until, x.Hours, x.Goal, x.Then)).ToList()), state == "on" || (state == "older" && CanDress));
         }
     }
+
+    /// <summary>Whether the queue in the game knows how to put a set on.</summary>
+    private bool CanDress => _installer?.Installed is { } v && v >= new Version(1, 2, 0);
 
     public string? Power(bool on)
     {
@@ -87,7 +98,7 @@ internal sealed class QueueView(string? gameDir, SaveWatcher? save, string folde
 
     private const string CombatEntity = "MelvorBase:Combat";
 
-    private sealed record Sent(int V, string Id, string Title, string? Character, bool Start, bool KeepGoing, IReadOnlyList<QueueStepDto> Steps, IReadOnlyList<QueueNamedDto> Gear);
+    private sealed record Sent(int V, string Id, string Title, string? Character, bool Start, bool KeepGoing, IReadOnlyList<QueueStepDto> Steps, IReadOnlyList<QueueNamedDto> Gear, QueueOutfitDto? Set = null);
 
     /// <summary>Null when sent, else why not. The game takes it within a second, or when it is next started.</summary>
     public string? Send(QueueSendDto plan)
@@ -99,18 +110,24 @@ internal sealed class QueueView(string? gameDir, SaveWatcher? save, string folde
             if (s.Fight is { } kind)
             {
                 // Looked at again here: what the page showed can be from before you changed your gear.
-                if (Fight?.Invoke(kind, s.Row) is not { } fight) return $"The queue can't fight {s.Name}.";
+                QueueOutfitDto? set = null;
+                if (s.Set is not null)
+                {
+                    if (!CanDress) return "The queue in your game can't change your gear yet. Close the game and update it first.";
+                    if ((set = Set?.Invoke(s.Set)) is null) return $"{s.Name}: you don't have all of that set any more.";
+                }
+                if (Fight?.Invoke(kind, s.Row, set) is not { } fight) return $"The queue can't fight {s.Name}.";
                 if (!fight.Ok) return $"{fight.Name}: {fight.Why}.";
                 if (s.Stop is not ("actions" or "level" or "gain" or "out") || !double.IsFinite(s.Amount) || s.Amount < 0 || (s.Stop == "gain" && string.IsNullOrEmpty(s.Item))
                     || (s.Stop == "level" && string.IsNullOrEmpty(s.Trains))) return $"{s.Name} doesn't say when to stop.";
-                steps.Add(s with { Skill = CombatEntity, Row = fight.Id, Area = fight.Area,
+                steps.Add(s with { Skill = CombatEntity, Row = fight.Id, Area = fight.Area, Set = set,
                     Safe = fight.Foes?.Where(f => f.Ok).Select(f => new QueueNamedDto(f.Enemy.Id, f.Enemy.Name ?? f.Enemy.Id)).ToList(),
                     Risky = fight.Foes?.Where(f => !f.Ok).Select(f => new QueueNamedDto(f.Enemy.Id, f.Enemy.Name ?? f.Enemy.Id)).ToList() });
                 continue;
             }
             if (CalcView.SkillKeys.FirstOrDefault(k => k.Key == s.Skill).Entity is not { } entity || s.Skill is "farming" or "ranching") return $"The queue can't do {s.Name}.";
             if (s.Stop is not ("xp" or "level" or "gain" or "actions" or "out") || !double.IsFinite(s.Amount) || s.Amount < 0 || (s.Stop == "gain" && string.IsNullOrEmpty(s.Item))) return $"{s.Name} doesn't say when to stop.";
-            steps.Add(s with { Skill = entity, Area = null, Safe = null, Risky = null, Trains = null });
+            steps.Add(s with { Skill = entity, Area = null, Safe = null, Risky = null, Trains = null, Set = null });
         }
         var gear = steps.Any(s => s.Fight is not null) ? Gear?.Invoke().Select(g => new QueueNamedDto(g.Id, g.Name, g.Stack)).ToList() ?? [] : [];
         lock (_gate)
@@ -118,7 +135,7 @@ internal sealed class QueueView(string? gameDir, SaveWatcher? save, string folde
             {
                 Directory.CreateDirectory(folder);
                 string file = Path.Combine(folder, "queue.json");
-                File.WriteAllText(file + ".new", JsonSerializer.Serialize(new Sent(1, Guid.NewGuid().ToString("N"), plan.Title, save?.Current is { } c ? SaveId(c) : null, true, plan.KeepGoing, steps, gear), Json));
+                File.WriteAllText(file + ".new", JsonSerializer.Serialize(new Sent(1, Guid.NewGuid().ToString("N"), plan.Title, save?.Current is { } c ? SaveId(c) : null, true, plan.KeepGoing, steps, gear, steps.Any(s => s.Set is not null) ? Set?.Invoke(null) : null), Json));
                 File.Move(file + ".new", file, true);
                 return null;
             }

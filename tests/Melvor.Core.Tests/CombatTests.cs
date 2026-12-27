@@ -8,6 +8,15 @@ namespace Melvor.Core.Tests;
 public class CombatTests
 {
     [Fact]
+    public void Food_counts_as_the_time_it_takes_to_make()
+    {
+        // 200 kills an hour that take 5,000 HP, with food that heals 20,000 HP for an hour of making it: an hour and a quarter for 200.
+        var counted = new Melvor.Calc.TrainingObjective([Melvor.Calc.TrainingObjective.Slayer]) { HealedPerHour = 20000 };
+        Assert.Equal(160, counted.WithFood(200, 5000), 6);
+        Assert.Equal(200, (counted with { HealedPerHour = null }).WithFood(200, 5000), 6);
+    }
+
+    [Fact]
     public void Attacks_to_kill_with_fixed_damage()
     {
         var ten = new List<(int, double)> { (10, 1.0) };

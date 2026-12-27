@@ -207,6 +207,8 @@ public sealed class Runner
                     End(null);
                 }
                 else if (_moved && live.Actions is Fights && !Reached(job, live) && Try(live)) { _moved = false; return; }
+                // The last task is done, and with a master whose own switch for the next one is off, the old monster is still there to fight.
+                else if (_moved && live.Actions is Fights && live.Skill.IsStarted && Reached(job, live)) { _moved = false; live.Skill.TryStop(true); End(null); }
                 else if (_game.ActionManager.HasActiveAction) { _now.Running = false; Say("paused", "Paused: you started something else."); return; }
                 else if (Reached(job, live)) End(null);
                 else if (Try(live))
@@ -244,16 +246,30 @@ public sealed class Runner
             _live = Find(_plan.Steps[job.Step]);
             if (_live is not { } live) { End("isn't in this game version"); continue; }
             if (_now.Died && live.Food is not null) { End("skipped, because you died"); continue; }
-            if (!job.Begun) (job.Had, job.Xp, job.Actions, job.Begun) = (live.Have, live.Xp?.Xp ?? 0, 0, true);
+            bool first = !job.Begun;
+            if (first) (job.Had, job.Xp, job.Actions, job.Begun) = (live.Have, live.Xp?.Xp ?? 0, 0, true);
             (_hp, _worst, _again) = (Health?.Current ?? 0, 0, 0);
             if (Reached(job, live)) { End(null); continue; }
             _moved = false;
+            if (first && live.Actions is Fights dresser && Dress(dresser, _plan.Steps[job.Step]) is { } naked) { End(naked); continue; }
             if (live.Actions is Fights fights && fights.Danger((Fights.Target)live.Target, _plan.Steps[job.Step], _plan) is { } why) { End(why); continue; }
             if (live.On || Try(live)) { Say("running", Doing(live, job)); return; }
             if (live.Actions is Fights) { End("couldn't be started"); continue; }
             RanOut(job, live);
         }
         Finish();
+    }
+
+    /// <summary>
+    /// The fight's own set on; or, when an earlier fight's is still on, what the plan was made with. What you wear is yours otherwise: changed by hand,
+    /// it stays, and the fight that counted on it doesn't start.
+    /// </summary>
+    private string? Dress(Fights fights, Step step)
+    {
+        if ((step.Set ?? (_now.Dressed ? _plan!.Set : null)) is not { } set) return null;
+        if (_live is { Skill.IsStarted: true } live) live.Skill.TryStop(true);
+        _now.Dressed = step.Set is not null;
+        return fights.Dress(set, _game!.Data);
     }
 
     /// <summary>

@@ -61,6 +61,7 @@ import type {
   GameQueueState,
   QueueFight,
   QueueStep,
+  QueueSets,
   QueueThen,
 } from "./types";
 
@@ -119,6 +120,7 @@ export const api = {
   gameQueue: () => request<GameQueueState>("/api/queue"),
   gameQueuePower: (on: boolean) => request<GameQueueState>("/api/queue/power", { method: "POST", body: JSON.stringify({ on }) }),
   queueCheck: (fights: { kind: string; id: string }[]) => request<QueueFight[]>("/api/queue/check", { method: "POST", body: JSON.stringify(fights) }),
+  queueSets: (master: string) => request<QueueSets>(`/api/queue/sets?master=${encodeURIComponent(master)}`),
   queueThen: (hours: number) => request<QueueThen>(`/api/queue/then?hours=${hours}`),
   gameQueueSend: (body: { title: string; steps: QueueStep[]; keepGoing: boolean }) => request<GameQueueState>("/api/queue", { method: "POST", body: JSON.stringify(body) }),
   calcGear: (skill: string) => request<GearSlot[]>(`/api/calc/${encodeURIComponent(skill)}/gear`),

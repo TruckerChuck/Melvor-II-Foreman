@@ -1,4 +1,4 @@
-import type { FightKind, PlanGoal, PlanStep, QueueFight, QueueStep, QueueThen } from "../api/types";
+import type { FightKind, PlanGoal, PlanStep, QueueFight, QueueOutfit, QueueStep, QueueThen } from "../api/types";
 import { flattenSteps, phases, type FlatRow } from "../screens/plannerFlat";
 
 /** Made or gathered for a later step: this much more, because the plan counts averages and a craft that is one bar short stops. */
@@ -171,7 +171,7 @@ export const COUNTED: Record<FightKind, { many: string; one: string }> = {
 };
 
 /** A fight as a step: a number of tasks, runs or kills, until a Slayer level, or as long as food and ammo last. Tasks differ in length, so their hours aren't known. */
-export function fightStep(f: QueueFight, name: string, stop: "actions" | "level" | "out", amount: number): QueueStep {
+export function fightStep(f: QueueFight, name: string, stop: "actions" | "level" | "out", amount: number, set?: QueueOutfit): QueueStep {
   const what = COUNTED[f.kind];
   const rate = f.kind === "dungeon" ? f.runsPerHour : f.kind === "enemy" ? f.killsPerHour : 0;
   return {
@@ -182,6 +182,7 @@ export function fightStep(f: QueueFight, name: string, stop: "actions" | "level"
     stop,
     amount: stop === "out" ? 0 : amount,
     trains: stop === "level" ? "MelvorBase:Slayer" : undefined,
+    set,
     hours: stop === "out" ? (f.lastsHours ?? 0) : stop === "actions" && rate > 0 ? amount / rate : 0,
     until: stop === "out" ? "until food or ammo runs out" : stop === "level" ? `until Slayer level ${amount}` : `${count(amount)} ${amount === 1 ? what.one : what.many}`,
   };
@@ -218,16 +219,17 @@ export const rowKey = (m: { skillKey: string; id: string }): Then => `row:${m.sk
  * The steps for when the plan is done: the choice, and after it something that never runs out of materials, so you're never left standing. A choice
  * that isn't there any more (a dungeon that got too hard) is the best gold.
  */
-export function thenSteps(then: Then, steps: QueueStep[], options: QueueThen | undefined): QueueStep[] {
+export function thenSteps(then: Then, steps: QueueStep[], options: QueueThen | undefined, wearing: (f: QueueFight) => { fight: QueueFight; set?: QueueOutfit }): QueueStep[] {
   if (!options) return [];
   const row = (m: QueueThen["money"][number]): QueueStep => ({ skill: m.skillKey, row: m.id, name: m.name, stop: "out", amount: 0, hours: 0, then: true });
   const best = options.money[0];
   const pick = (): QueueStep | undefined => {
     const last = steps[steps.length - 1];
-    if (then === "keep" && last) return { skill: last.skill, fight: last.fight, row: last.row, name: last.name, stop: "out", amount: 0, hours: 0, then: true };
+    if (then === "keep" && last) return { skill: last.skill, fight: last.fight, set: last.set, row: last.row, name: last.name, stop: "out", amount: 0, hours: 0, then: true };
     for (const kind of ["slayer", "dungeon"] as const) {
-      const f = then.startsWith(`${kind}:`) && (kind === "slayer" ? options.slayer : options.dungeons).find((x) => x.ok && x.id === then.slice(kind.length + 1));
-      if (f) return { skill: "combat", fight: kind, row: f.id, name: kind === "slayer" ? `Slayer: ${f.name}` : f.name, stop: "out", amount: 0, hours: 0, then: true };
+      const there = then.startsWith(`${kind}:`) && (kind === "slayer" ? options.slayer : options.dungeons).find((x) => x.ok && x.id === then.slice(kind.length + 1));
+      const { fight: f, set } = there ? wearing(there) : {};
+      if (f) return { skill: "combat", fight: kind, set, row: f.id, name: kind === "slayer" ? `Slayer: ${f.name}` : f.name, stop: "out", amount: 0, hours: 0, then: true };
     }
     const m = options.money.find((x) => rowKey(x) === then) ?? best;
     return m && row(m);

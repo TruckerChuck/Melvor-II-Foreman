@@ -1,4 +1,4 @@
-import type { FightKind, GameQueueState, QueueFight, QueueStep, QueueThen } from "../api/types";
+import type { FightKind, GameQueueState, QueueFight, QueueOutfit, QueueStep, QueueThen } from "../api/types";
 import { formatHours } from "../lib/format";
 import { fightStep, rowKey } from "./gameQueue";
 
@@ -120,7 +120,7 @@ export function extrasOf(options: QueueThen): { value: string; label: string; ma
 }
 
 /** An extra as a step, with what the game says about it now; or why it can't be done. */
-export function extraStep(x: Extra, options: QueueThen): { step?: QueueStep; why?: string; note?: string } {
+export function extraStep(x: Extra, options: QueueThen, wearing: (f: QueueFight) => { fight: QueueFight; set?: QueueOutfit }): { step?: QueueStep; why?: string; note?: string } {
   if (x.done) return {};
   if (x.kind === "skill") {
     const row = options.money.find((m) => m.id === x.id && m.skillKey === x.skill);
@@ -132,13 +132,14 @@ export function extraStep(x: Extra, options: QueueThen): { step?: QueueStep; why
       note: row.runsOut && x.amount > row.hours ? `You have materials for ${formatHours(row.hours)}` : undefined,
     };
   }
-  const f = (x.kind === "slayer" ? options.slayer : options.dungeons).find((o) => o.id === x.id);
+  const there = (x.kind === "slayer" ? options.slayer : options.dungeons).find((o) => o.id === x.id);
+  const { fight: f, set } = there ? wearing(there) : {};
   if (!f) return { why: x.kind === "dungeon" ? "It isn't safe with what you're wearing now" : "This master isn't open to you now" };
   if (!f.ok) return { why: f.why ?? "It could kill you" };
   if (x.stop !== "out" && !(x.amount >= 1)) return { why: x.stop === "level" ? "Say which Slayer level" : "Say how many" };
   const stop = x.stop === "hours" ? "actions" : x.stop;
   return {
-    step: fightStep(f, f.name, stop, Math.floor(x.amount)),
+    step: fightStep(f, f.name, stop, Math.floor(x.amount), set),
     note: f.lastsHours !== undefined ? `You have ${f.outOf?.name ?? "food and ammo"} for about ${formatHours(f.lastsHours)}` : undefined,
   };
 }

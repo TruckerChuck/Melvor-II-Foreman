@@ -9633,6 +9633,8 @@ button.sync-badge:focus-visible,
 .queue-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .queue-modal .queue-row .select { width: auto; max-width: 100%; }
 .queue-then { opacity: .75; }
+.queue-set { display: grid; gap: 4px; justify-items: start; }
+.queue-modal .queue-set .select { width: auto; max-width: 100%; }
 .queue-steps--then { list-style: none; padding-left: 8px; }
 .queue-list { margin: 0; padding: 0; list-style: none; max-height: 46vh; overflow: auto; }
 .queue-list > li { display: grid; grid-template-columns: 20px minmax(0, 1fr) auto 32px; align-items: center; gap: 10px; padding: 8px 4px 8px 0; border-top: 1px solid var(--border); }
