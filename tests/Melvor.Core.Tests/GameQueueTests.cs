@@ -110,6 +110,26 @@ public class GameQueueTests
     }
 
     [Fact]
+    public void It_says_when_you_took_off_what_a_fight_counts_on()
+    {
+        string folder = Temp();
+        List<(string, string, bool)> worn = [("MelvorBase:Sword", "Sword", false), ("MelvorBase:Arrows", "Arrows", true)];
+        var view = new QueueView(null, null, folder) { Fight = (kind, id, _) => new("slayer", "MelvorBase:Master", "Master", null, true, null, Foes: [Foe("Bee", true)]), Gear = () => worn, Set = asked => asked ?? new QueueOutfitDto([], null, null) };
+        Assert.Null(view.Send(new QueueSendDto("x", [new QueueStepDto("fishing", "MelvorBase:Shrimp", "Shrimp", "actions", 5), new QueueStepDto("combat", "MelvorBase:Master", "Master", "actions", 3, Fight: "slayer")])));
+        Assert.Null(view.Get().List!.TookOff);
+        // Arrows run out; a sword doesn't.
+        worn = [("MelvorBase:Scimitar", "Scimitar", false)];
+        Assert.Equal(["Sword"], view.Get().List!.TookOff);
+        // Without a queue that can change it, the fight is left out.
+        Assert.False(view.Get().List!.PutsBack);
+        // Past the fight it doesn't matter any more.
+        using var sent = JsonDocument.Parse(File.ReadAllText(Path.Combine(folder, "queue.json")));
+        File.WriteAllText(Path.Combine(folder, "status.json"), $$"""{ "planId": "{{sent.RootElement.GetProperty("id").GetString()}}", "state": "running", "at": 2, "count": 2, "written": "{{DateTime.UtcNow:O}}" }""");
+        Assert.Null(view.Get().List!.TookOff);
+        Directory.Delete(folder, true);
+    }
+
+    [Fact]
     public void It_says_how_the_queue_in_the_game_is_doing()
     {
         string folder = Temp();

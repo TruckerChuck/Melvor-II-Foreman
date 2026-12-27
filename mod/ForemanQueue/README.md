@@ -12,7 +12,8 @@ works out time away, and picks up where it was when a save is loaded.
   that can hurt. A fight (`Fights.cs`) ends when the ammo is gone, when you take off gear it was checked with, or when a Slayer task comes up
   that Foreman didn't find safe. It never pays for a new task.
 - **It changes your gear only when the list says so**: a fight can carry a set, which goes on from your bank the way you would do it, with its attack
-  style. A later fight without one gets back what you had on when the list was made.
+  style. A later fight without one gets back what you had on when the list was made. When you changed
+  gear yourself since then, the list's goes back on too: Foreman only checked the fight in that.
 - **It has no cheats**: levels, materials, chances and time are the game's own.
 
 It isn't made or approved by Games by Malcs or Jagex.

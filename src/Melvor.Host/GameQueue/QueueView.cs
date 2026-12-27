@@ -34,7 +34,8 @@ public sealed record QueuePowerDto(bool On);
 /// </summary>
 public sealed record QueueDto(string State, bool Playing, QueueDoingDto? Doing, QueueListDto? List = null, bool CanDress = false);
 
-public sealed record QueueListDto(string Title, IReadOnlyList<QueueLineDto> Steps);
+/// <summary>TookOff: gear a fight still to come counts on and that you no longer wear. PutsBack: the queue in the game puts it back on for that; an older one, or without all of it in the bank, leaves the fight out.</summary>
+public sealed record QueueListDto(string Title, IReadOnlyList<QueueLineDto> Steps, IReadOnlyList<string>? TookOff = null, bool PutsBack = false);
 
 public sealed record QueueLineDto(string Name, string? Until, double Hours, string? Goal, bool Then);
 
@@ -80,8 +81,18 @@ internal sealed class QueueView(string? gameDir, SaveWatcher? save, string folde
             var sent = Read<Sent>("queue.json");
             return new QueueDto(state, playing, s is { PlanId: { } id, State: { } doing }
                 ? new QueueDoingDto(doing, s.Title ?? "", s.Text ?? "", s.At, s.Count, s.Share, s.Character, sent is null || sent.Id == id, s.Then, s.Ended, s.Written.ToUniversalTime()) : null,
-                sent is null ? null : new QueueListDto(sent.Title, sent.Steps.Select(x => new QueueLineDto(x.Name, x.Until, x.Hours, x.Goal, x.Then)).ToList()), state == "on" || (state == "older" && CanDress));
+                sent is null ? null : new QueueListDto(sent.Title, sent.Steps.Select(x => new QueueLineDto(x.Name, x.Until, x.Hours, x.Goal, x.Then)).ToList(),
+                    TookOff(sent, s?.PlanId == sent.Id ? s : null), sent.Set is not null && _installer?.Installed >= new Version(1, 2, 1) && Set?.Invoke(sent.Set) is not null), state == "on" || (state == "older" && CanDress));
         }
+    }
+
+    /// <summary>What you took off since the list was sent, when a fight that has no set of its own is still to come. With a set on it's the queue that changed it.</summary>
+    private List<string>? TookOff(Sent sent, Status? now)
+    {
+        int at = now is null ? 0 : now.Then is not null ? sent.Steps.Count : now.At;
+        if (!sent.Steps.Skip(at).Any(s => s.Fight is not null && s.Set is null) || sent.Steps.Take(at + 1).Any(s => s.Set is not null)) return null;
+        var worn = Gear?.Invoke().Select(g => g.Id).ToHashSet(StringComparer.Ordinal);
+        return worn is not { Count: > 0 } ? null : sent.Gear.Where(g => !g.Stack && !worn.Contains(g.Id)).Select(g => g.Name).ToList() is { Count: > 0 } off ? off : null;
     }
 
     /// <summary>Whether the queue in the game knows how to put a set on.</summary>
@@ -135,7 +146,7 @@ internal sealed class QueueView(string? gameDir, SaveWatcher? save, string folde
             {
                 Directory.CreateDirectory(folder);
                 string file = Path.Combine(folder, "queue.json");
-                File.WriteAllText(file + ".new", JsonSerializer.Serialize(new Sent(1, Guid.NewGuid().ToString("N"), plan.Title, save?.Current is { } c ? SaveId(c) : null, true, plan.KeepGoing, steps, gear, steps.Any(s => s.Set is not null) ? Set?.Invoke(null) : null), Json));
+                File.WriteAllText(file + ".new", JsonSerializer.Serialize(new Sent(1, Guid.NewGuid().ToString("N"), plan.Title, save?.Current is { } c ? SaveId(c) : null, true, plan.KeepGoing, steps, gear, steps.Any(s => s.Fight is not null) ? Set?.Invoke(null) : null), Json));
                 File.Move(file + ".new", file, true);
                 return null;
             }
