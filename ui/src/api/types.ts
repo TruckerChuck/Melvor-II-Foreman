@@ -2240,6 +2240,8 @@ export interface QueueStep {
   trains?: string;
   /** For when the plan is done. */
   then?: boolean;
+  /** The Planner's goal it is for. */
+  goal?: string;
 }
 
 export type FightKind = "enemy" | "dungeon" | "slayer";
@@ -2286,5 +2288,7 @@ export interface GameQueueState {
   state: "on" | "off" | "updated" | "old" | "older" | "other" | "missing" | "unsupported";
   playing: boolean;
   /** What the game last said; taken: it's the queue sent last. */
-  doing?: { state: "idle" | "running" | "paused" | "done"; title: string; text: string; at: number; count: number; share: number; character?: string; taken: boolean; then?: string; ended?: (string | null)[] };
+  doing?: { state: "idle" | "running" | "paused" | "done"; title: string; text: string; at: number; count: number; share: number; character?: string; taken: boolean; then?: string; ended?: (string | null)[]; written: string };
+  /** The queue sent last. */
+  list?: { title: string; steps: { name: string; until?: string; hours: number; goal?: string; then: boolean }[] };
 }

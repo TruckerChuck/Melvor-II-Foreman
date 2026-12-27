@@ -56,7 +56,7 @@ function FreshGoal({ title, roots, goals, version, onClose }: { title: string; r
   const waiting = fights.length > 0 && !checked.value && !checked.error;
   const plan = useMemo(() => gameQueue(roots, goals, new Map((checked.value ?? []).map((f) => [f.id, f]))), [roots, goals, checked.value]);
   return (
-    <QueueDialog title={title} steps={waiting ? [] : plan.steps} onClose={onClose}>
+    <QueueDialog title={title} steps={waiting ? [] : plan.steps.map((s) => ({ ...s, goal: title }))} onClose={onClose}>
       {waiting ? <p className="live-sub">Checking the fights with the gear you're wearing…</p> : null}
       {!waiting && plan.byHand.length > 0 ? (
         <p className="queue-hand">

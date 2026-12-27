@@ -7,6 +7,7 @@ import { useGameData } from "../data/GameDataContext";
 import { planRank } from "../data/planRank";
 import { addGoalBefore, addGoalTab, moveTab, newGoalId, planSnapshot, removeTab, restorePlan, selectTab, setGoalMeta, type PlanTab } from "../data/planStore";
 import { useFetch } from "../data/useFetch";
+import { clock } from "../lib/clock";
 import { formatHours, formatNumber } from "../lib/format";
 import { rankItems } from "../lib/rankItems";
 import { indexTab, phases, rowFraction, stretches, tabRoots } from "./plannerFlat";
@@ -362,13 +363,6 @@ function levelOf(xp: number): number {
     if (Math.floor(points / 4) > xp) return l;
   }
   return 120;
-}
-
-function clock(hours: number, from: number): string {
-  const d = new Date(from + hours * 3_600_000);
-  const time = d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-  const days = Math.round((new Date(d).setHours(0, 0, 0, 0) - new Date(from).setHours(0, 0, 0, 0)) / 86_400_000);
-  return days === 0 ? time : days === 1 ? `${time} tomorrow` : days < 7 ? `${d.toLocaleDateString([], { weekday: "long" })} ${time}` : d.toLocaleDateString([], { month: "short", day: "numeric" });
 }
 
 const SHOWN = 6;

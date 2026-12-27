@@ -9647,5 +9647,14 @@ button.sync-badge:focus-visible,
 .queue-foes li { display: flex; align-items: center; gap: 6px; }
 .csim-in-game { margin-top: 8px; }
 .queue-there { display: grid; gap: 4px; padding: 8px 10px; border-left: 3px solid var(--good, #6fbf73); background: color-mix(in srgb, var(--good, #6fbf73) 10%, transparent); }
+.game-now { margin: 0 0 14px; }
+.game-now-list { margin: 0; padding: 0; list-style: none; }
+.game-now-list li { display: grid; grid-template-columns: 20px minmax(0, 1fr) auto 62px; align-items: center; gap: 10px; padding: 7px 0; border-top: 1px solid var(--border); }
+.game-now-list li:first-child { border-top: 0; }
+.game-now-mark { color: var(--text-muted); text-align: center; }
+.game-now-list .is-now .game-now-mark { color: var(--accent-strong); }
+.game-now-list .is-done { color: var(--text-faint); }
+.game-now-list .is-done b { font-weight: 500; }
+.game-now-list .is-short .game-now-mark { color: var(--warn, #e0a030); }
 .queue-sent { color: var(--good, #6fbf73); }
 .queue-error { color: var(--bad, #e06c5c); }

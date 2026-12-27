@@ -7,6 +7,7 @@ import { IconPicker, itemChoice } from "../components/IconPicker";
 import { enemyPickerOptions } from "../components/combat/enemyOptions";
 import { ItemIcon } from "../components/ItemIcon";
 import { ObjectRefChip } from "../components/ObjectRefChip";
+import { InGameNow } from "../components/InGameNow";
 import { RunInGame } from "../components/RunInGame";
 import { RunPlanInGame } from "../components/RunPlanInGame";
 import { JobProgress } from "../components/combat/JobProgress";
@@ -232,6 +233,7 @@ export function PlannerScreen({
           </div>
         ) : null}
         {plan.error ? <p className="planner-error">{plan.error}</p> : null}
+        {current ? null : <InGameNow />}
         {tabs.length === 0 ? (
           <div className="planner-start">
             <p className="plan-start-text">

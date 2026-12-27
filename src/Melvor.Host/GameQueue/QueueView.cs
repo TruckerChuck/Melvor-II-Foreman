@@ -9,11 +9,11 @@ namespace Melvor.Host.GameQueue;
 /// the bank), "actions" (Amount times) or "out" (until the materials are out). Makes: with "xp", also that many of Item. Needs: the earlier steps
 /// (by index) that get what this one uses. Until: the same in words. Fight: not a skill's row but a monster ("enemy"), a "dungeon" or a Slayer
 /// master's tasks ("slayer"), whose id is Row; "actions" then counts kills, runs or tasks, and "level" is the level of the skill it Trains. Then: for
-/// when the plan is done. Area, Safe and Risky are filled in here, from <see cref="QueueFightDto"/>.
+/// when the plan is done. Goal: the Planner's goal it is for, to show the list by. Area, Safe and Risky are filled in here, from <see cref="QueueFightDto"/>.
 /// </summary>
 public sealed record QueueStepDto(string Skill, string Row, string Name, string Stop, double Amount, string? Item = null, string? Until = null, double Hours = 0,
     double? Makes = null, IReadOnlyList<int>? Needs = null, string? Fight = null, string? Trains = null, bool Then = false,
-    string? Area = null, IReadOnlyList<QueueNamedDto>? Safe = null, IReadOnlyList<QueueNamedDto>? Risky = null);
+    string? Area = null, IReadOnlyList<QueueNamedDto>? Safe = null, IReadOnlyList<QueueNamedDto>? Risky = null, string? Goal = null);
 
 /// <summary>Stack: worn, and used up (arrows).</summary>
 public sealed record QueueNamedDto(string Id, string Name, bool Stack = false);
@@ -24,11 +24,15 @@ public sealed record QueuePowerDto(bool On);
 
 /// <summary>
 /// The queue in the game. State: see <see cref="QueueInstaller.State"/>, or "unsupported" (no game folder). Playing: the game is running with it now.
-/// Doing: what it last said it does (null: nothing yet), with Planned: whether that's the queue sent last.
+/// Doing: what it last said it does (null: nothing yet) and when, with Taken: whether that's the queue sent last. List: the queue sent last.
 /// </summary>
-public sealed record QueueDto(string State, bool Playing, QueueDoingDto? Doing);
+public sealed record QueueDto(string State, bool Playing, QueueDoingDto? Doing, QueueListDto? List = null);
 
-public sealed record QueueDoingDto(string State, string Title, string Text, int At, int Count, double Share, string? Character, bool Taken, string? Then = null, IReadOnlyList<string?>? Ended = null);
+public sealed record QueueListDto(string Title, IReadOnlyList<QueueLineDto> Steps);
+
+public sealed record QueueLineDto(string Name, string? Until, double Hours, string? Goal, bool Then);
+
+public sealed record QueueDoingDto(string State, string Title, string Text, int At, int Count, double Share, string? Character, bool Taken, string? Then = null, IReadOnlyList<string?>? Ended = null, DateTime Written = default);
 
 /// <summary>Sends plans to the queue in the game (queue.json) and reads how it is getting on (status.json), both in Foreman's own folder.</summary>
 internal sealed class QueueView(string? gameDir, SaveWatcher? save, string folder)
@@ -67,7 +71,8 @@ internal sealed class QueueView(string? gameDir, SaveWatcher? save, string folde
             bool playing = s is not null && DateTime.UtcNow - s.Written.ToUniversalTime() < TimeSpan.FromSeconds(15);
             var sent = Read<Sent>("queue.json");
             return new QueueDto(state, playing, s is { PlanId: { } id, State: { } doing }
-                ? new QueueDoingDto(doing, s.Title ?? "", s.Text ?? "", s.At, s.Count, s.Share, s.Character, sent is null || sent.Id == id, s.Then, s.Ended) : null);
+                ? new QueueDoingDto(doing, s.Title ?? "", s.Text ?? "", s.At, s.Count, s.Share, s.Character, sent is null || sent.Id == id, s.Then, s.Ended, s.Written.ToUniversalTime()) : null,
+                sent is null ? null : new QueueListDto(sent.Title, sent.Steps.Select(x => new QueueLineDto(x.Name, x.Until, x.Hours, x.Goal, x.Then)).ToList()));
         }
     }
 
