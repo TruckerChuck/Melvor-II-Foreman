@@ -2280,10 +2280,10 @@ export interface QueueThen {
 
 /**
  * GET /api/queue. state: "on" (it starts with the game), "off", "updated" (the game changed since: off until turned on again), "old" (this app brings
- * a newer one), "other" (another mod loader is there), "missing" or "unsupported" (no game folder). playing: the game runs with it right now.
+ * a newer one that it needs), "older" (it brings a newer one, but this one still takes plans), "other" (another mod loader is there), "missing" or "unsupported" (no game folder). playing: the game runs with it right now.
  */
 export interface GameQueueState {
-  state: "on" | "off" | "updated" | "old" | "other" | "missing" | "unsupported";
+  state: "on" | "off" | "updated" | "old" | "older" | "other" | "missing" | "unsupported";
   playing: boolean;
   /** What the game last said; taken: it's the queue sent last. */
   doing?: { state: "idle" | "running" | "paused" | "done"; title: string; text: string; at: number; count: number; share: number; character?: string; taken: boolean; then?: string; ended?: (string | null)[] };

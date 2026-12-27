@@ -21,13 +21,20 @@ export interface WhatsNew {
 }
 
 export const WHATS_NEW: WhatsNew = {
-  version: "1.7.1",
-  title: "Melvor II Foreman 1.7.1",
+  version: "1.7.2",
+  title: "Melvor II Foreman 1.7.2",
   intro: "Run in game can fight now, and it doesn't leave you standing.",
   sections: [
     {
+      heading: "New in 1.7.2",
+      items: [
+        "A new version shows up at the top while Foreman is open: one click updates it and starts it again. It used to look only when you opened it, and then every 6 hours.",
+        "Start and Pause stay on the box in the game when you fold it.",
+        "An update of Foreman no longer makes you update the queue in your game first, unless it really needs it.",
+      ],
+    },
+    {
       heading: "Fixed in 1.7.1",
-      tone: "hotfix",
       items: ["Run in game works a goal out again from your save before it sends it. It used to send the plan you began with, so sending a goal again made everything from the first step once more."],
     },
     {

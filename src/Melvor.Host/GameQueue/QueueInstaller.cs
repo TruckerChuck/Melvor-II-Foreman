@@ -20,17 +20,39 @@ internal sealed class QueueInstaller(string gameDir, byte[] queue)
         ? Directory.EnumerateDirectories(gameDir, $"data_{GameAssembly}_*").FirstOrDefault(d => File.Exists(Path.Combine(d, GameAssembly + ".dll"))) : null;
     private string Mine(string data) => Path.Combine(gameDir, Path.GetFileName(data).Replace(GameAssembly, Name, StringComparison.Ordinal));
 
-    /// <summary>on: it starts with the game. off. updated: the game changed since, so it stays out until it's turned on again. old: this app brings a newer one. other: another mod loader is there.</summary>
+    /// <summary>on: it starts with the game. off. updated: the game changed since, so it stays out until it's turned on again. old: this app brings a newer one that it needs. older: it brings a newer one, but this one does. other: another mod loader is there.</summary>
     public string State()
     {
         if (GameData is not { } data) return "missing";
         string mine = Path.Combine(Mine(data), Name + ".dll");
-        bool there = File.Exists(mine);
+        bool added = File.Exists(mine);
         if (File.Exists(OverrideFile) && !File.ReadAllText(OverrideFile).Contains(Name, StringComparison.Ordinal)) return "other";
-        if (!there) return "off";
+        if (!added) return "off";
         if (!string.Equals(Fingerprint(data), Known(data), StringComparison.OrdinalIgnoreCase)) return "updated";
         if (!File.Exists(OverrideFile)) return "off";
-        return File.ReadAllBytes(mine).AsSpan().SequenceEqual(queue) ? "on" : "old";
+        byte[] there = File.ReadAllBytes(mine);
+        return there.AsSpan().SequenceEqual(queue) ? "on" : VersionOf(there) >= Needed ? "older" : "old";
+    }
+
+    /// <summary>The first queue that understands all this app sends. Raise it when a step says something new.</summary>
+    internal static readonly Version Needed = new(1, 1, 0);
+
+    /// <summary>What the queue calls itself (Entry.Version), read without running it. 0.0 when it doesn't say.</summary>
+    internal static Version VersionOf(byte[] dll)
+    {
+        try
+        {
+            using var pe = new PEReader(new MemoryStream(dll));
+            var md = pe.GetMetadataReader();
+            foreach (var h in md.TypeDefinitions.Select(md.GetTypeDefinition).Where(t => md.StringComparer.Equals(t.Name, "Entry") && md.StringComparer.Equals(t.Namespace, Name)))
+                foreach (var f in h.GetFields().Select(md.GetFieldDefinition).Where(f => md.StringComparer.Equals(f.Name, "Version") && !f.GetDefaultValue().IsNil))
+                {
+                    var c = md.GetConstant(f.GetDefaultValue());
+                    if (c.TypeCode == ConstantTypeCode.String && Version.TryParse(md.GetBlobReader(c.Value).ReadConstant(c.TypeCode) as string, out var v)) return v;
+                }
+        }
+        catch (Exception e) when (e is BadImageFormatException or InvalidOperationException) { }
+        return new Version(0, 0);
     }
 
     private string? Known(string data) => Path.Combine(Mine(data), "game.sha256") is var f && File.Exists(f) ? File.ReadAllText(f).Trim() : null;
@@ -56,6 +78,8 @@ internal sealed class QueueInstaller(string gameDir, byte[] queue)
             if (State() == "other") return "Another mod loader is in the game folder (override.cfg). Only one can start the game: take that one out first.";
             if (Missing(data) is { Count: > 0 } missing) return $"This game version works differently, so the queue can't run in it yet ({string.Join(", ", missing.Take(3))}).";
             string mine = Mine(data);
+            // While the game runs with it, it can't be replaced: say so before anything is touched.
+            if (Path.Combine(mine, Name + ".dll") is var inUse && File.Exists(inUse)) using (File.Open(inUse, FileMode.Open, FileAccess.ReadWrite, FileShare.None)) { }
             // Off while its files change, so a start in between is a plain one.
             File.Delete(OverrideFile);
             Directory.CreateDirectory(mine);

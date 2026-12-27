@@ -51,9 +51,11 @@ internal sealed class Panel
         var head = new HBoxContainer { MouseFilter = Control.MouseFilterEnum.Pass };
         _title.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
         head.AddChild(_title);
+        // Not among the buttons below: folded away, it was gone just when you want it.
+        head.AddChild(_go);
         head.AddChild(_fold);
         var buttons = new HBoxContainer();
-        foreach (var b in new[] { _go, _skip, _clear }) buttons.AddChild(b);
+        foreach (var b in new[] { _skip, _clear }) buttons.AddChild(b);
         _steps.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
         _scroll.AddChild(_steps);
         foreach (Control c in new Control[] { _scroll, buttons }) _body.AddChild(c);

@@ -22,7 +22,7 @@ public sealed class UpdateChecker
     public const string DownloadPrefix = $"https://github.com/{Repo}/releases/download/";
     public static readonly string ReleasesPage = $"https://github.com/{Repo}/releases";
 
-    private static readonly TimeSpan CacheFor = TimeSpan.FromHours(6);
+    private static readonly TimeSpan CacheFor = TimeSpan.FromMinutes(10);
     private static readonly TimeSpan RetryErrorAfter = TimeSpan.FromMinutes(10);
 
     private readonly HttpClient _http;
