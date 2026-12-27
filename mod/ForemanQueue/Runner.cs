@@ -27,7 +27,8 @@ namespace ForemanQueue;
 /// Does a plan's steps one after another, on the game's own tick, so it goes on while the game catches up on time away. It only ever
 /// starts and stops actions, the way clicking them does: levels, materials and time are all the game's own.
 /// Tick can come from another thread (time away is worked out in the background): everything is behind one lock, and nothing here
-/// touches the screen.
+/// touches the screen. The other way round too: the window's thread only says what it wants, and it is done on the next tick. Stopping a
+/// fight while the game is halfway through a tick of it on the other thread breaks that tick, and the game then never gets past loading.
 /// </summary>
 public sealed class Runner
 {
@@ -54,6 +55,11 @@ public sealed class Runner
     private int _beat;
     /// <summary>What it left you doing when the plan was done.</summary>
     private Live? _after;
+    /// <summary>What the window wants stopped: on the next tick, never in the middle of one.</summary>
+    private Live? _stop;
+    /// <summary>How far the step at hand is, worked out on the tick: the window can't look in the bank while the other thread fills it.</summary>
+    private double _share;
+    private int _measured, _beats;
 
     /// <summary>The step at hand in the game: its skill, what to do, and the item it is for. Food: what the skill eats, for the skills that can hurt.</summary>
     private sealed record Live(ActionComponent Skill, SkillActions Actions, object Target, ExperienceComponent? Xp, Item? Item, FoodComponent? Food)
@@ -94,7 +100,7 @@ public sealed class Runner
         {
             _performed?.Unsubscribe(OnPerformed);
             Listen(false);
-            (_performed, _game, _plan, _live, _after, _now) = (null, null, null, null, null, new Progress());
+            (_performed, _game, _plan, _live, _after, _stop, _now, _share) = (null, null, null, null, null, null, new Progress(), 0);
             Say("idle", "");
         }
     }
@@ -111,6 +117,7 @@ public sealed class Runner
             if (_game is null) return;
             StopOurs();
             _live = _after = null;
+            _share = 0;
             _plan = plan;
             _now = from?.Copy() ?? new Progress { PlanId = plan.Id };
             if (_now.At > plan.Steps.Count || _now.Jobs.Any(j => j.Step < 0 || j.Step >= plan.Steps.Count)) _now = new Progress { PlanId = plan.Id };
@@ -164,7 +171,7 @@ public sealed class Runner
         lock (_lock)
         {
             StopOurs();
-            (_plan, _live, _after, _now) = (null, null, null, new Progress());
+            (_plan, _live, _after, _now, _share) = (null, null, null, new Progress(), 0);
             Say("idle", "");
         }
     }
@@ -181,9 +188,7 @@ public sealed class Runner
     {
         lock (_lock)
         {
-            var s = new Status { Character = _game?.CharacterName, PlanId = _plan?.Id, Title = _plan?.Title ?? "", State = _state, Text = _text, At = _now.At, Count = _plan?.Steps.Count(s => !s.Then) ?? 0, Then = _plan?.Steps.ElementAtOrDefault(_now.At) is { Then: true } then ? then.Name : null, Ended = [.. _now.Ended] };
-            if (_now.Jobs is [{ Begun: true } job, ..] && (_now.Jobs.Count == 1 ? _live : Find(_plan?.Steps[job.Step])) is { } live) s.Share = Math.Clamp(Share(job, live), 0, 1);
-            return s;
+            return new Status { Character = _game?.CharacterName, PlanId = _plan?.Id, Title = _plan?.Title ?? "", State = _state, Text = _text, At = _now.At, Count = _plan?.Steps.Count(s => !s.Then) ?? 0, Then = _plan?.Steps.ElementAtOrDefault(_now.At) is { Then: true } then ? then.Name : null, Ended = [.. _now.Ended], Share = _share };
         }
     }
 
@@ -193,44 +198,63 @@ public sealed class Runner
     {
         lock (_lock)
         {
-            if (!_now.Running && _after is not null) After();
-            if (!_now.Running || _plan is null || _game is null) return;
-            if (!_fresh && _now.Jobs.LastOrDefault() is { Begun: true } job)
+            if (_stop is { } stop)
             {
-                if ((_live ??= Find(_plan.Steps[job.Step])) is not { } live) End("isn't in this game version");
-                // Never on with what killed you: it would again.
-                else if (_now.Died && live.Food is not null) { live.Skill.TryStop(true); End("you died"); }
-                else if (live.On && Starving(live)) { live.Skill.TryStop(true); End("stopped before it killed you: out of food"); }
-                // Other gear on: back into what the fight counts on, rather than leave it out and lose the night over a sword.
-                else if (Changed(job, live)) { live.Skill.TryStop(true); Begin(); return; }
-                else if (Unsafe(job, live) is { } why) { live.Skill.TryStop(true); End(why); }
-                else if (live.On)
-                {
-                    if (!Reached(job, live)) return;
-                    // The same thing goes on: no need to stop it and lose what's under way.
-                    if (Find(Next()) is not { } next || next.Skill != live.Skill || !live.Actions.Same(next.Target, live.Target)) live.Skill.TryStop(true);
-                    End(null);
-                }
-                else if (_moved && live.Actions is Fights && !Reached(job, live) && Try(live)) { _moved = false; return; }
-                // The last task is done, and with a master whose own switch for the next one is off, the old monster is still there to fight.
-                else if (_moved && live.Actions is Fights && live.Skill.IsStarted && Reached(job, live)) { _moved = false; live.Skill.TryStop(true); End(null); }
-                else if (_game.ActionManager.HasActiveAction) { _now.Running = false; Say("paused", "Paused: you started something else."); return; }
-                else if (Reached(job, live)) End(null);
-                else if (Try(live))
-                {
-                    // It could go on, so it was stopped by hand. While you're away nobody can.
-                    if (Away && ++_again <= 20) return;
-                    live.Skill.TryStop(true);
-                    if (Away) { End("kept stopping"); _fresh = false; Begin(); return; }
-                    _now.Running = false;
-                    Say("paused", "Paused: you stopped it.");
-                    return;
-                }
-                else RanOut(job, live);
+                _stop = null;
+                if (stop.On) stop.Skill.TryStop(true);
             }
-            _fresh = false;
-            Begin();
+            Turn();
+            Measure();
         }
+    }
+
+    /// <summary>A few times a second, and whenever something changes.</summary>
+    private void Measure()
+    {
+        if (_measured == Version && ++_beats % 15 != 0) return;
+        _measured = Version;
+        _share = _now.Jobs is [{ Begun: true } job, ..] && (_now.Jobs.Count == 1 ? _live : Find(_plan?.Steps[job.Step])) is { } live ? Math.Clamp(Share(job, live), 0, 1) : 0;
+    }
+
+    private void Turn()
+    {
+        if (!_now.Running && _after is not null) After();
+        if (!_now.Running || _plan is null || _game is null) return;
+        if (!_fresh && _now.Jobs.LastOrDefault() is { Begun: true } job)
+        {
+            if ((_live ??= Find(_plan.Steps[job.Step])) is not { } live) End("isn't in this game version");
+            // Never on with what killed you: it would again.
+            else if (_now.Died && live.Food is not null) { live.Skill.TryStop(true); End("you died"); }
+            else if (live.On && Starving(live)) { live.Skill.TryStop(true); End("stopped before it killed you: out of food"); }
+            // Other gear on: back into what the fight counts on, rather than leave it out and lose the night over a sword.
+            else if (Changed(job, live)) { live.Skill.TryStop(true); Begin(); return; }
+            else if (Unsafe(job, live) is { } why) { live.Skill.TryStop(true); End(why); }
+            else if (live.On)
+            {
+                if (!Reached(job, live)) return;
+                // The same thing goes on: no need to stop it and lose what's under way.
+                if (Find(Next()) is not { } next || next.Skill != live.Skill || !live.Actions.Same(next.Target, live.Target)) live.Skill.TryStop(true);
+                End(null);
+            }
+            else if (_moved && live.Actions is Fights && !Reached(job, live) && Try(live)) { _moved = false; return; }
+            // The last task is done, and with a master whose own switch for the next one is off, the old monster is still there to fight.
+            else if (_moved && live.Actions is Fights && live.Skill.IsStarted && Reached(job, live)) { _moved = false; live.Skill.TryStop(true); End(null); }
+            else if (_game.ActionManager.HasActiveAction) { _now.Running = false; Say("paused", "Paused: you started something else."); return; }
+            else if (Reached(job, live)) End(null);
+            else if (Try(live))
+            {
+                // It could go on, so it was stopped by hand. While you're away nobody can.
+                if (Away && ++_again <= 20) return;
+                live.Skill.TryStop(true);
+                if (Away) { End("kept stopping"); _fresh = false; Begin(); return; }
+                _now.Running = false;
+                Say("paused", "Paused: you stopped it.");
+                return;
+            }
+            else RanOut(job, live);
+        }
+        _fresh = false;
+        Begin();
     }
 
     /// <summary>The thread the game is played on. Time away is worked out on another one: nobody is there to stop anything by hand.</summary>
@@ -387,11 +411,11 @@ public sealed class Runner
         lock (_lock) if (_now is { Running: true, Jobs: [.., { Begun: true } job] } && _live is { Actions: Fights } live && mine((Fights.Target)live.Target)) job.Actions++;
     }
 
-    /// <summary>Why the fight at hand has to end (null: it doesn't). Looked at when something changes, and else twice a second.</summary>
     /// <summary>It fights in something else than it counts on, and can change back.</summary>
     private bool Changed(Job job, Live live) =>
         live.Actions is Fights fights && ++_look % 30 == 0 && (_plan!.Steps[job.Step].Set ?? _plan.Set) is not null && !fights.Wears(_plan.Steps[job.Step], _plan) && !Reached(job, live);
 
+    /// <summary>Why the fight at hand has to end (null: it doesn't). Looked at when something changes, and else twice a second.</summary>
     private string? Unsafe(Job job, Live live)
     {
         if (live.Actions is not Fights fights || (live.On && !_moved && ++_beat % 30 != 0) || Reached(job, live)) return null;
@@ -441,9 +465,10 @@ public sealed class Runner
         return false;
     }
 
+    /// <summary>Asked for by the window, or when a list is taken: see <see cref="_stop"/>.</summary>
     private void StopOurs()
     {
-        if (_now.Running && _live is { On: true } live) live.Skill.TryStop(true);
+        if (_now.Running && _live is not null) _stop = _live;
     }
 
     /// <summary>How much of a job is done, 0 to 1.</summary>
