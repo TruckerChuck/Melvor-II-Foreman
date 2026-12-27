@@ -164,7 +164,10 @@ public sealed class Link(Runner runner, string folder)
         {
             Directory.CreateDirectory(Path.GetDirectoryName(file)!);
             File.WriteAllText(file + ".new", JsonSerializer.Serialize(value, type));
-            File.Move(file + ".new", file, true);
+            // Foreman, or a virus scanner, can have it open for a moment.
+            for (int tries = 0; ; tries++)
+                try { File.Move(file + ".new", file, true); break; }
+                catch (Exception e) when (tries < 5 && e is (IOException or UnauthorizedAccessException)) { System.Threading.Thread.Sleep(3); }
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Log.Write($"couldn't write {Path.GetFileName(file)}: {e.Message}"); }
     }

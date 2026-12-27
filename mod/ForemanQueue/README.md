@@ -8,6 +8,8 @@ works out time away, and picks up where it was when a save is loaded.
   and then starts the queue beside it (`Boot.cs`). Turning it off deletes that file and the queue's folder.
 - **It never goes online**, and never opens the game's saves. It reads and writes only `%LOCALAPPDATA%\MelvorIIForeman\queue`.
 - **After a game update it stays out**: the game starts plain until Foreman has checked that everything the queue uses is still there.
+- **It keeps you alive**: out of food, it stops a step that hurts before the step kills you. A step that kills you is over, and so are the others
+  that can hurt.
 - **It has no cheats**: levels, materials, chances and time are the game's own.
 
 It isn't made or approved by Games by Malcs or Jagex.

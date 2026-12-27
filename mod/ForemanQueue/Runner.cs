@@ -5,11 +5,16 @@ using System.Reflection;
 using GamesByMalcs.Melvor2;
 using GamesByMalcs.Melvor2.Components;
 using GamesByMalcs.Melvor2.Components.Actions;
+using GamesByMalcs.Melvor2.Components.Characters;
+using GamesByMalcs.Melvor2.Components.CombatFood;
 using GamesByMalcs.Melvor2.Components.Experience;
 using GamesByMalcs.Melvor2.Core;
 using GamesByMalcs.Melvor2.Data;
 using GamesByMalcs.Melvor2.Data.Items;
 using GamesByMalcs.Melvor2.Entities;
+using GamesByMalcs.Melvor2.Entities.Agility;
+using GamesByMalcs.Melvor2.Entities.Combat;
+using GamesByMalcs.Melvor2.Entities.Thieving;
 using GamesByMalcs.Melvor2.EventBus;
 using GamesByMalcs.Melvor2.Localization;
 using Godot;
@@ -35,9 +40,17 @@ public sealed class Runner
     /// <summary>Just started or loaded: the step at hand is begun again, whatever is going on in the game.</summary>
     private bool _fresh;
 
-    /// <summary>The step at hand in the game: its skill, what to do, and the item it is for.</summary>
-    private sealed record Live(ActionComponent Skill, SkillActions Actions, object Target, ExperienceComponent? Xp, Item? Item)
+    /// <summary>How the step at hand hurts: the HP before, and the most one tick has taken.</summary>
+    private int _hp, _worst;
+    /// <summary>How often the step at hand was started again by itself.</summary>
+    private int _again;
+    /// <summary>What it left you doing when the plan was done.</summary>
+    private Live? _after;
+
+    /// <summary>The step at hand in the game: its skill, what to do, and the item it is for. Food: what the skill eats, for the skills that can hurt.</summary>
+    private sealed record Live(ActionComponent Skill, SkillActions Actions, object Target, ExperienceComponent? Xp, Item? Item, FoodComponent? Food)
     {
+        public bool HasFood => Food?.SelectedFood is { } food && Food.Inventory.GetQuantity(food.Item) > 0;
         public bool On => Skill.IsStarted && ReferenceEquals(Actions.Current, Target);
         public double Have => Item is not null && Skill is IInventoryWalletComponent w ? w.Inventory.GetQuantity(Item) : 0;
     }
@@ -62,6 +75,7 @@ public sealed class Runner
             field.SetValue(game, new List<ITickingEntity>(ticking) { new Ticker(this) });
             (_performed = bus.ActionPerformed).Subscribe(OnPerformed);
             _game = game;
+            Deaths(true);
             Say("idle", "");
         }
     }
@@ -71,7 +85,8 @@ public sealed class Runner
         lock (_lock)
         {
             _performed?.Unsubscribe(OnPerformed);
-            (_performed, _game, _plan, _live, _now) = (null, null, null, null, new Progress());
+            Deaths(false);
+            (_performed, _game, _plan, _live, _after, _now) = (null, null, null, null, null, new Progress());
             Say("idle", "");
         }
     }
@@ -87,13 +102,17 @@ public sealed class Runner
         {
             if (_game is null) return;
             StopOurs();
-            _live = null;
+            _live = _after = null;
             _plan = plan;
             _now = from?.Copy() ?? new Progress { PlanId = plan.Id };
             if (_now.At > plan.Steps.Count || _now.Jobs.Any(j => j.Step < 0 || j.Step >= plan.Steps.Count)) _now = new Progress { PlanId = plan.Id };
             if (from is null && plan.Start) Go();
             else if (_now.Running) { _fresh = true; _live = Find(plan.Steps.ElementAtOrDefault(_now.Jobs.LastOrDefault()?.Step ?? _now.At)); Say("running", ""); }
-            else Say(_now.At >= plan.Steps.Count ? "done" : "paused", _now.At == 0 ? "Ready. Press Start." : "Paused.");
+            else
+            {
+                if (_now.At >= plan.Steps.Count) _after = plan.Steps.Select(Find).FirstOrDefault(l => l is { On: true });
+                Say(_now.At >= plan.Steps.Count ? "done" : "paused", _now.At == 0 ? "Ready. Press Start." : "Paused.");
+            }
         }
     }
 
@@ -104,6 +123,8 @@ public sealed class Runner
             if (_plan is null || _game is null || _plan.Steps.Count == 0) return;
             if (_now.At >= _plan.Steps.Count) _now = new Progress { PlanId = _plan.Id };
             _now.Running = _fresh = true;
+            _now.Died = false;
+            _after = null;
             Say("running", "");
         }
     }
@@ -135,7 +156,7 @@ public sealed class Runner
         lock (_lock)
         {
             StopOurs();
-            (_plan, _live, _now) = (null, null, new Progress());
+            (_plan, _live, _after, _now) = (null, null, null, new Progress());
             Say("idle", "");
         }
     }
@@ -164,10 +185,14 @@ public sealed class Runner
     {
         lock (_lock)
         {
+            if (!_now.Running && _after is not null) After();
             if (!_now.Running || _plan is null || _game is null) return;
             if (!_fresh && _now.Jobs.LastOrDefault() is { Begun: true } job)
             {
                 if ((_live ??= Find(_plan.Steps[job.Step])) is not { } live) End("isn't in this game version");
+                // Never on with what killed you: it would again.
+                else if (_now.Died && live.Food is not null) { live.Skill.TryStop(true); End("you died"); }
+                else if (live.On && Starving(live)) { live.Skill.TryStop(true); End("stopped before it killed you: out of food"); }
                 else if (live.On)
                 {
                     if (!Reached(job, live)) return;
@@ -180,8 +205,9 @@ public sealed class Runner
                 else if (Try(live))
                 {
                     // It could go on, so it was stopped by hand. While you're away nobody can.
-                    if (Away) return;
+                    if (Away && ++_again <= 20) return;
                     live.Skill.TryStop(true);
+                    if (Away) { End("kept stopping"); _fresh = false; Begin(); return; }
                     _now.Running = false;
                     Say("paused", "Paused: you stopped it.");
                     return;
@@ -210,7 +236,9 @@ public sealed class Runner
             var job = _now.Jobs[^1];
             _live = Find(_plan.Steps[job.Step]);
             if (_live is not { } live) { End("isn't in this game version"); continue; }
+            if (_now.Died && live.Food is not null) { End("skipped, because you died"); continue; }
             if (!job.Begun) (job.Had, job.Xp, job.Actions, job.Begun) = (live.Have, live.Xp?.Xp ?? 0, 0, true);
+            (_hp, _worst, _again) = (Health?.Current ?? 0, 0, 0);
             if (Reached(job, live)) { End(null); continue; }
             if (live.On || Try(live)) { Say("running", _now.Jobs.Count > 1 ? $"A little more for {_plan.Steps[_now.At].Name}." : ""); return; }
             RanOut(job, live);
@@ -253,11 +281,65 @@ public sealed class Runner
     {
         _now.Jobs.Clear();
         _now.Running = false;
+        _after = null;
         if (_plan is { KeepGoing: true })
             foreach (var step in Enumerable.Reverse(_plan.Steps))
-                if (Find(step) is { } live && (live.On || Try(live))) { Say("done", $"All done. Going on with {step.Name}."); return; }
+                if (Find(step) is { } live && !Hurts(live) && (live.On || Try(live))) { (_after, _hp, _worst) = (live, Health?.Current ?? 0, 0); Say("done", $"All done. Going on with {step.Name}."); return; }
         Say("done", "All done.");
     }
+
+    // ---- staying alive ----
+
+    private ICharacterHealth? Health => _fights?.Player.GlobalHealth;
+    private CombatActionComponent? _fights;
+    private ThievingActionComponent? _thieving;
+    private AgilityActionComponent? _agility;
+
+    /// <summary>Dying costs an item, so a step that killed you is over, and so are the others that can hurt.</summary>
+    private void Deaths(bool on)
+    {
+        if (!on)
+        {
+            if (_fights is not null) _fights.PlayerDied -= OnDied;
+            if (_thieving is not null) _thieving.Died -= OnDied;
+            if (_agility is not null) _agility.Died -= OnDied;
+            (_fights, _thieving, _agility) = (null, null, null);
+            return;
+        }
+        foreach (var c in _game!.Entities.GetAllObjects().SelectMany(e => e.Components.Values))
+            if (c is CombatActionComponent f) (_fights = f).PlayerDied += OnDied;
+            else if (c is ThievingActionComponent t) (_thieving = t).Died += OnDied;
+            else if (c is AgilityActionComponent a) (_agility = a).Died += OnDied;
+    }
+
+    private void OnDied(object? sender, PlayerDiedEventArgs e)
+    {
+        lock (_lock) if (_now.Running) _now.Died = true;
+    }
+
+    /// <summary>
+    /// It hurts, there is nothing left to eat, and what it has done at once so far, two or three times more, would kill. (With food the game
+    /// eats by itself, and Foreman leaves out what hits too hard for that.)
+    /// </summary>
+    private bool Starving(Live live)
+    {
+        if (live.Food is null || Health is not { } health) return false;
+        int before = _hp;
+        _hp = health.Current;
+        if (_hp >= before) return false;
+        _worst = Math.Max(_worst, before - _hp);
+        return _hp <= Math.Max(_worst * 2.5, health.Max * 0.25) && !live.HasFood;
+    }
+
+    /// <summary>The plan is done and it was left going on with this: not until it kills you.</summary>
+    private void After()
+    {
+        if (_after is not { On: true } live) _after = null;
+        else if (Starving(live)) { live.Skill.TryStop(true); Finish(); }
+    }
+
+    /// <summary>Not something to be left with when the plan is done: it hurts, and there is no food or it has killed before.</summary>
+    private bool Hurts(Live live) => live.Food is not null && (_now.Died || !live.HasFood);
 
     private bool Try(Live live)
     {
@@ -304,7 +386,7 @@ public sealed class Runner
             {
                 Item? item = null;
                 if (step.Item is { } id && !_game.Data.GetDataRegistryOutput<Item>().TryGetObjectById(id, out item)) return null;
-                return new Live(skill, actions, target, (entity as ILeveledEntity<ExperienceComponent>)?.Experience, item);
+                return new Live(skill, actions, target, (entity as ILeveledEntity<ExperienceComponent>)?.Experience, item, entity.Components.Values.OfType<FoodComponent>().FirstOrDefault());
             }
         return null;
     }
