@@ -31,8 +31,8 @@ game's own formulas (ported from the game code).
   off as you play, and tells you which level a locked goal needs.
 - **What next**: your next goals, quickest first. Gear to put on, levels that open something better (click one for the fastest
   way there), the closest guild ranks with their quickest tasks, and shop upgrades that pay off.
-- **Run in game**: a goal's steps sent to the game, which does them one after another by itself, also while it's closed. It needs a small queue
-  in the game ([mod/ForemanQueue](mod/ForemanQueue/README.md)): one click adds it, one click takes it out, and no game file is changed. Not made
+- **Run in game**: a goal's steps, Slayer tasks or dungeon runs sent to the game, which does them one after another by itself, also while it's
+  closed, and goes on with what makes the most gold when it's done. Fights that could kill you aren't sent. It needs a small queue in the game ([mod/ForemanQueue](mod/ForemanQueue/README.md)): one click adds it, one click takes it out, and no game file is changed. Not made
   or approved by the Melvor team.
 - **Fastest way to a level**, on top of every calculator: what to do from which level, what to get for it first and how long it takes.
 - **While you're away** (on Live & Stats): what your character will have done when you're back, and what to leave running.

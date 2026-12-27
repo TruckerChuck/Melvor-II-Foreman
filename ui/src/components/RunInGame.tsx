@@ -1,11 +1,17 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { api } from "../api/client";
-import type { GameQueueState, PlanGoal, PlanStep } from "../api/types";
-import { gameQueue } from "../data/gameQueue";
-import { formatHours } from "../lib/format";
+import type { FightKind, GameQueueState, PlanGoal, PlanStep, QueueFight, QueueStep, QueueThen } from "../api/types";
+import { useGameData } from "../data/GameDataContext";
+import { fightsIn, gameQueue, loadThen, rowKey, saveThen, thenSteps, type Then } from "../data/gameQueue";
+import { useFetch } from "../data/useFetch";
+import { formatHours, formatNumber } from "../lib/format";
+import { ItemIcon } from "./ItemIcon";
+import { Select } from "./Select";
 
 /** How often the open window asks how the queue is doing. */
 const POLL_MS = 2000;
+/** What makes the most gold is ranked over a night. */
+const NIGHT = 8;
 
 const WHY_OFF: Partial<Record<GameQueueState["state"], string>> = {
   updated: "The game was updated, so the queue turned itself off. Turning it on again checks it against the new version first.",
@@ -23,17 +29,189 @@ export function RunInGame({ title, roots, goals }: { title: string; roots: PlanS
       <button type="button" className="btn btn--primary" data-help="planner.runInGame" disabled={roots.length === 0} onClick={() => setOpen(true)}>
         Run in game
       </button>
-      {open ? <QueueDialog title={title} roots={roots} goals={goals} onClose={() => setOpen(false)} /> : null}
+      {open ? <GoalDialog title={title} roots={roots} goals={goals} onClose={() => setOpen(false)} /> : null}
     </>
   );
 }
 
-function QueueDialog({ title, roots, goals, onClose }: { title: string; roots: PlanStep[]; goals: PlanGoal[]; onClose: () => void }) {
-  const plan = useMemo(() => gameQueue(roots, goals), [roots, goals]);
+function GoalDialog({ title, roots, goals, onClose }: { title: string; roots: PlanStep[]; goals: PlanGoal[]; onClose: () => void }) {
+  const { version } = useGameData();
+  const fights = useMemo(() => [...new Set(fightsIn(roots))], [roots]);
+  const key = `queue-check|${fights.join(",")}|${version}`;
+  const checked = useFetch(fights.length ? () => api.queueCheck(fights.map((id) => ({ kind: "enemy", id }))) : null, key);
+  const waiting = fights.length > 0 && !checked.value && !checked.error;
+  const plan = useMemo(() => gameQueue(roots, goals, new Map((checked.value ?? []).map((f) => [f.id, f]))), [roots, goals, checked.value]);
+  return (
+    <QueueDialog title={title} steps={waiting ? [] : plan.steps} onClose={onClose}>
+      {waiting ? <p className="live-sub">Checking the fights with the gear you're wearing…</p> : null}
+      {!waiting && plan.byHand.length > 0 ? (
+        <p className="queue-hand">
+          <strong>Do these yourself first:</strong> {plan.byHand.join(", ")}.
+        </p>
+      ) : null}
+      {!waiting && plan.steps.length === 0 ? <p className="empty-inline">Nothing in this goal is something the queue can do: farming and shopping stay with you.</p> : null}
+    </QueueDialog>
+  );
+}
+
+const WHAT: Record<FightKind, { many: string; one: string; about: string }> = {
+  slayer: { many: "tasks", one: "task", about: "It does the tasks as they come." },
+  dungeon: { many: "runs", one: "run", about: "It runs the dungeon again and again." },
+  enemy: { many: "kills", one: "kill", about: "It fights the same monster again and again." },
+};
+
+/** "Run in game" for a fight: a Slayer master's tasks, a dungeon or a monster. */
+export function FightInGame({ kind, id, name, small }: { kind: FightKind; id: string; name: string; small?: boolean }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button type="button" className={small ? "btn btn--small" : "btn"} data-help="queue.fight" onClick={() => setOpen(true)}>
+        Run in game
+      </button>
+      {open ? <FightDialog kind={kind} id={id} name={name} onClose={() => setOpen(false)} /> : null}
+    </>
+  );
+}
+
+function FightDialog({ kind, id, name, onClose }: { kind: FightKind; id: string; name: string; onClose: () => void }) {
+  const { version } = useGameData();
+  const check = useFetch(() => api.queueCheck([{ kind, id }]), `queue-check|${kind}|${id}|${version}`);
+  const fight = check.value?.[0];
+  const [stop, setStop] = useState<"actions" | "level" | "out">("actions");
+  const [many, setMany] = useState(kind === "slayer" ? "5" : kind === "dungeon" ? "20" : "100");
+  const [level, setLevel] = useState("");
+  const what = WHAT[kind];
+  const amount = Math.floor(Number(stop === "level" ? level : many)) || 0;
+  const steps: QueueStep[] =
+    !fight?.ok || (stop !== "out" && amount <= 0)
+      ? []
+      : [
+          {
+            skill: "combat",
+            fight: kind,
+            row: id,
+            name: kind === "slayer" ? `Slayer: ${name}` : name,
+            stop,
+            amount: stop === "out" ? 0 : amount,
+            trains: stop === "level" ? "MelvorBase:Slayer" : undefined,
+            hours: stop === "out" ? (fight.lastsHours ?? 0) : stop === "actions" ? hoursFor(fight, amount) : 0,
+            until: stop === "out" ? "until food or ammo runs out" : stop === "level" ? `until Slayer level ${amount}` : `${formatNumber(amount)} ${amount === 1 ? what.one : what.many}`,
+          },
+        ];
+  return (
+    <QueueDialog title={kind === "slayer" ? `Slayer: ${name}` : name} steps={steps} fight onClose={onClose}>
+      {!fight ? <p className="live-sub">{check.error ?? "Checking it with the gear you're wearing…"}</p> : <FightFacts fight={fight} about={what.about} />}
+      {fight?.ok ? (
+        <div className="queue-row">
+          <span>Do</span>
+          {stop === "actions" ? (
+            <input className="input sim-number sim-number--small" type="number" min={1} aria-label={`How many ${what.many}`} value={many} onChange={(e) => setMany(e.target.value)} />
+          ) : null}
+          <Select className="select" aria-label="Until when" value={stop} onChange={(v) => setStop(v as typeof stop)}>
+            <option value="actions">{what.many}</option>
+            {kind === "slayer" ? <option value="level">tasks until Slayer level</option> : null}
+            <option value="out">as many as food and ammo allow</option>
+          </Select>
+          {stop === "level" ? (
+            <input className="input sim-number sim-number--small" type="number" min={2} aria-label="Slayer level" placeholder="50" value={level} onChange={(e) => setLevel(e.target.value)} />
+          ) : null}
+        </div>
+      ) : null}
+    </QueueDialog>
+  );
+}
+
+/** About how long: the tasks' lengths differ, so for them it's only known when the save says how much of the one at hand is left. */
+function hoursFor(f: QueueFight, amount: number): number {
+  if (f.kind === "dungeon") return f.runsPerHour > 0 ? amount / f.runsPerHour : 0;
+  return f.kind === "enemy" && f.killsPerHour > 0 ? amount / f.killsPerHour : 0;
+}
+
+function FightFacts({ fight: f, about }: { fight: QueueFight; about: string }) {
+  if (!f.ok) return <p className="queue-hand">{f.why}.</p>;
+  const risky = (f.foes ?? []).filter((x) => !x.ok);
+  const per = (n: number, unit: string) => (n > 0 ? [`${formatNumber(Math.round(n))} ${unit}`] : []);
+  return (
+    <>
+      <p>
+        {about} {f.task ? `Your task now: ${f.taskLeft > 0 ? `${formatNumber(f.taskLeft)} more ` : ""}${f.task.name}.` : ""}
+      </p>
+      <p className="live-sub">
+        About {[...per(f.runsPerHour, "runs"), ...per(f.killsPerHour, "kills"), ...per(f.slayerXpPerHour, "Slayer XP"), ...per(f.xpPerHour, "combat XP"), ...per(f.gpPerHour, "GP")].join(", ")} an hour. The hardest hit is {f.maxHit}; you
+        eat at {f.eatsAt - 1} HP.
+      </p>
+      {f.lastsHours !== undefined && f.outOf ? (
+        <p>
+          You have {f.outOf.name} for about <strong>{formatHours(f.lastsHours)}</strong>. When it's gone, it stops before you die.
+        </p>
+      ) : null}
+      {risky.length > 0 ? (
+        <div className="queue-hand">
+          <strong>It stops if one of these comes up:</strong>
+          <ul className="queue-foes">
+            {risky.map((x) => (
+              <li key={x.enemy.id}>
+                <ItemIcon icon={x.enemy.icon} name={x.enemy.name} size={18} /> {x.enemy.name}: {x.why}
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+    </>
+  );
+}
+
+const gold = (n: number) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e4 ? `${Math.round(n / 1e3)}k` : formatNumber(Math.round(n)));
+
+/** "When it's done": go on with the last thing, make money, or a fight. Remembered for the next time. */
+function ThenPicker({ then, options, error, fight, onPick }: { then: Then; options?: QueueThen; error?: string; fight: boolean; onPick: (t: Then) => void }) {
+  if (!options) return <p className="live-sub">{error ? "What to do when it's done couldn't be worked out, so it keeps doing the last step." : "Working out what makes the most money…"}</p>;
+  const best = options.money[0];
+  return (
+    <label className="queue-row" data-help="queue.then">
+      <span>When it's done</span>
+      <Select className="select" aria-label="When it's done" value={then} onChange={(v) => onPick(v as Then)}>
+        <option value="keep">{fight ? "Keep fighting" : "Keep doing the last step"}</option>
+        {best ? <option value="money">{`Make money: ${best.name} (${gold(best.gp / options.hours)} GP/h)`}</option> : null}
+        {options.money.slice(1).map((m) => (
+          <option key={rowKey(m)} value={rowKey(m)}>
+            {`${m.name} (${m.skill.name}, ${gold(m.gp / Math.max(m.hours, 0.01))} GP/h${m.runsOut ? ` for ${formatHours(m.hours)}` : ""})`}
+          </option>
+        ))}
+        {options.slayer.map((f) => (
+          <option key={f.id} value={`slayer:${f.id}`} disabled={!f.ok}>
+            {`Slayer: ${f.name}${f.ok ? (f.lastsHours !== undefined ? ` (food and ammo for ${formatHours(f.lastsHours)})` : "") : " (could kill you)"}`}
+          </option>
+        ))}
+        {options.dungeons.map((f) => (
+          <option key={f.id} value={`dungeon:${f.id}`}>
+            {`Dungeon: ${f.name}${f.lastsHours !== undefined ? ` (food and ammo for ${formatHours(f.lastsHours)})` : ""}`}
+          </option>
+        ))}
+      </Select>
+    </label>
+  );
+}
+
+/** A choice from last time that's gone (a dungeon that got too hard) is the best gold. */
+function known(then: Then, options: QueueThen | undefined): Then {
+  if (!options || then === "keep" || then === "money") return then;
+  const there =
+    options.money.slice(1).some((m) => rowKey(m) === then) || options.slayer.some((f) => f.ok && `slayer:${f.id}` === then) || options.dungeons.some((f) => `dungeon:${f.id}` === then);
+  return there ? then : options.money.length > 0 ? "money" : "keep";
+}
+
+function QueueDialog({ title, steps: own, fight = false, children, onClose }: { title: string; steps: QueueStep[]; fight?: boolean; children?: ReactNode; onClose: () => void }) {
+  const { version } = useGameData();
   const [queue, setQueue] = useState<GameQueueState>();
   const [busy, setBusy] = useState(false);
   const [sent, setSent] = useState(false);
   const [error, setError] = useState<string>();
+  const options = useFetch(() => api.queueThen(NIGHT), `queue-then|${version}`);
+  // Food runs out, so after a fight it is money unless you say otherwise.
+  const [picked, setPicked] = useState<Then>(() => loadThen() ?? (fight ? "money" : "keep"));
+  const then = known(picked, options.value);
+  const steps = own.length > 0 ? [...own, ...thenSteps(then, own, options.value)] : [];
   useEffect(() => {
     let gone = false;
     const look = () =>
@@ -51,18 +229,18 @@ function QueueDialog({ title, roots, goals, onClose }: { title: string; roots: P
       window.removeEventListener("keydown", key);
     };
   }, [onClose]);
-  const act = (run: () => Promise<GameQueueState>, then?: () => void) => {
+  const act = (run: () => Promise<GameQueueState>, after?: () => void) => {
     setBusy(true);
     setError(undefined);
     run()
-      .then((q) => (setQueue(q), then?.()))
+      .then((q) => (setQueue(q), after?.()))
       .catch((e: unknown) => setError(e instanceof Error ? e.message : "That didn't work."))
       .finally(() => setBusy(false));
   };
   const state = queue?.state;
   const on = state === "on";
   const canTurnOn = state === "off" || state === "updated" || state === "old";
-  const hours = plan.steps.reduce((h, s) => h + s.hours, 0);
+  const hours = own.reduce((h, s) => h + s.hours, 0);
   return (
     <div className="modal-backdrop" onMouseDown={onClose}>
       <div className="modal queue-modal" role="dialog" aria-modal="true" aria-labelledby="queue-title" onMouseDown={(e) => e.stopPropagation()}>
@@ -89,30 +267,23 @@ function QueueDialog({ title, roots, goals, onClose }: { title: string; roots: P
           ) : state && !on ? (
             <p>{WHY_OFF[state]}</p>
           ) : null}
-          {plan.byHand.length > 0 ? (
-            <p className="queue-hand">
-              <strong>Do these yourself first:</strong> {plan.byHand.join(", ")}.
-            </p>
+          {children}
+          {own.length > 0 ? (
+            <ThenPicker then={then} options={options.value} error={options.error} fight={fight} onPick={(t) => (setPicked(t), saveThen(t), setSent(false))} />
           ) : null}
-          {plan.steps.length > 0 ? (
+          {steps.length > 0 ? (
             <ol className="queue-steps">
-              {plan.steps.map((s, i) => (
-                <li key={i}>
+              {steps.map((s, i) => (
+                <li key={i} className={s.then ? "queue-then" : undefined}>
                   <span>
                     {s.name} <span className="live-sub">{s.until}</span>
                   </span>
-                  <span className="route-time">{formatHours(s.hours)}</span>
+                  {s.hours > 0 ? <span className="route-time">{formatHours(s.hours)}</span> : null}
                 </li>
               ))}
             </ol>
-          ) : (
-            <p className="empty-inline">Nothing in this goal is something the queue can do: fights, farming and shopping stay with you.</p>
-          )}
-          {plan.steps.length > 0 ? (
-            <p className="live-sub">
-              About {formatHours(hours)}. If a step runs a little short of materials, it goes back for more. When it's all done it keeps doing the last step.
-            </p>
           ) : null}
+          {own.length > 0 && !fight ? <p className="live-sub">About {formatHours(hours)}. If a step runs a little short of materials, it goes back for more.</p> : null}
           {sent ? (
             <p className="queue-sent" role="status">
               {queue?.playing ? "Sent. It's running in the game now." : "Sent. It starts as soon as you open the game (restart it once if it's open)."}
@@ -140,8 +311,8 @@ function QueueDialog({ title, roots, goals, onClose }: { title: string; roots: P
             <button
               type="button"
               className="btn btn--primary"
-              disabled={busy || plan.steps.length === 0}
-              onClick={() => act(() => api.gameQueueSend({ title, steps: plan.steps, keepGoing: true }), () => setSent(true))}
+              disabled={busy || steps.length === 0 || (!options.value && !options.error)}
+              onClick={() => act(() => api.gameQueueSend({ title, steps, keepGoing: true }), () => setSent(true))}
             >
               {sent ? "Send again" : "Start in game"}
             </button>
@@ -154,9 +325,10 @@ function QueueDialog({ title, roots, goals, onClose }: { title: string; roots: P
 
 function Doing({ doing }: { doing: NonNullable<GameQueueState["doing"]> }) {
   const at = Math.min(doing.at + 1, doing.count);
+  const now = doing.then ? `all done, now ${doing.then}` : doing.state === "done" ? "all done" : `step ${at} of ${doing.count}, ${Math.floor(doing.share * 100)}%`;
   return (
     <p className="live-sub">
-      In the game: {doing.title}, {doing.state === "done" ? "all done" : `step ${at} of ${doing.count}, ${Math.floor(doing.share * 100)}%`}
+      In the game: {doing.title}, {now}
       {doing.state === "paused" ? ` (${doing.text.replace(/\.$/, "").toLowerCase() || "paused"})` : ""}.
     </p>
   );

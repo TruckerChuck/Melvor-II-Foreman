@@ -4,6 +4,7 @@ import type { CombatRequest, FoodList, OptimizeCandidate, SlayerLoadout, SlayerM
 import { CandidateGear } from "../components/combat/CandidateGear";
 import { JobProgress } from "../components/combat/JobProgress";
 import { ItemIcon } from "../components/ItemIcon";
+import { FightInGame } from "../components/RunInGame";
 import { foodSourcesKey, useFoodGroupToggles, useFoodSources } from "../data/foodSources";
 import { useGameData } from "../data/GameDataContext";
 import { useFetch } from "../data/useFetch";
@@ -132,6 +133,7 @@ function MasterCard({
           </span>
         ) : null}
         <span className="slayer-master-actions">
+          <FightInGame kind="slayer" id={m.master.id} name={m.master.name ?? m.master.id} small />
           {searched && !busy ? (
             <button type="button" className="btn btn--ghost btn--small" onClick={() => setOpen((o) => !o)}>
               {open ? "Hide loadouts" : "Show loadouts"}

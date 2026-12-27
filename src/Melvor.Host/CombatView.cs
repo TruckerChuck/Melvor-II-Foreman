@@ -388,31 +388,34 @@ internal sealed class CombatView(Lookups lk, EnemyView enemies, SaveWatcher? sav
             if (_liveSignature == signature)
                 return _live is null ? null : _live with { Row = _live.Row with { SlayerTasks = SlayerTaskDtos(resolved.SlayerTasks, _live.Row.Id) } };
 
+        var live = Try((dungeon ?? enemy)!, enemy is null ? null : lk.Locations.AreasOf(enemy.Id).FirstOrDefault(), resolved);
+        lock (_cacheLock) { _liveSignature = signature; _live = live; }
+        return live;
+    }
+
+    /// <summary>A fight against one enemy in an area, or runs of a dungeon, with this loadout. Null when it can't be worked out.</summary>
+    internal LiveFight? Try(GameObject target, GameObject? area, Resolved resolved)
+    {
         var (_, _, survival) = PlayerStats(resolved);
         var combatFood = resolved.Food is null ? null : new CombatFood(resolved.Food, null, resolved.WithoutFood);
-        LiveFight? live = null;
         try
         {
-            if (enemy is null)
-            {
-                live = LiveDungeon(dungeon!, resolved, survival, combatFood);
-                lock (_cacheLock) { _liveSignature = signature; _live = live; }
-                return live;
-            }
-            var area = lk.Locations.AreasOf(enemy.Id).FirstOrDefault();
+            if (target.Type == "Dungeon") return LiveDungeon(target, resolved, survival, combatFood);
+            var enemy = target;
             var exact = CombatFight.Fight(Data, enemy, resolved.Levels, resolved.Loadout, resolved.Mods, area, enemies.CombatLevel(enemy), resolved.Imbuement);
             var r = CombatFight.Simulate(exact, new CombatSetupInput(Data, resolved.Levels, resolved.Loadout, resolved.Mods, enemy, area, combatFood,
                 resolved.Imbuement, Toolbelt: resolved.Toolbelt), SimKills, SimHours);
             var xp = new Dictionary<string, double>(r.XpBySkill, StringComparer.Ordinal);
             // Prayer XP is tallied apart from the combat XP total (it does not count towards "XP / h").
             if (r.PrayerXpPerHour > 0) xp["MelvorBase:Prayer"] = xp.GetValueOrDefault("MelvorBase:Prayer") + r.PrayerXpPerHour;
-            live = new LiveFight(Row(CombatDefs.Of(Data), enemy, area, r, survival, resolved.Food, resolved.SlayerTasks), xp, resolved.Food,
+            return new LiveFight(Row(CombatDefs.Of(Data), enemy, area, r, survival, resolved.Food, resolved.SlayerTasks), xp, resolved.Food,
                 double.IsFinite(r.FoodPerHour) ? r.FoodPerHour : 0);
         }
-        catch (Exception) { }
-        lock (_cacheLock) { _liveSignature = signature; _live = live; }
-        return live;
+        catch (Exception) { return null; }
     }
+
+    /// <summary>The HP a hit has to reach to get past the food (see <see cref="SurvivalInfo"/>).</summary>
+    internal int EatsAt(Resolved resolved) => PlayerStats(resolved).Item3.AutoEatHp;
 
     private const int DungeonRuns = 100;
 

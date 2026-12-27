@@ -80,8 +80,8 @@ internal sealed class Panel
         var s = _queue.Status();
         if (_queue.Current is not { } plan) return;
         var step = plan.Steps.ElementAtOrDefault(s.At);
-        _now.Text = step is null ? s.Text : $"{Math.Min(s.At + 1, s.Count)} of {s.Count}: {step.Name}";
-        _bar.Value = step is null ? 1 : s.Share;
+        _now.Text = step is null ? s.Text : step.Then ? $"Plan done. Now: {step.Name}" : $"{Math.Min(s.At + 1, s.Count)} of {s.Count}: {step.Name}";
+        _bar.Value = step is null or { Then: true } ? 1 : s.Share;
         _note.Text = step is null ? "" : s.Text != "" ? s.Text : step.Until ?? "";
         _note.Visible = _note.Text != "";
         if (!changed) { Fit(); return; }

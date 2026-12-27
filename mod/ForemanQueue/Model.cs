@@ -23,8 +23,29 @@ public sealed class Step
     /// <summary>What the list says after the name ("until level 31").</summary>
     public string? Until { get; set; }
     public double Hours { get; set; }
+    /// <summary>
+    /// A fight, not a skill's action: "enemy" (Row: the monster, Area: where), "dungeon" or "slayer" (Row: the master). "actions" then counts kills,
+    /// finished runs or finished tasks.
+    /// </summary>
+    public string? Fight { get; set; }
+    public string? Area { get; set; }
+    /// <summary>For a fight with "xp" or "level": the skill that is trained.</summary>
+    public string? Trains { get; set; }
+    /// <summary>For a master: the monsters you live through, and the ones that could kill you.</summary>
+    public List<Named> Safe { get; set; } = [];
+    public List<Named> Risky { get; set; } = [];
+    /// <summary>What to do when the plan is done, rather than a part of it.</summary>
+    public bool Then { get; set; }
     /// <summary>The steps that get what this one uses: when it runs out, they do a little more.</summary>
     public List<int> Needs { get; set; } = [];
+}
+
+/// <summary>Stack: something that is used up, like arrows.</summary>
+public sealed class Named
+{
+    public string Id { get; set; } = "";
+    public string Name { get; set; } = "";
+    public bool Stack { get; set; }
 }
 
 /// <summary>What Melvor II Foreman sends (queue.json). A new Id replaces the queue there is.</summary>
@@ -39,6 +60,8 @@ public sealed class Plan
     /// <summary>Done with everything: go on with the last step that still can, rather than stand idle.</summary>
     public bool KeepGoing { get; set; } = true;
     public List<Step> Steps { get; set; } = [];
+    /// <summary>What you wore when the fights in it were found safe.</summary>
+    public List<Named> Gear { get; set; } = [];
 }
 
 /// <summary>Where the queue has got to.</summary>
@@ -85,7 +108,10 @@ public sealed class Status
     public string State { get; set; } = "idle"; // idle | running | paused | done
     public string Text { get; set; } = "";
     public int At { get; set; }
+    /// <summary>The plan's steps, without what comes when it's done.</summary>
     public int Count { get; set; }
+    /// <summary>The plan is done, and this is what it goes on with.</summary>
+    public string? Then { get; set; }
     /// <summary>0 to 1: the current step.</summary>
     public double Share { get; set; }
     public List<string?> Ended { get; set; } = [];

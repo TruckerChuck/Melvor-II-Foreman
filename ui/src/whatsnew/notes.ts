@@ -21,15 +21,23 @@ export interface WhatsNew {
 }
 
 export const WHATS_NEW: WhatsNew = {
-  version: "1.6.1",
-  title: "Melvor II Foreman 1.6.1",
-  intro: "The game can do your plan by itself.",
+  version: "1.7.0",
+  title: "Melvor II Foreman 1.7.0",
+  intro: "Run in game can fight now, and it doesn't leave you standing.",
   sections: [
     {
-      heading: "Fixed in 1.6.1",
-      tone: "hotfix",
+      heading: "New in 1.7.0",
       items: [
-        "Update the queue in your game: close the game, then Run in game, Update the queue. Until then, don't leave Thieving or Agility steps running with the game closed.",
+        "Update the queue in your game first: close the game, then Run in game, Update the queue.",
+        "When it's done: pick what your character goes on with after a plan. What makes the most gold, a Slayer master, a dungeon, or the last step. When that runs out of materials, food or ammo it goes on with something that never does.",
+        "Slayer and dungeons: Run in game is on every Slayer master, dungeon and monster in the Combat sim. Do a number of tasks, runs or kills, go until a Slayer level, or as many as your food and ammo allow.",
+        "Fights in a goal run too, when you live through them in the gear you're wearing.",
+        "Every fight is checked first, without prayers or potions. In the game it stops before you die: out of food or ammo, gear taken off, or a Slayer task that could kill you.",
+      ],
+    },
+    {
+      heading: "Fixed in 1.6.1",
+      items: [
         "If a step killed you while the game was closed, the queue started it again, and each death can cost an item. Now a step that kills you is over, and anything else that can hurt is left out.",
         "When you're out of food it stops a step that hurts before you die, and goes on with the next one.",
       ],
@@ -41,7 +49,7 @@ export const WHATS_NEW: WhatsNew = {
         "If a step runs short of materials it goes back for a little more, then carries on. When all is done it keeps doing the last step.",
         "In the game, a small box shows where it is, with Pause, Skip and Clear. Drag it where you like: it stays there. Doing something else yourself pauses it.",
         "The first time, it adds one file and one folder to your game folder. None of the game's own files are changed, it never goes online, and one click takes it out again.",
-        "Fights, farming and shopping stay with you. It's not made or approved by the Melvor team, and after a game update it stays off until you turn it on again.",
+        "Farming and shopping stay with you. It's not made or approved by the Melvor team, and after a game update it stays off until you turn it on again.",
       ],
     },
     {
