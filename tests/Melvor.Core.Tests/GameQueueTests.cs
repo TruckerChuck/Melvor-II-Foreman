@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using Melvor.Host;
 using Melvor.Host.GameQueue;
 
 namespace Melvor.Core.Tests;
@@ -56,6 +57,36 @@ public class GameQueueTests
         string folder = Temp();
         Assert.NotNull(new QueueView(null, null, folder).Send(new QueueSendDto("x", [new QueueStepDto(skill, "row", "Row", stop, amount, item)])));
         Assert.Empty(Directory.GetFiles(folder));
+        Directory.Delete(folder, true);
+    }
+
+    private static QueueFoeDto Foe(string name, bool ok) => new(new ObjectRefDto("MelvorBase:" + name, "Enemy", name, null), 10, ok, ok ? null : "It can kill you");
+
+    [Fact]
+    public void A_fight_is_checked_again_when_it_is_sent()
+    {
+        string folder = Temp();
+        var fights = new Dictionary<string, QueueFightDto>
+        {
+            ["Master"] = new("slayer", "MelvorBase:Master", "Master", null, true, null, Foes: [Foe("Bee", true), Foe("Dragon", false)]),
+            ["Drake"] = new("enemy", "MelvorBase:Drake", "Drake", null, false, "It can kill you", Area: "MelvorBase:Pass"),
+        };
+        var view = new QueueView(null, null, folder) { Fight = (kind, id) => fights.GetValueOrDefault(id) is { } f && f.Kind == kind ? f : null, Gear = () => [("MelvorBase:Bow", "Bow", false), ("MelvorBase:Arrows", "Arrows", true)] };
+        QueueStepDto Step(string kind, string row, string stop = "actions", double amount = 3) => new("combat", row, row, stop, amount, Fight: kind, Safe: [new("MelvorBase:Dragon", "Dragon")]);
+        Assert.Contains("It can kill you", view.Send(new QueueSendDto("x", [Step("enemy", "Drake")])));
+        Assert.NotNull(view.Send(new QueueSendDto("x", [Step("dungeon", "Nowhere")])));
+        Assert.NotNull(view.Send(new QueueSendDto("x", [Step("slayer", "Master", "level", 50)]))); // of which skill?
+        Assert.Empty(Directory.GetFiles(folder));
+
+        Assert.Null(view.Send(new QueueSendDto("x", [Step("slayer", "Master"), new QueueStepDto("fishing", "MelvorBase:Shrimp", "Shrimp", "out", 0, Then: true)])));
+        using var sent = JsonDocument.Parse(File.ReadAllText(Path.Combine(folder, "queue.json")));
+        var (first, then) = (sent.RootElement.GetProperty("steps")[0], sent.RootElement.GetProperty("steps")[1]);
+        Assert.Equal(("MelvorBase:Combat", "slayer", "MelvorBase:Master"), (first.GetProperty("skill").GetString(), first.GetProperty("fight").GetString(), first.GetProperty("row").GetString()));
+        // What is safe is the app's word, not the page's.
+        Assert.Equal("MelvorBase:Bee", Assert.Single(first.GetProperty("safe").EnumerateArray()).GetProperty("id").GetString());
+        Assert.Equal("MelvorBase:Dragon", Assert.Single(first.GetProperty("risky").EnumerateArray()).GetProperty("id").GetString());
+        Assert.True(then.GetProperty("then").GetBoolean());
+        Assert.Equal([false, true], sent.RootElement.GetProperty("gear").EnumerateArray().Select(g => g.GetProperty("stack").GetBoolean()));
         Directory.Delete(folder, true);
     }
 

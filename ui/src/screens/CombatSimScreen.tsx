@@ -10,6 +10,7 @@ import { GearEditor } from "../components/combat/GearEditor";
 import type { PinProps } from "../components/combat/PinButton";
 import { IconPicker } from "../components/IconPicker";
 import { ItemIcon } from "../components/ItemIcon";
+import { FightInGame } from "../components/RunInGame";
 import { combatRequestOf, getCombatLoadout, setCombatLoadout, useCombatLoadout } from "../data/combatLoadout";
 import type { CombatLoadoutState } from "../data/combatLoadout";
 import { useGameData } from "../data/GameDataContext";
@@ -289,6 +290,11 @@ function CombatSimBody({ equipment, version }: { equipment: EquipmentState; vers
                     onChange={(id) => id && setActionId(id)}
                     title="Pick an enemy (by area) or a dungeon (shown with its boss)"
                   />
+                  {action?.unlocked ? (
+                    <div className="csim-in-game">
+                      <FightInGame key={action.id} kind={dungeon ? "dungeon" : "enemy"} id={action.id} name={action.name} small />
+                    </div>
+                  ) : null}
                   {action && !action.unlocked ? (
                     <p className="sim-hint sim-hint--warn">You haven't unlocked this yet; the simulation shows what it would be like.</p>
                   ) : null}

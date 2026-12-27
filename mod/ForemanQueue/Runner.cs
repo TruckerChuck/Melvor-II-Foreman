@@ -6,8 +6,10 @@ using GamesByMalcs.Melvor2;
 using GamesByMalcs.Melvor2.Components;
 using GamesByMalcs.Melvor2.Components.Actions;
 using GamesByMalcs.Melvor2.Components.Characters;
+using GamesByMalcs.Melvor2.Components.CombatAreas;
 using GamesByMalcs.Melvor2.Components.CombatFood;
 using GamesByMalcs.Melvor2.Components.Experience;
+using GamesByMalcs.Melvor2.Components.SlayerTasks;
 using GamesByMalcs.Melvor2.Core;
 using GamesByMalcs.Melvor2.Data;
 using GamesByMalcs.Melvor2.Data.Items;
@@ -44,6 +46,9 @@ public sealed class Runner
     private int _hp, _worst;
     /// <summary>How often the step at hand was started again by itself.</summary>
     private int _again;
+    /// <summary>A Slayer task was finished: the game may have gone on to another monster by itself.</summary>
+    private bool _moved;
+    private int _beat;
     /// <summary>What it left you doing when the plan was done.</summary>
     private Live? _after;
 
@@ -51,7 +56,7 @@ public sealed class Runner
     private sealed record Live(ActionComponent Skill, SkillActions Actions, object Target, ExperienceComponent? Xp, Item? Item, FoodComponent? Food)
     {
         public bool HasFood => Food?.SelectedFood is { } food && Food.Inventory.GetQuantity(food.Item) > 0;
-        public bool On => Skill.IsStarted && ReferenceEquals(Actions.Current, Target);
+        public bool On => Skill.IsStarted && Actions.IsOn(Target);
         public double Have => Item is not null && Skill is IInventoryWalletComponent w ? w.Inventory.GetQuantity(Item) : 0;
     }
 
@@ -75,7 +80,7 @@ public sealed class Runner
             field.SetValue(game, new List<ITickingEntity>(ticking) { new Ticker(this) });
             (_performed = bus.ActionPerformed).Subscribe(OnPerformed);
             _game = game;
-            Deaths(true);
+            Listen(true);
             Say("idle", "");
         }
     }
@@ -85,7 +90,7 @@ public sealed class Runner
         lock (_lock)
         {
             _performed?.Unsubscribe(OnPerformed);
-            Deaths(false);
+            Listen(false);
             (_performed, _game, _plan, _live, _after, _now) = (null, null, null, null, null, new Progress());
             Say("idle", "");
         }
@@ -110,7 +115,7 @@ public sealed class Runner
             else if (_now.Running) { _fresh = true; _live = Find(plan.Steps.ElementAtOrDefault(_now.Jobs.LastOrDefault()?.Step ?? _now.At)); Say("running", ""); }
             else
             {
-                if (_now.At >= plan.Steps.Count) _after = plan.Steps.Select(Find).FirstOrDefault(l => l is { On: true });
+                if (_now.At >= plan.Steps.Count) _after = plan.Steps.Where(s => s.Fight is null).Select(Find).FirstOrDefault(l => l is { On: true });
                 Say(_now.At >= plan.Steps.Count ? "done" : "paused", _now.At == 0 ? "Ready. Press Start." : "Paused.");
             }
         }
@@ -173,7 +178,7 @@ public sealed class Runner
     {
         lock (_lock)
         {
-            var s = new Status { Character = _game?.CharacterName, PlanId = _plan?.Id, Title = _plan?.Title ?? "", State = _state, Text = _text, At = _now.At, Count = _plan?.Steps.Count ?? 0, Ended = [.. _now.Ended] };
+            var s = new Status { Character = _game?.CharacterName, PlanId = _plan?.Id, Title = _plan?.Title ?? "", State = _state, Text = _text, At = _now.At, Count = _plan?.Steps.Count(s => !s.Then) ?? 0, Then = _plan?.Steps.ElementAtOrDefault(_now.At) is { Then: true } then ? then.Name : null, Ended = [.. _now.Ended] };
             if (_now.Jobs is [{ Begun: true } job, ..] && (_now.Jobs.Count == 1 ? _live : Find(_plan?.Steps[job.Step])) is { } live) s.Share = Math.Clamp(Share(job, live), 0, 1);
             return s;
         }
@@ -193,13 +198,15 @@ public sealed class Runner
                 // Never on with what killed you: it would again.
                 else if (_now.Died && live.Food is not null) { live.Skill.TryStop(true); End("you died"); }
                 else if (live.On && Starving(live)) { live.Skill.TryStop(true); End("stopped before it killed you: out of food"); }
+                else if (Unsafe(job, live) is { } why) { live.Skill.TryStop(true); End(why); }
                 else if (live.On)
                 {
                     if (!Reached(job, live)) return;
                     // The same thing goes on: no need to stop it and lose what's under way.
-                    if (Find(Next()) is not { } next || !ReferenceEquals(next.Target, live.Target)) live.Skill.TryStop(true);
+                    if (Find(Next()) is not { } next || next.Skill != live.Skill || !live.Actions.Same(next.Target, live.Target)) live.Skill.TryStop(true);
                     End(null);
                 }
+                else if (_moved && live.Actions is Fights && !Reached(job, live) && Try(live)) { _moved = false; return; }
                 else if (_game.ActionManager.HasActiveAction) { _now.Running = false; Say("paused", "Paused: you started something else."); return; }
                 else if (Reached(job, live)) End(null);
                 else if (Try(live))
@@ -240,7 +247,10 @@ public sealed class Runner
             if (!job.Begun) (job.Had, job.Xp, job.Actions, job.Begun) = (live.Have, live.Xp?.Xp ?? 0, 0, true);
             (_hp, _worst, _again) = (Health?.Current ?? 0, 0, 0);
             if (Reached(job, live)) { End(null); continue; }
-            if (live.On || Try(live)) { Say("running", _now.Jobs.Count > 1 ? $"A little more for {_plan.Steps[_now.At].Name}." : ""); return; }
+            _moved = false;
+            if (live.Actions is Fights fights && fights.Danger((Fights.Target)live.Target, _plan.Steps[job.Step], _plan) is { } why) { End(why); continue; }
+            if (live.On || Try(live)) { Say("running", Doing(live, job)); return; }
+            if (live.Actions is Fights) { End("couldn't be started"); continue; }
             RanOut(job, live);
         }
         Finish();
@@ -283,7 +293,7 @@ public sealed class Runner
         _now.Running = false;
         _after = null;
         if (_plan is { KeepGoing: true })
-            foreach (var step in Enumerable.Reverse(_plan.Steps))
+            foreach (var step in Enumerable.Reverse(_plan.Steps).Where(s => s.Fight is null))
                 if (Find(step) is { } live && !Hurts(live) && (live.On || Try(live))) { (_after, _hp, _worst) = (live, Health?.Current ?? 0, 0); Say("done", $"All done. Going on with {step.Name}."); return; }
         Say("done", "All done.");
     }
@@ -291,20 +301,35 @@ public sealed class Runner
     // ---- staying alive ----
 
     private ICharacterHealth? Health => _fights?.Player.GlobalHealth;
+    private CombatEntity? _combat;
     private CombatActionComponent? _fights;
     private ThievingActionComponent? _thieving;
     private AgilityActionComponent? _agility;
 
-    /// <summary>Dying costs an item, so a step that killed you is over, and so are the others that can hurt.</summary>
-    private void Deaths(bool on)
+    /// <summary>Dying costs an item, so a step that killed you is over, and so are the others that can hurt. And what counts in a fight.</summary>
+    private void Listen(bool on)
     {
         if (!on)
         {
             if (_fights is not null) _fights.PlayerDied -= OnDied;
+            if (_combat is not null)
+            {
+                _combat.Enemy.Killed -= OnKilled;
+                _combat.Areas.DungeonCompleted -= OnRun;
+                if (_combat.SlayerTasks is { } t) t.TaskCompleted -= OnTask;
+                _combat = null;
+            }
             if (_thieving is not null) _thieving.Died -= OnDied;
             if (_agility is not null) _agility.Died -= OnDied;
             (_fights, _thieving, _agility) = (null, null, null);
             return;
+        }
+        _combat = _game!.Entities.GetAllObjects().OfType<CombatEntity>().FirstOrDefault();
+        if (_combat is not null)
+        {
+            _combat.Enemy.Killed += OnKilled;
+            _combat.Areas.DungeonCompleted += OnRun;
+            if (_combat.SlayerTasks is { } tasks) tasks.TaskCompleted += OnTask;
         }
         foreach (var c in _game!.Entities.GetAllObjects().SelectMany(e => e.Components.Values))
             if (c is CombatActionComponent f) (_fights = f).PlayerDied += OnDied;
@@ -315,6 +340,36 @@ public sealed class Runner
     private void OnDied(object? sender, PlayerDiedEventArgs e)
     {
         lock (_lock) if (_now.Running) _now.Died = true;
+    }
+
+    private void OnKilled(object? sender, EnemyKilledEventArgs e) => Count(t => t.Enemy is not null && ReferenceEquals(t.Enemy, e.Enemy));
+    private void OnRun(object? sender, DungeonEventArgs e) => Count(t => ReferenceEquals(t.Dungeon, e.Dungeon));
+    private void OnTask(object? sender, TaskCompletedEventArgs e)
+    {
+        lock (_lock) _moved = true;
+        Count(t => t.Master is { } master && ReferenceEquals(master.Data, e.Master));
+    }
+
+    /// <summary>One more kill, run or task of the fight at hand.</summary>
+    private void Count(Func<Fights.Target, bool> mine)
+    {
+        lock (_lock) if (_now is { Running: true, Jobs: [.., { Begun: true } job] } && _live is { Actions: Fights } live && mine((Fights.Target)live.Target)) job.Actions++;
+    }
+
+    /// <summary>Why the fight at hand has to end (null: it doesn't). Looked at when something changes, and else twice a second.</summary>
+    private string? Unsafe(Job job, Live live)
+    {
+        if (live.Actions is not Fights fights || (live.On && !_moved && ++_beat % 30 != 0) || Reached(job, live)) return null;
+        if (fights.Danger((Fights.Target)live.Target, _plan!.Steps[job.Step], _plan) is { } why) return why;
+        if (_moved && live.On) { _moved = false; Say("running", Doing(live, job)); }
+        return null;
+    }
+
+    private string Doing(Live live, Job job)
+    {
+        var step = _plan!.Steps[job.Step];
+        string now = live.Actions is Fights && Fights.Doing((Fights.Target)live.Target, step) is { } name ? $"Fighting {name}." : "";
+        return _now.Jobs.Count > 1 ? $"A little more for {_plan.Steps[_now.At].Name}." : now;
     }
 
     /// <summary>
@@ -371,7 +426,7 @@ public sealed class Runner
             "xp" => Math.Min(To(step.Amount), step.Makes > 0 ? made : 1),
             "level" => Math.Min(live.Xp is { } xp && xp.Level < (int)step.Amount ? Math.Min(To(xp.Table.GetXpForLevel((int)step.Amount)), 0.999999) : 1, step.Makes > 0 ? made : 1),
             "gain" => made,
-            "actions" => job.Actions / goal,
+            "actions" => (job.Actions + (live.Actions is Fights f ? f.Part((Fights.Target)live.Target) : 0)) / goal,
             _ => 0,
         };
     }
@@ -382,18 +437,19 @@ public sealed class Runner
     {
         if (step is null || _game is null || !_game.Entities.TryGetObjectById(step.Skill, out var entity)) return null;
         foreach (var skill in entity.Components.Values.OfType<ActionComponent>())
-            if (SkillActions.For(skill) is { } actions && actions.Find(step.Row) is { } target)
+            if (SkillActions.For(skill, entity) is { } actions && actions.Find(step) is { } target)
             {
                 Item? item = null;
                 if (step.Item is { } id && !_game.Data.GetDataRegistryOutput<Item>().TryGetObjectById(id, out item)) return null;
-                return new Live(skill, actions, target, (entity as ILeveledEntity<ExperienceComponent>)?.Experience, item, entity.Components.Values.OfType<FoodComponent>().FirstOrDefault());
+                var trains = step.Trains is { } t && _game.Entities.TryGetObjectById(t, out var trained) ? trained : entity;
+                return new Live(skill, actions, target, (trains as ILeveledEntity<ExperienceComponent>)?.Experience, item, entity.Components.Values.OfType<FoodComponent>().FirstOrDefault());
             }
         return null;
     }
 
     private void OnPerformed(object? sender, ActionPerformedEventArgs e)
     {
-        if (e.IsSubAction) return;
+        if (e.IsSubAction || _live is { Actions: Fights }) return;
         lock (_lock) if (_now is { Running: true, Jobs: [.., { Begun: true } job] } && ReferenceEquals(sender, _live?.Skill)) job.Actions++;
     }
 

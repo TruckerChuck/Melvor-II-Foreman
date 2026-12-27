@@ -9630,5 +9630,11 @@ button.sync-badge:focus-visible,
 .queue-steps li > span { display: inline; }
 .queue-steps .route-time { float: right; padding-left: 12px; }
 .queue-hand { padding: 8px 10px; border-left: 3px solid var(--warn, #e0a030); background: color-mix(in srgb, var(--warn, #e0a030) 10%, transparent); }
+.queue-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.queue-modal .queue-row .select { width: auto; max-width: 100%; }
+.queue-then { opacity: .75; }
+.queue-foes { margin: 6px 0 0; padding: 0; list-style: none; display: grid; gap: 4px; }
+.queue-foes li { display: flex; align-items: center; gap: 6px; }
+.csim-in-game { margin-top: 8px; }
 .queue-sent { color: var(--good, #6fbf73); }
 .queue-error { color: var(--bad, #e06c5c); }

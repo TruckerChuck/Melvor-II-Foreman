@@ -2232,6 +2232,50 @@ export interface QueueStep {
   makes?: number;
   /** The earlier steps (by index) that get what this one uses. */
   needs?: number[];
+  /**
+   * A fight instead of a skill's row: row is the monster, the dungeon or the Slayer master. "actions" counts kills, runs or tasks; "level" is the
+   * level of the skill it trains. The app checks it again when it's sent, and refuses one that can kill you.
+   */
+  fight?: FightKind;
+  trains?: string;
+  /** For when the plan is done. */
+  then?: boolean;
+}
+
+export type FightKind = "enemy" | "dungeon" | "slayer";
+
+/**
+ * POST /api/queue/check: whether a fight can be left to the queue. ok: you live through it with what you wear and the food you picked, without prayers
+ * or potions; else why not. Rates per hour (gpPerHour with what the drops sell for). lastsHours: until outOf (food or ammo) is gone. foes: what a
+ * master can give; task: what it gives now.
+ */
+export interface QueueFight {
+  kind: FightKind;
+  id: string;
+  name: string;
+  icon?: IconPath;
+  ok: boolean;
+  why?: string;
+  killsPerHour: number;
+  runsPerHour: number;
+  xpPerHour: number;
+  slayerXpPerHour: number;
+  gpPerHour: number;
+  maxHit: number;
+  eatsAt: number;
+  lastsHours?: number;
+  outOf?: ObjectRef;
+  foes?: { enemy: ObjectRef; combatLevel: number; ok: boolean; why?: string }[];
+  task?: ObjectRef;
+  taskLeft: number;
+}
+
+/** GET /api/queue/then?hours=: what to go on with when a plan is done. */
+export interface QueueThen {
+  hours: number;
+  money: Away["best"];
+  slayer: QueueFight[];
+  dungeons: QueueFight[];
 }
 
 /**
@@ -2242,5 +2286,5 @@ export interface GameQueueState {
   state: "on" | "off" | "updated" | "old" | "other" | "missing" | "unsupported";
   playing: boolean;
   /** What the game last said; taken: it's the queue sent last. */
-  doing?: { state: "idle" | "running" | "paused" | "done"; title: string; text: string; at: number; count: number; share: number; character?: string; taken: boolean };
+  doing?: { state: "idle" | "running" | "paused" | "done"; title: string; text: string; at: number; count: number; share: number; character?: string; taken: boolean; then?: string; ended?: (string | null)[] };
 }

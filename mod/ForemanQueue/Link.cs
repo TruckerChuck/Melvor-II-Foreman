@@ -132,7 +132,8 @@ public sealed class Link(Runner runner, string folder)
 
     /// <summary>Only what a plan can hold: it's a file, so it is checked before anything is done with it.</summary>
     private static bool Sound(Plan p) => p is { V: 1, Steps: { Count: <= 500 } } && p.Steps.All(s => s is { Skill.Length: > 0 and < 200, Row.Length: > 0 and < 200 }
-        && s.Stop is "xp" or "level" or "gain" or "actions" or "out" && double.IsFinite(s.Amount) && s.Makes is >= 0 and < 1e15 && s.Amount is >= 0 and < 1e15 && (s.Stop != "gain" || s.Item is { Length: > 0 }) && s.Needs is { Count: <= 50 });
+        && s.Stop is "xp" or "level" or "gain" or "actions" or "out" && double.IsFinite(s.Amount) && s.Makes is >= 0 and < 1e15 && s.Amount is >= 0 and < 1e15 && (s.Stop != "gain" || s.Item is { Length: > 0 }) && s.Needs is { Count: <= 50 }
+        && s.Fight is null or "enemy" or "dungeon" or "slayer" && s is { Safe.Count: <= 500, Risky.Count: <= 500 }) && p.Gear is { Count: <= 50 };
 
     /// <summary>The loaded save's id, as its file is named (null: this game version doesn't say).</summary>
     private static string? SaveId() =>

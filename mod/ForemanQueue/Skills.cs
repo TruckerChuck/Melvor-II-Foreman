@@ -6,8 +6,10 @@ using System.Linq;
 using System.Reflection;
 using GamesByMalcs.Melvor2.Components.Actions;
 using GamesByMalcs.Melvor2.Components.CraftingAction;
+using GamesByMalcs.Melvor2.Entities;
 using GamesByMalcs.Melvor2.Entities.Agility;
 using GamesByMalcs.Melvor2.Entities.Astrology;
+using GamesByMalcs.Melvor2.Entities.Combat;
 using GamesByMalcs.Melvor2.Entities.Fishing;
 using GamesByMalcs.Melvor2.Entities.Hunting;
 using GamesByMalcs.Melvor2.Entities.Mining;
@@ -19,12 +21,16 @@ namespace ForemanQueue;
 /// <summary>A skill's actions: Find one by its data id, Current: the one being done, Start: do what clicking it does.</summary>
 internal abstract class SkillActions
 {
-    public abstract object? Find(string row);
+    public virtual object? Find(Step step) => Find(step.Row);
+    protected virtual object? Find(string row) => null;
     public abstract object? Current { get; }
     public abstract void Start(object target);
+    public virtual bool IsOn(object target) => ReferenceEquals(Current, target);
+    public virtual bool Same(object a, object b) => ReferenceEquals(a, b);
 
-    public static SkillActions? For(ActionComponent c) => c switch
+    public static SkillActions? For(ActionComponent c, GameEntity entity) => c switch
     {
+        CombatActionComponent => entity is CombatEntity combat ? new Fights(combat) : null,
         WoodcuttingActionComponent w => new Woodcutting(w),
         MiningActionComponent m => new Mining(m),
         FishingActionComponent f => new Fishing(f),
@@ -37,21 +43,21 @@ internal abstract class SkillActions
 
     private sealed class Woodcutting(WoodcuttingActionComponent c) : SkillActions
     {
-        public override object? Find(string row) => c.Trees.Values.FirstOrDefault(t => t.Recipe.Id == row);
+        protected override object? Find(string row) => c.Trees.Values.FirstOrDefault(t => t.Recipe.Id == row);
         public override object? Current => c.CuttingTree;
         public override void Start(object t) => c.SelectTree((WoodcuttingTree)t);
     }
 
     private sealed class Mining(MiningActionComponent c) : SkillActions
     {
-        public override object? Find(string row) => c.Rocks.Values.FirstOrDefault(r => r.Recipe.Id == row);
+        protected override object? Find(string row) => c.Rocks.Values.FirstOrDefault(r => r.Recipe.Id == row);
         public override object? Current => c.CurrentRock;
         public override void Start(object t) => c.SelectRock((MiningRock)t);
     }
 
     private sealed class Fishing(FishingActionComponent c) : SkillActions
     {
-        public override object? Find(string row) => c.Recipes.Values.FirstOrDefault(r => r.Recipe.Id == row);
+        protected override object? Find(string row) => c.Recipes.Values.FirstOrDefault(r => r.Recipe.Id == row);
         public override object? Current => c.CurrentRecipe;
         public override void Start(object t)
         {
@@ -63,7 +69,7 @@ internal abstract class SkillActions
 
     private sealed class Thieving(ThievingActionComponent c) : SkillActions
     {
-        public override object? Find(string row) => c.ActiveRecipes.Values.FirstOrDefault(r => r.Recipe.Id == row);
+        protected override object? Find(string row) => c.ActiveRecipes.Values.FirstOrDefault(r => r.Recipe.Id == row);
         public override object? Current => c.CurrentRecipe;
         public override void Start(object t) => c.TryStartActiveRecipe((ActiveThievingRecipe)t);
     }
@@ -71,7 +77,7 @@ internal abstract class SkillActions
     /// <summary>Rows are "course/path" in the calculators; a course alone is its first path.</summary>
     private sealed class Agility(AgilityActionComponent c) : SkillActions
     {
-        public override object? Find(string row)
+        protected override object? Find(string row)
         {
             int cut = row.IndexOf('/');
             string course = cut < 0 ? row : row[..cut], path = cut < 0 ? "" : row[(cut + 1)..];
@@ -88,7 +94,7 @@ internal abstract class SkillActions
 
     private sealed class Hunting(HuntingActionComponent c) : SkillActions
     {
-        public override object? Find(string row) => c.Animals.Values.FirstOrDefault(a => a.Animal.Id == row);
+        protected override object? Find(string row) => c.Animals.Values.FirstOrDefault(a => a.Animal.Id == row);
         public override object? Current => c.CurrentAnimal;
         public override void Start(object t)
         {
@@ -101,7 +107,7 @@ internal abstract class SkillActions
 
     private sealed class Astrology(AstrologyActionComponent c) : SkillActions
     {
-        public override object? Find(string row) => c.ActiveConstellations.Values.FirstOrDefault(x => x.Constellation.Id == row);
+        protected override object? Find(string row) => c.ActiveConstellations.Values.FirstOrDefault(x => x.Constellation.Id == row);
         public override object? Current => c.StudiedConstellation;
         public override void Start(object t) => c.StudyConstellation((ActiveAstrologyConstellation)t);
     }
@@ -119,7 +125,7 @@ internal abstract class SkillActions
             return null;
         }
 
-        public override object? Find(string row) =>
+        protected override object? Find(string row) =>
             (type.GetProperty("ActiveRecipes", Public)?.GetValue(c) as IDictionary)?.Values.OfType<IActiveCraftingRecipe>().FirstOrDefault(r => r.Recipe.Id == row);
         public override object? Current => type.GetProperty("CreatingRecipe", Public)?.GetValue(c);
         public override void Start(object t)

@@ -136,9 +136,12 @@ public static class ToolHost
             o.AppVersion,
             CombatStyleOrNull(combat)));
         // The queue in the game: whether it's on, what it does; turn it on or off; send it a plan.
-        var queue = new GameQueue.QueueView(o.GameDir, watcher, o.QueueFolder ?? GameQueue.QueueView.DefaultFolder);
+        var queue = new GameQueue.QueueView(o.GameDir, watcher, o.QueueFolder ?? GameQueue.QueueView.DefaultFolder) { Fight = sim.QueueFight, Gear = sim.QueueGear };
         api.MapGet("/queue", () => queue.Get());
         api.MapPost("/queue/power", (GameQueue.QueuePowerDto req) => queue.Power(req.On) is { } error ? Results.BadRequest(new { error }) : Results.Ok(queue.Get()));
+        // Whether fights can be left to the queue with what you wear, and what to go on with when a plan is done (best gold over ?hours=).
+        api.MapPost("/queue/check", (List<QueueFightRefDto> req) => sim.QueueFights(req));
+        api.MapGet("/queue/then", (double? hours) => sim.QueueThen(away, hours ?? 8));
         api.MapPost("/queue", (GameQueue.QueueSendDto req) => queue.Send(req) is { } error ? Results.BadRequest(new { error }) : Results.Ok(queue.Get()));
         // Update check against GitHub's latest release (cached; ?force=true asks again). The UI calls it only while
         // the "Check for updates" setting is on, so with it off the app makes no request to GitHub.
