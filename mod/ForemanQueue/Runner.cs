@@ -48,6 +48,9 @@ public sealed class Runner
     private int _again;
     /// <summary>A Slayer task was finished: the game may have gone on to another monster by itself.</summary>
     private bool _moved;
+    /// <summary>What you had changed was put back for this fight.</summary>
+    private bool _back;
+    private int _look;
     private int _beat;
     /// <summary>What it left you doing when the plan was done.</summary>
     private Live? _after;
@@ -198,6 +201,8 @@ public sealed class Runner
                 // Never on with what killed you: it would again.
                 else if (_now.Died && live.Food is not null) { live.Skill.TryStop(true); End("you died"); }
                 else if (live.On && Starving(live)) { live.Skill.TryStop(true); End("stopped before it killed you: out of food"); }
+                // Other gear on: back into what the fight counts on, rather than leave it out and lose the night over a sword.
+                else if (Changed(job, live)) { live.Skill.TryStop(true); Begin(); return; }
                 else if (Unsafe(job, live) is { } why) { live.Skill.TryStop(true); End(why); }
                 else if (live.On)
                 {
@@ -251,7 +256,7 @@ public sealed class Runner
             (_hp, _worst, _again) = (Health?.Current ?? 0, 0, 0);
             if (Reached(job, live)) { End(null); continue; }
             _moved = false;
-            if (first && live.Actions is Fights dresser && Dress(dresser, _plan.Steps[job.Step]) is { } naked) { End(naked); continue; }
+            if (live.Actions is Fights dresser && Dress(dresser, _plan.Steps[job.Step], first) is { } naked) { End(naked); continue; }
             if (live.Actions is Fights fights && fights.Danger((Fights.Target)live.Target, _plan.Steps[job.Step], _plan) is { } why) { End(why); continue; }
             if (live.On || Try(live)) { Say("running", Doing(live, job)); return; }
             if (live.Actions is Fights) { End("couldn't be started"); continue; }
@@ -261,13 +266,16 @@ public sealed class Runner
     }
 
     /// <summary>
-    /// The fight's own set on; or, when an earlier fight's is still on, what the plan was made with. What you wear is yours otherwise: changed by hand,
-    /// it stays, and the fight that counted on it doesn't start.
+    /// The fight's own set on; or, when an earlier fight's is still on or you changed it, what the list was made with: Foreman only knows that you live
+    /// through it in that. To fight in something else, send the list again with it on.
     /// </summary>
-    private string? Dress(Fights fights, Step step)
+    private string? Dress(Fights fights, Step step, bool first)
     {
-        if ((step.Set ?? (_now.Dressed ? _plan!.Set : null)) is not { } set) return null;
+        if ((step.Set ?? _plan!.Set) is not { } set) return null;
+        bool changed = !fights.Wears(step, _plan!), ours = step.Set is null ? _now.Dressed : first;
+        if (!changed && !ours) return null;
         if (_live is { Skill.IsStarted: true } live) live.Skill.TryStop(true);
+        _back = changed && !ours;
         _now.Dressed = step.Set is not null;
         return fights.Dress(set, _game!.Data);
     }
@@ -380,6 +388,10 @@ public sealed class Runner
     }
 
     /// <summary>Why the fight at hand has to end (null: it doesn't). Looked at when something changes, and else twice a second.</summary>
+    /// <summary>It fights in something else than it counts on, and can change back.</summary>
+    private bool Changed(Job job, Live live) =>
+        live.Actions is Fights fights && ++_look % 30 == 0 && (_plan!.Steps[job.Step].Set ?? _plan.Set) is not null && !fights.Wears(_plan.Steps[job.Step], _plan) && !Reached(job, live);
+
     private string? Unsafe(Job job, Live live)
     {
         if (live.Actions is not Fights fights || (live.On && !_moved && ++_beat % 30 != 0) || Reached(job, live)) return null;
@@ -391,7 +403,7 @@ public sealed class Runner
     private string Doing(Live live, Job job)
     {
         var step = _plan!.Steps[job.Step];
-        string now = live.Actions is Fights && Fights.Doing((Fights.Target)live.Target, step) is { } name ? $"Fighting {name}." : "";
+        string now = live.Actions is Fights && Fights.Doing((Fights.Target)live.Target, step) is { } name ? $"Fighting {name}." + (_back ? " It put the list's gear back on. To fight in something else, put it on and send the list again." : "") : "";
         return _now.Jobs.Count > 1 ? $"A little more for {_plan.Steps[_now.At].Name}." : now;
     }
 

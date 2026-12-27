@@ -1,4 +1,5 @@
 // Fights as something to do: one monster, a dungeon again and again, or a Slayer master's tasks as they come.
+using System.Collections.Generic;
 using System.Linq;
 using GamesByMalcs.Melvor2.Components.CombatAreas;
 using GamesByMalcs.Melvor2.Components.Equipment;
@@ -79,6 +80,10 @@ internal sealed class Fights(CombatEntity combat) : SkillActions
         var items = data.GetDataRegistryOutput<Item>();
         IActiveEquipmentSlot? In(Worn w) => slots.TryGetObjectById(w.Slot, out var slot) && combat.Equipment.TryGetActiveSlot(slot, out var active) ? active : null;
         bool Is(Worn w) => In(w) is { } now ? w.Id is null ? now.IsEmpty || now.IsOccupied : !now.IsOccupied && now.Equipped?.Item.Id == w.Id : w.Id is null;
+        // Nothing is touched when a part of it is gone: sold, or made into something better.
+        foreach (var need in set.Gear.Where(w => w.Id is not null).GroupBy(w => w.Id!))
+            if (!items.TryGetObjectById(need.Key, out var item) || combat.ItemEquipping.Inventory.GetQuantity(item) + combat.Equipment.GetEquippedQuantity(item) < need.Count())
+                return $"you don't have {need.First().Name} any more";
         // Off first: a ring that goes to the other finger has to be in the bank.
         foreach (var w in set.Gear.Where(w => !Is(w)))
             if (In(w) is { IsEmpty: false, IsOccupied: false } now) combat.ItemEquipping.UnequipSlot(now.Slot);
@@ -100,6 +105,15 @@ internal sealed class Fights(CombatEntity combat) : SkillActions
         return null;
     }
 
+    /// <summary>What the fight counts on wearing: its own set, or what the list was made with.</summary>
+    private static IEnumerable<Named> Wanted(Step step, Plan plan) =>
+        step.Set is { } set ? set.Gear.Where(w => w.Id is not null).Select(w => new Named { Id = w.Id!, Name = w.Name, Stack = w.Stack }) : plan.Gear;
+
+    private bool Has(Named gear) => combat.Equipment.EquippedItems.Any(i => i.Id == gear.Id);
+
+    /// <summary>All of that is on, but for arrows that ran out.</summary>
+    public bool Wears(Step step, Plan plan) => Wanted(step, plan).All(g => g.Stack || Has(g));
+
     /// <summary>
     /// Why it shouldn't go on (null: it can). Foreman works out which fights you live through, with what you wore then: so when you wear something
     /// else, when the arrows are gone, or when a task comes up that it didn't find safe, this is over.
@@ -107,8 +121,8 @@ internal sealed class Fights(CombatEntity combat) : SkillActions
     public string? Danger(Target t, Step step, Plan plan)
     {
         if (Locked(t) is { } locked) return locked;
-        foreach (var gear in step.Set is { } set ? set.Gear.Where(w => w.Id is not null).Select(w => new Named { Id = w.Id!, Name = w.Name, Stack = w.Stack }) : plan.Gear)
-            if (!combat.Equipment.EquippedItems.Any(i => i.Id == gear.Id)) return gear.Stack ? $"out of {gear.Name}" : $"you took off {gear.Name}, so it isn't sure you'd live";
+        foreach (var gear in Wanted(step, plan))
+            if (!Has(gear)) return gear.Stack ? $"out of {gear.Name}" : $"you took off {gear.Name}, so it isn't sure you'd live";
         if (combat.Player.GlobalHealth is { } hp && hp.Current * 2 < hp.Max && !(combat.Food.SelectedFood is { } food && combat.Food.Inventory.GetQuantity(food.Item) > 0))
             return "out of food";
         if (t.Master?.CurrentTask is not { } task || step.Safe.Any(s => s.Id == task.Id)) return null;

@@ -10,7 +10,7 @@ namespace ForemanQueue;
 /// <summary>Finds the game once it is on screen, and follows which character is being played.</summary>
 public static class Entry
 {
-    public const string Version = "1.2.0";
+    public const string Version = "1.2.1";
     public static void LogTo(string file) => Log.File = file;
 
     private static readonly Runner Queue = new();

@@ -103,6 +103,11 @@ export function InGameNow() {
                 : "Change it with a Run in game button."}
         </span>
       </div>
+      {list.tookOff ? (
+        <p className="queue-list-why" role="alert">
+          {`You took off ${list.tookOff.join(", ")} since you sent this list. ${list.putsBack ? "The queue puts it back on for the fights" : "The queue in your game leaves the fights out because of that"}. To fight in what you have on now, open Run it all in game and press Replace the list.`}
+        </p>
+      ) : null}
       <ol className="game-now-list">
         {rows.map((r, i) => (
           <li key={i} className={`is-${r.state}`}>

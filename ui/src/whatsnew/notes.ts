@@ -21,10 +21,18 @@ export interface WhatsNew {
 }
 
 export const WHATS_NEW: WhatsNew = {
-  version: "1.9.0",
-  title: "Melvor II Foreman 1.9.0",
+  version: "1.9.1",
+  title: "Melvor II Foreman 1.9.1",
   intro: "Your whole plan in one go, with Slayer and dungeons in between.",
   sections: [
+    {
+      heading: "New in 1.9.1",
+      items: [
+        "Changed your gear after sending a list? The queue puts the list's gear back on for the fight, instead of leaving the whole fight out.",
+        "The Planner warns you when you took something off that a fight still to come counts on. To fight in what you have on now, send the list again.",
+        "This needs the new queue in your game: close the game, then press Update the queue in a Run in game window.",
+      ],
+    },
     {
       heading: "New in 1.9.0",
       items: [
