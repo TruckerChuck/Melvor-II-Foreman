@@ -91,7 +91,7 @@ public sealed class Job
     public double Had { get; set; }
     public double Xp { get; set; }
     public int Actions { get; set; }
-    /// <summary>How far it was when it last ran out (-1: it never did).</summary>
+    /// <summary>How many actions it had done when it last ran out (-1: it never did).</summary>
     public double Stuck { get; set; } = -1;
     public Job Copy() => (Job)MemberwiseClone();
 }

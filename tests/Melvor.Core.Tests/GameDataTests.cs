@@ -1,3 +1,4 @@
+using Melvor.Core.Data;
 using Melvor.Core.Index;
 using Melvor.Core.Saves;
 using Xunit.Abstractions;
@@ -7,6 +8,34 @@ namespace Melvor.Core.Tests;
 /// <summary>Checks against the real extracted game data. Skipped without a local cache.</summary>
 public class GameDataTests(ITestOutputHelper output)
 {
+    [Fact]
+    public void A_recipe_asks_what_its_category_asks()
+    {
+        using var gd = new GameData();
+        gd.AddPackage(System.Text.Encoding.UTF8.GetBytes("""
+            { "Namespace": "T", "Objects": {
+              "RecipeCategory": [
+                { "Id": "Astral", "Requirements": [ { "Type": "MelvorBase:AstrologyMajorNodeUnlocked", "Data": { "MajorNode": "T:HydenMajor2" } }, { "Type": "MelvorBase:Level", "Data": { "Level": 5 } } ] },
+                { "Id": "Rings", "Requirements": [] } ],
+              "AstrologyConstellation": [ { "Id": "Hyden", "DisplayName": "Hyden", "MajorNodes": [ "T:HydenMajor1", "T:HydenMajor2" ] } ],
+              "AstrologyNode": [ { "Id": "HydenMajor2", "DisplayName": "Major 2" } ],
+              "ArtisanRecipe": [
+                { "Id": "AstralRing", "Category": "T:Astral", "Requirements": [ { "Type": "MelvorBase:Level", "Data": { "Level": 47 } } ] },
+                { "Id": "AstralAmulet", "Category": "T:Astral" },
+                { "Id": "Ring", "Category": "T:Rings", "Requirements": [ { "Type": "MelvorBase:Level", "Data": { "Level": 47 } } ] } ] } }
+            """));
+        string[] Asks(string id)
+        {
+            var o = gd.Get("ArtisanRecipe", "T:" + id)!;
+            Assert.Same(o, gd.ById("T:" + id).Single());
+            Assert.Contains(gd.OfType("ArtisanRecipe"), x => ReferenceEquals(x, o));
+            return o.Json.GetProperty("Requirements").EnumerateArray().Select(r => r.GetProperty("Type").GetString()!).ToArray();
+        }
+        Assert.Equal(["MelvorBase:Level", "MelvorBase:AstrologyMajorNodeUnlocked"], Asks("AstralRing"));
+        Assert.Equal(["MelvorBase:AstrologyMajorNodeUnlocked"], Asks("AstralAmulet"));
+        Assert.Equal(["MelvorBase:Level"], Asks("Ring"));
+    }
+
     [GameDataFact]
     public void Every_pattern_that_can_point_at_an_item_or_currency_is_classified()
     {

@@ -1104,7 +1104,7 @@ export interface AwayNow {
 export interface Away {
   hours: number;
   now?: AwayNow;
-  best: { id: string; name: string; icon?: IconPath; skill: ObjectRef; skillKey: string; levelRequired: number; hours: number; runsOut: boolean; xp: number; gp: number }[];
+  best: { id: string; name: string; icon?: IconPath; skill: ObjectRef; skillKey: string; levelRequired: number; hours: number; runsOut: boolean; xp: number; gp: number; actionsPerHour: number }[];
 }
 
 export interface GearSource {

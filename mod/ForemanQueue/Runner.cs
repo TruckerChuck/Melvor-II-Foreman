@@ -258,18 +258,25 @@ public sealed class Runner
 
     /// <summary>
     /// Out of materials: a plan counts averages, so the steps that get them do a little more, in proportion to what is left, and then this
-    /// goes on. Not again when that got it nowhere.
+    /// goes on. What there is least of comes first, and when that can't be had, nothing else is made for it. Not again when that got it nowhere.
     /// </summary>
     private void RanOut(Job job, Live live)
     {
         var step = _plan!.Steps[job.Step];
-        double done = Share(job, live);
-        if (step.Needs.Count == 0 || done <= job.Stuck + 1e-9 || _now.Jobs.Count > 8) { End("ran out of materials"); return; }
-        job.Stuck = done;
-        double part = Math.Clamp((1 - done) * job.Part * 1.1, 0.02, 1);
-        foreach (int need in Enumerable.Reverse(step.Needs))
-            if (need >= 0 && need < job.Step) _now.Jobs.Add(new Job { Step = need, Part = part });
-        if (ReferenceEquals(_now.Jobs[^1], job)) End("ran out of materials");
+        var needs = step.Needs.Where(n => n >= 0 && n < job.Step).ToList();
+        if (needs.Count == 0 || job.Actions <= job.Stuck || _now.Jobs.Count > 8)
+        {
+            bool nothing = live.Have <= job.Had;
+            End("ran out of materials");
+            // What this was for goes on with what it has, or ends: more of its other materials is no use to it.
+            int wants = _now.Jobs.FindLastIndex(j => _plan.Steps[j.Step].Needs.Contains(job.Step));
+            if (nothing && wants >= 0) _now.Jobs.RemoveRange(wants + 1, _now.Jobs.Count - wants - 1);
+            return;
+        }
+        job.Stuck = job.Actions;
+        double part = Math.Clamp((1 - Share(job, live)) * job.Part * 1.1, 0.02, 1);
+        double Stock(int need) => Find(_plan.Steps[need]) is { } n ? n.Have / Math.Max(1, _plan.Steps[need].Stop == "gain" ? _plan.Steps[need].Amount : _plan.Steps[need].Makes) : 0;
+        foreach (int need in needs.OrderBy(Stock).Reverse()) _now.Jobs.Add(new Job { Step = need, Part = part });
         Version++;
     }
 

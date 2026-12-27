@@ -2,17 +2,17 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { api } from "../api/client";
 import type { FightKind, GameQueueState, PlanGoal, PlanStep, QueueFight, QueueStep, QueueThen } from "../api/types";
 import { useGameData } from "../data/GameDataContext";
-import { fightsIn, gameQueue, loadThen, rowKey, saveThen, thenSteps, type Then } from "../data/gameQueue";
-import { computePlan, usePlan } from "../data/planStore";
+import { COUNTED, fightsIn, fightStep, gameQueue, loadThen, rowKey, saveThen, thenSteps, type Then } from "../data/gameQueue";
 import { useFetch } from "../data/useFetch";
+import { useFreshPlan } from "../data/useFreshPlan";
 import { formatHours, formatNumber } from "../lib/format";
 import { ItemIcon } from "./ItemIcon";
 import { Select } from "./Select";
 
+/** What the whole Planner is called in the game. One name, so that it is known again there whatever is in it. */
+export const ALL = "Everything in my plan";
 /** How often the open window asks how the queue is doing. */
 const POLL_MS = 2000;
-/** How old a plan can be, with a newer save there, before it is worked out again. */
-const REPLAN_MS = 30_000;
 /** What makes the most gold is ranked over a night. */
 const NIGHT = 8;
 
@@ -35,25 +35,6 @@ export function RunInGame({ title, roots, goals }: { title: string; roots: PlanS
       {open ? <GoalDialog title={title} roots={roots} goals={goals} onClose={() => setOpen(false)} /> : null}
     </>
   );
-}
-
-/**
- * The plan worked out again from the save as it is when the window opens, and every so often while it stays open. The Planner keeps the plan you
- * began with, to measure your progress against it, and the queue does whatever it is sent: with that one it would make again what you made since.
- */
-function useFreshPlan(): { fresh: boolean; error?: string } {
-  const { version } = useGameData();
-  const plan = usePlan();
-  const [opened] = useState(() => ({ at: Date.now(), version, upToDate: plan.computedVersion === version && (!plan.status || plan.status.finished) }));
-  useEffect(() => {
-    if (!opened.upToDate) void computePlan(opened.version);
-  }, [opened]);
-  const { computedAt, computedVersion, status } = plan;
-  useEffect(() => {
-    if (computedVersion !== version && status?.finished && Date.now() - (computedAt ?? 0) > REPLAN_MS) void computePlan(version);
-  }, [version, computedAt, computedVersion, status]);
-  const fresh = opened.upToDate || (plan.computedAt ?? 0) >= opened.at;
-  return { fresh, error: fresh ? undefined : plan.error };
 }
 
 function GoalDialog({ title, roots, goals, onClose }: { title: string; roots: PlanStep[]; goals: PlanGoal[]; onClose: () => void }) {
@@ -89,10 +70,10 @@ function FreshGoal({ title, roots, goals, version, onClose }: { title: string; r
   );
 }
 
-const WHAT: Record<FightKind, { many: string; one: string; about: string }> = {
-  slayer: { many: "tasks", one: "task", about: "It does the tasks as they come." },
-  dungeon: { many: "runs", one: "run", about: "It runs the dungeon again and again." },
-  enemy: { many: "kills", one: "kill", about: "It fights the same monster again and again." },
+const ABOUT: Record<FightKind, string> = {
+  slayer: "It does the tasks as they come.",
+  dungeon: "It runs the dungeon again and again.",
+  enemy: "It fights the same monster again and again.",
 };
 
 /** "Run in game" for a fight: a Slayer master's tasks, a dungeon or a monster. */
@@ -115,27 +96,12 @@ function FightDialog({ kind, id, name, onClose }: { kind: FightKind; id: string;
   const [stop, setStop] = useState<"actions" | "level" | "out">("actions");
   const [many, setMany] = useState(kind === "slayer" ? "5" : kind === "dungeon" ? "20" : "100");
   const [level, setLevel] = useState("");
-  const what = WHAT[kind];
+  const what = COUNTED[kind];
   const amount = Math.floor(Number(stop === "level" ? level : many)) || 0;
-  const steps: QueueStep[] =
-    !fight?.ok || (stop !== "out" && amount <= 0)
-      ? []
-      : [
-          {
-            skill: "combat",
-            fight: kind,
-            row: id,
-            name: kind === "slayer" ? `Slayer: ${name}` : name,
-            stop,
-            amount: stop === "out" ? 0 : amount,
-            trains: stop === "level" ? "MelvorBase:Slayer" : undefined,
-            hours: stop === "out" ? (fight.lastsHours ?? 0) : stop === "actions" ? hoursFor(fight, amount) : 0,
-            until: stop === "out" ? "until food or ammo runs out" : stop === "level" ? `until Slayer level ${amount}` : `${formatNumber(amount)} ${amount === 1 ? what.one : what.many}`,
-          },
-        ];
+  const steps = !fight?.ok || (stop !== "out" && amount <= 0) ? [] : [fightStep(fight, name, stop, amount)];
   return (
     <QueueDialog title={kind === "slayer" ? `Slayer: ${name}` : name} steps={steps} fight onClose={onClose}>
-      {!fight ? <p className="live-sub">{check.error ?? "Checking it with the gear you're wearing…"}</p> : <FightFacts fight={fight} about={what.about} />}
+      {!fight ? <p className="live-sub">{check.error ?? "Checking it with the gear you're wearing…"}</p> : <FightFacts fight={fight} about={ABOUT[kind]} />}
       {fight?.ok ? (
         <div className="queue-row">
           <span>Do</span>
@@ -154,12 +120,6 @@ function FightDialog({ kind, id, name, onClose }: { kind: FightKind; id: string;
       ) : null}
     </QueueDialog>
   );
-}
-
-/** About how long: the tasks' lengths differ, so for them it's only known when the save says how much of the one at hand is left. */
-function hoursFor(f: QueueFight, amount: number): number {
-  if (f.kind === "dungeon") return f.runsPerHour > 0 ? amount / f.runsPerHour : 0;
-  return f.kind === "enemy" && f.killsPerHour > 0 ? amount / f.killsPerHour : 0;
 }
 
 function FightFacts({ fight: f, about }: { fight: QueueFight; about: string }) {
@@ -236,7 +196,19 @@ function known(then: Then, options: QueueThen | undefined): Then {
   return there ? then : options.money.length > 0 ? "money" : "keep";
 }
 
-function QueueDialog({ title, steps: own, fight = false, children, onClose }: { title: string; steps: QueueStep[]; fight?: boolean; children?: ReactNode; onClose: () => void }) {
+/** The window. title: what the list is called in the game (heading: in the window, when that differs). listed: children show the steps themselves, so here only what comes when it's done. */
+export function QueueDialog({ title, heading, steps: own, fight = false, listed = false, children, onQueue, onSent, onClose }: {
+  title: string;
+  heading?: string;
+  steps: QueueStep[];
+  fight?: boolean;
+  listed?: boolean;
+  children?: ReactNode;
+  /** Every time the queue is looked at. */
+  onQueue?: (q: GameQueueState) => void;
+  onSent?: () => void;
+  onClose: () => void;
+}) {
   const { version } = useGameData();
   const [queue, setQueue] = useState<GameQueueState>();
   const [busy, setBusy] = useState(false);
@@ -264,6 +236,9 @@ function QueueDialog({ title, steps: own, fight = false, children, onClose }: { 
       window.removeEventListener("keydown", key);
     };
   }, [onClose]);
+  useEffect(() => {
+    if (queue) onQueue?.(queue);
+  }, [queue]); // eslint-disable-line react-hooks/exhaustive-deps
   const act = (run: () => Promise<GameQueueState>, after?: () => void) => {
     setBusy(true);
     setError(undefined);
@@ -284,7 +259,7 @@ function QueueDialog({ title, steps: own, fight = false, children, onClose }: { 
       <div className="modal queue-modal" role="dialog" aria-modal="true" aria-labelledby="queue-title" onMouseDown={(e) => e.stopPropagation()}>
         <header className="modal-head">
           <h2 className="panel-title" id="queue-title">
-            Run in game: {title}
+            Run in game: {heading ?? title}
           </h2>
           <button type="button" className="modal-close" aria-label="Close" onClick={onClose}>
             ✕
@@ -305,14 +280,14 @@ function QueueDialog({ title, steps: own, fight = false, children, onClose }: { 
           ) : state && !on ? (
             <p>{WHY_OFF[state]}</p>
           ) : null}
-          {on && !sent && there ? <InGame there={there} doing={queue!.doing!} playing={queue!.playing} /> : null}
+          {on && !sent && there ? <InGame title={title} there={there} doing={queue!.doing!} playing={queue!.playing} /> : null}
           {children}
           {own.length > 0 ? (
             <ThenPicker then={then} options={options.value} error={options.error} fight={fight} onPick={(t) => (setPicked(t), saveThen(t), setSent(false))} />
           ) : null}
           {steps.length > 0 ? (
-            <ol className="queue-steps">
-              {steps.map((s, i) => (
+            <ol className={listed ? "queue-steps queue-steps--then" : "queue-steps"}>
+              {(listed ? steps.filter((s) => s.then) : steps).map((s, i) => (
                 <li key={i} className={s.then ? "queue-then" : undefined}>
                   <span>
                     {s.name} <span className="live-sub">{s.until}</span>
@@ -322,7 +297,7 @@ function QueueDialog({ title, steps: own, fight = false, children, onClose }: { 
               ))}
             </ol>
           ) : null}
-          {own.length > 0 && !fight ? <p className="live-sub">About {formatHours(hours)}. If a step runs a little short of materials, it goes back for more.</p> : null}
+          {own.length > 0 && !fight ? <p className="live-sub">About {formatHours(hours)}{own.some((s) => s.fight === "slayer" && s.hours === 0) ? ", and the Slayer tasks" : ""}. If a step runs a little short of materials, it goes back for more.</p> : null}
           {state === "older" ? <p className="live-sub">There's a newer queue for your game. This one works too: update it some time when the game is closed.</p> : null}
           {sent ? (
             <p className="queue-sent" role="status">
@@ -357,7 +332,7 @@ function QueueDialog({ title, steps: own, fight = false, children, onClose }: { 
               className={replaces ? "btn" : "btn btn--primary"}
               title={replaces ? "Only needed to change it: sends this list in place of the one in the game" : undefined}
               disabled={busy || steps.length === 0 || (!options.value && !options.error)}
-              onClick={() => act(() => api.gameQueueSend({ title, steps, keepGoing: true }), () => setSent(true))}
+              onClick={() => act(() => api.gameQueueSend({ title, steps, keepGoing: true }), () => (setSent(true), onSent?.()))}
             >
               {replaces ? "Replace the list" : "Start in game"}
             </button>
@@ -380,13 +355,13 @@ function inGame(queue: GameQueueState | undefined, title: string): InGameNow | u
   return doing.title === title && !doing.then ? doing.state : "other";
 }
 
-function InGame({ there, doing, playing }: { there: InGameNow; doing: NonNullable<GameQueueState["doing"]>; playing: boolean }) {
+function InGame({ title, there, doing, playing }: { title: string; there: InGameNow; doing: NonNullable<GameQueueState["doing"]>; playing: boolean }) {
   const step = `step ${Math.min(doing.at + 1, doing.count)} of ${doing.count}${doing.share > 0 ? ` (${Math.floor(doing.share * 100)}% of it done)` : ""}`;
   if (there === "waiting") return <p className="live-sub">A list you sent is waiting for the game to open. Starting this one takes its place.</p>;
   if (there === "other")
     return (
       <p className="live-sub">
-        Your game is on {doing.then ? `${doing.then}, after ${doing.title}` : `${doing.title}, ${step}`}. Starting this takes its place.
+        Your game is on {doing.then ? `${doing.then}, after ${doing.title === ALL ? "your whole plan" : doing.title}` : `${doing.title === ALL ? "your whole plan" : doing.title}, ${step}`}. Starting this takes its place.{title === ALL ? "" : " To do several things one after the other, use Run it all in game at the top of the Planner."}
       </p>
     );
   return (

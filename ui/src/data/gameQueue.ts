@@ -1,8 +1,10 @@
-import type { PlanGoal, PlanStep, QueueFight, QueueStep, QueueThen } from "../api/types";
+import type { FightKind, PlanGoal, PlanStep, QueueFight, QueueStep, QueueThen } from "../api/types";
 import { flattenSteps, phases, type FlatRow } from "../screens/plannerFlat";
 
 /** Made or gathered for a later step: this much more, because the plan counts averages and a craft that is one bar short stops. */
 const SPARE = 1.05;
+/** From this many on, it is a material and not a tool. */
+const MANY = 20;
 
 /** What a goal's steps come to in the game: what the queue can do by itself, in order, and what is left to do by hand. */
 export interface GameQueue {
@@ -10,19 +12,59 @@ export interface GameQueue {
   byHand: string[];
 }
 
-/** A step with what it uses, and what a stretch that trains makes. */
-type Draft = QueueStep & { uses: Set<string>; product?: { item: string; quantity: number } };
+/** A step with what it uses, what a stretch that trains makes, the XP it brings, how often it is done, and the XP the plan starts it with. */
+type Draft = QueueStep & { uses: Set<string>; product?: { item: string; quantity: number }; xp?: number; times?: number; start?: number };
+
+/** What the game is sent of it. */
+function bare(s: Draft): QueueStep {
+  const step: Partial<Draft> = { ...s };
+  for (const own of ["uses", "product", "xp", "times", "start"] as const) delete step[own];
+  return step as QueueStep;
+}
 
 const count = (n: number) => Math.ceil(n - 1e-6).toLocaleString("en-US");
 
+/** A computed goal, or steps of your own, as one part of a queue. */
+export type QueuePart = { roots: PlanStep[]; goals: PlanGoal[] } | { steps: QueueStep[] };
+
+/** One goal as a queue. */
+export function gameQueue(roots: PlanStep[], goals: PlanGoal[], checked?: ReadonlyMap<string, QueueFight>): GameQueue {
+  return gameQueues([{ roots, goals }], checked)[0];
+}
+
 /**
- * A computed goal as a queue: the rows of its Steps page, in that order. A stretch that trains ends at its XP, one that gets an item
- * when the bank has gained that many, anything else after its number of actions. Farming and shopping stay with the player, and so does a fight
- * that checked (by enemy) doesn't call safe.
+ * Parts to do one after the other as one queue, each with its own steps; needs counts through all of them, because a goal uses what the ones before
+ * it make.
  */
-export function gameQueue(roots: PlanStep[], goals: PlanGoal[], checked: ReadonlyMap<string, QueueFight> = new Map()): GameQueue {
+export function gameQueues(parts: QueuePart[], checked: ReadonlyMap<string, QueueFight> = new Map()): GameQueue[] {
+  const drafts = parts.map((p) => ("steps" in p ? p.steps.map((s): Draft => ({ ...s, uses: new Set() })) : draftsOf(p.roots, p.goals, checked)));
+  const steps = drafts.flat();
+  // What training makes on the way is counted on later: it goes on until there's enough of it, even when the XP is there sooner.
+  steps.forEach((s, i) => {
+    const later = s.stop === "xp" && s.product && steps.slice(i + 1).some((x) => x.uses.has(s.product!.item));
+    if (later) Object.assign(s, { item: s.product!.item, makes: Math.ceil(s.product!.quantity - 1e-6) });
+  });
+  const can = (s: Draft) => s.skill !== "farming" && s.skill !== "ranching" && (s.amount > 0 || s.stop === "out");
+  const real = steps.filter(can);
+  let at = 0;
+  return parts.map((p, k) => ({
+    steps: drafts[k].filter(can).map((s) => {
+      const before = real.slice(0, at++);
+      return { ...bare(s), item: s.stop === "xp" && !s.product ? undefined : s.item, needs: before.flatMap((m, i) => (m.item && s.uses.has(m.item) ? [i] : [])) };
+    }),
+    byHand: "steps" in p ? [] : byHand(p.roots, checked),
+  }));
+}
+
+/**
+ * The rows of a goal's Steps page, in that order. A stretch that trains ends at its XP, one that gets an item when the bank has gained that many,
+ * anything else after its number of actions. Farming and shopping stay with the player, and so does a fight that checked (by enemy) doesn't call safe.
+ */
+function draftsOf(roots: PlanStep[], goals: PlanGoal[], checked: ReadonlyMap<string, QueueFight>): Draft[] {
   const kinds = new Map(goals.map((g) => [g.id, g.kind]));
   const steps: Draft[] = [];
+  /** The XP each skill starts this goal with. */
+  const from = new Map<string, number>();
   const top = new Set(roots);
   for (const phase of phases(flattenSteps(roots)))
     for (const r of phase.rows) {
@@ -40,37 +82,73 @@ export function gameQueue(roots: PlanStep[], goals: PlanGoal[], checked: Readonl
       const items = [...r.mains.values()];
       const trains = items.length === 0 && r.steps.every((s) => kinds.get(s.goalId) === "level");
       // The same action twice in a row (with and without a potion) is one stretch: the toolbelt is the player's.
-      const legs: { seg: (typeof r.segs)[number]; actions: number; hours: number; makes: number; uses: string[]; product: Draft["product"] }[] = [];
+      const legs: { seg: (typeof r.segs)[number]; actions: number; hours: number; xp: number; start?: number; makes: number; uses: string[]; product: Draft["product"] }[] = [];
       for (const seg of r.segs) {
         const makes = items.length === 1 ? (seg.makes ?? []).filter((q) => q.item.id === items[0].id).reduce((n, q) => n + q.quantity, 0) : 0;
         const uses = (seg.uses ?? []).map((q) => q.item.id);
         const top = trains ? seg.makes?.reduce((a, q) => (q.quantity > a.quantity ? q : a)) : undefined;
         const product = top && { item: top.item.id, quantity: top.quantity };
+        const xp = seg.xpPerHour * seg.hours;
+        const start = seg.toXp === undefined ? undefined : seg.toXp - xp;
+        if (start !== undefined) from.set(seg.skill, Math.min(from.get(seg.skill) ?? Infinity, start));
         const last = legs[legs.length - 1];
         if (last?.seg.row.id === seg.row.id && last.seg.skill === seg.skill)
-          legs[legs.length - 1] = { seg, actions: last.actions + seg.actions, hours: last.hours + seg.hours, makes: last.makes + makes, uses: [...last.uses, ...uses], product: both(last.product, product) };
-        else legs.push({ seg, actions: seg.actions, hours: seg.hours, makes, uses, product });
+          legs[legs.length - 1] = { seg, start: last.start, actions: last.actions + seg.actions, hours: last.hours + seg.hours, xp: last.xp + xp, makes: last.makes + makes, uses: [...last.uses, ...uses], product: both(last.product, product) };
+        else legs.push({ seg, actions: seg.actions, hours: seg.hours, xp, start, makes, uses, product });
       }
-      legs.forEach(({ seg, actions, hours, makes, uses, product }) => {
-        const base = { skill: seg.skill, row: seg.row.id, name: (seg.row.name ?? r.title).replace(" (no consumables)", ""), hours, uses: new Set(uses) };
+      legs.forEach(({ seg, actions, hours, xp, start, makes, uses, product }) => {
+        const base = { skill: seg.skill, row: seg.row.id, name: (seg.row.name ?? r.title).replace(" (no consumables)", ""), hours, xp, times: actions, start, uses: new Set(uses) };
         const last = steps[steps.length - 1];
         const on = trains && last?.stop === "xp" && last.row === base.row && last.skill === base.skill;
-        if (on) steps.splice(-1, 1, { ...last, amount: seg.toXp ?? last.amount, hours: last.hours + hours, uses: new Set([...last.uses, ...uses]), product: both(last.product, product), until: `until level ${seg.toLevel}` });
+        if (on) steps.splice(-1, 1, { ...last, amount: seg.toXp ?? last.amount, hours: last.hours + hours, xp: (last.xp ?? 0) + xp, times: (last.times ?? 0) + actions, uses: new Set([...last.uses, ...uses]), product: both(last.product, product), until: `until level ${seg.toLevel}` });
         else if (trains && seg.toXp) steps.push({ ...base, product, stop: "xp", amount: seg.toXp, until: seg.toLevel > seg.fromLevel ? `until level ${seg.toLevel}` : `about ${count(actions)} times` });
         else if (makes > 0) steps.push({ ...base, stop: "gain", item: items[0].id, amount: Math.ceil(makes * spare - 1e-6), until: base.name === items[0].name ? `make ${count(makes * spare)}` : `get ${count(makes * spare)} ${items[0].name}` });
         else steps.push({ ...base, stop: "actions", amount: Math.ceil(actions * spare - 1e-6), until: `${count(actions * spare)} times` });
       });
     }
-  // What training makes on the way is counted on later: it goes on until there's enough of it, even when the XP is there sooner.
-  steps.forEach((s, i) => {
-    const later = s.stop === "xp" && s.product && steps.slice(i + 1).some((x) => x.uses.has(s.product!.item));
-    if (later) Object.assign(s, { item: s.product!.item, makes: Math.ceil(s.product!.quantity - 1e-6) });
-  });
-  const real = steps.filter((s) => s.skill !== "farming" && s.skill !== "ranching" && s.amount > 0);
-  return {
-    steps: real.map(({ uses, product, ...s }, i) => ({ ...s, item: s.stop === "xp" && !product ? undefined : s.item, needs: real.flatMap((m, k) => (k < i && m.item && uses.has(m.item) ? [k] : [])) })),
-    byHand: byHand(roots, checked),
-  };
+  return marks(byXp(steps), from);
+}
+
+/**
+ * What trains a skill in the order the plan does it, because each stretch can need the level the one before gets; the Steps page has those that use your
+ * bank first. What was listed before a stretch, like the bars for it, still comes before it.
+ */
+function byXp(steps: Draft[]): Draft[] {
+  const at = new Map(steps.map((s, i) => [s, i]));
+  const waiting = new Map<string, Draft[]>();
+  for (const s of steps) if (s.stop === "xp") waiting.set(s.skill, [...(waiting.get(s.skill) ?? []), s]);
+  for (const list of waiting.values()) list.sort((a, b) => a.amount - b.amount);
+  const out = new Set<Draft>();
+  for (const s of steps) {
+    const next = s.stop === "xp" ? waiting.get(s.skill)!.shift()! : s;
+    for (const x of steps.slice(0, at.get(next))) if (x.stop !== "xp") out.add(x);
+    out.add(next);
+  }
+  return [...out];
+}
+
+/**
+ * The plan's XP marks are those of its own order (smelt a little, forge a little). Here all the bars come first and bring their XP early, so with those
+ * marks the swords would end before they're made, and the last step would be short of materials. So each stretch that trains ends where it does when
+ * everything before it here is done, or a little sooner, because the materials are averages and none are worth getting more of just for the mark; but
+ * not before the XP the plan starts the next one with, which can need the level. The last one ends at the goal.
+ */
+function marks(steps: Draft[], from: ReadonlyMap<string, number>): Draft[] {
+  for (const [skill, start] of from) {
+    const mine = steps.filter((s) => s.skill === skill);
+    const trains = mine.filter((s) => s.stop === "xp");
+    const goal = Math.max(...trains.map((s) => s.amount));
+    let xp = start;
+    for (const [i, s] of mine.entries()) {
+      xp += s.xp ?? 0;
+      if (s.stop !== "xp") continue;
+      const sooner = Math.max(xp - (s.xp ?? 0) * (SPARE - 1), Math.min(xp, mine[i + 1]?.start ?? 0));
+      const at = s === trains[trains.length - 1] ? goal : Math.min(sooner, goal);
+      if (Math.abs(at - s.amount) > s.amount * 0.001 && at !== goal) s.until = `about ${count(s.times ?? 0)} times`;
+      s.amount = at;
+    }
+  }
+  return steps;
 }
 
 /** A row that fights in the gear you wear (not in a loadout searched for it, which the queue can't put on). */
@@ -81,6 +159,32 @@ function fightOf(r: FlatRow): { id: string; name: string } | undefined {
 /** The monsters a goal fights, to be checked before they can be left to the queue. */
 export function fightsIn(roots: PlanStep[]): string[] {
   return flattenSteps(roots).flatMap((r) => fightOf(r)?.id ?? []);
+}
+
+// ---------- fights ----------
+
+/** What a fight is counted in. */
+export const COUNTED: Record<FightKind, { many: string; one: string }> = {
+  slayer: { many: "tasks", one: "task" },
+  dungeon: { many: "runs", one: "run" },
+  enemy: { many: "kills", one: "kill" },
+};
+
+/** A fight as a step: a number of tasks, runs or kills, until a Slayer level, or as long as food and ammo last. Tasks differ in length, so their hours aren't known. */
+export function fightStep(f: QueueFight, name: string, stop: "actions" | "level" | "out", amount: number): QueueStep {
+  const what = COUNTED[f.kind];
+  const rate = f.kind === "dungeon" ? f.runsPerHour : f.kind === "enemy" ? f.killsPerHour : 0;
+  return {
+    skill: "combat",
+    fight: f.kind,
+    row: f.id,
+    name: f.kind === "slayer" ? `Slayer: ${name}` : name,
+    stop,
+    amount: stop === "out" ? 0 : amount,
+    trains: stop === "level" ? "MelvorBase:Slayer" : undefined,
+    hours: stop === "out" ? (f.lastsHours ?? 0) : stop === "actions" && rate > 0 ? amount / rate : 0,
+    until: stop === "out" ? "until food or ammo runs out" : stop === "level" ? `until Slayer level ${amount}` : `${count(amount)} ${amount === 1 ? what.one : what.many}`,
+  };
 }
 
 // ---------- when it's done ----------
@@ -156,8 +260,8 @@ function byHand(roots: PlanStep[], checked: ReadonlyMap<string, QueueFight>): st
       if (!check?.ok) add("Fight", s.enemy.name ?? name, s.kills, s.loadout ? "in other gear" : check?.why);
     } else if (s.combat) add("Train on", s.combat.enemy.name ?? name, 0);
     else if (s.segments.some((g) => g.skill === "farming" || g.skill === "ranching")) add("Farm", name, n);
-    else if (s.segments.length === 0 && s.item && n > 0 && from && from !== "row") add(from === "shop" ? "Buy" : from === "passive" ? "Harvest" : "Get", name, n);
-    for (const m of s.missing) add("Get", m.item.name ?? m.item.id, m.quantity);
+    else if (s.segments.length === 0 && s.item && n > 0 && from && from !== "row") add(from === "shop" ? "Buy" : from === "passive" ? "Harvest" : "Get", name, n >= MANY && !roots.includes(s) ? n * SPARE : n);
+    for (const m of s.missing) add("Get", m.item.name ?? m.item.id, m.quantity >= MANY ? m.quantity * SPARE : m.quantity);
   };
   roots.forEach(visit);
   return [...out.values()].map((x) => `${x.verb} ${x.quantity >= 1 ? `${count(x.quantity)} ` : ""}${x.name}${x.why ? ` (${x.why.charAt(0).toLowerCase()}${x.why.slice(1)})` : ""}`);

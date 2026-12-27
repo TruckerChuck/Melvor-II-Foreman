@@ -8,6 +8,7 @@ import { enemyPickerOptions } from "../components/combat/enemyOptions";
 import { ItemIcon } from "../components/ItemIcon";
 import { ObjectRefChip } from "../components/ObjectRefChip";
 import { RunInGame } from "../components/RunInGame";
+import { RunPlanInGame } from "../components/RunPlanInGame";
 import { JobProgress } from "../components/combat/JobProgress";
 import { useGameData } from "../data/GameDataContext";
 import { useNavigation } from "../data/Navigation";
@@ -196,6 +197,7 @@ export function PlannerScreen({
           </p>
         </div>
         <div className="planner-header-actions">
+          <RunPlanInGame tabs={tabs} steps={steps} name={(t) => tabName(t, skills.value ?? [], lookup)} stale={stale} />
           <PlanOptions onBest={() => setConfirmBest(true)} onLists={() => setListsOpen(true)} onFarming={() => setFarmOpen(true)} />
           <AddGoalMenu skills={skills.value ?? []} label="More kinds of goals ▾" className="btn" data-help="planner.add" />
         </div>

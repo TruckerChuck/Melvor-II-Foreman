@@ -96,6 +96,12 @@ public sealed class Skills
     /// <summary>The skill's icon (Defence's file is the only one with a size suffix).</summary>
     public static string Icon(string skillId) => Name(skillId) == "Defence" ? "Assets/Icons/Defence_64.png" : $"Assets/Icons/{Name(skillId)}.png";
 
+    /// <summary>"Hyden " for its major nodes, which are all called "Major 1", "Major 2"….</summary>
+    private string Constellation(string? majorNode) =>
+        _data.OfType("AstrologyConstellation").FirstOrDefault(c => majorNode is not null && c.Json.TryGetProperty("MajorNodes", out var n) && n.ValueKind == JsonValueKind.Array
+            && n.EnumerateArray().Any(x => x.ValueKind == JsonValueKind.String ? x.GetString() == majorNode : x.GetRawText().Contains($"\"{majorNode}\"", StringComparison.Ordinal)))
+            is { DisplayName: { } name } ? name + " " : "";
+
     private static readonly string[] RequirementKeys = ["Requirements", "UnlockRequirements", "AccessRequirements"];
 
     /// <summary>
@@ -182,7 +188,7 @@ public sealed class Skills
                 ? $"{V()} tasks for {N(Str("Master"), "SlayerMaster")}"
                 : $"{Humanize(Str("Statistic"))}: {N(Str("Master"), "SlayerMaster")} ≥ {V()}",
             "AgilityTechniqueLevel" => $"{N(Str("Technique"), "AgilityTechnique")} technique {Num("Level"):0}",
-            "AstrologyMajorNodeUnlocked" => $"Astrology node {N(Str("MajorNode"), "AstrologyNode")} unlocked",
+            "AstrologyMajorNodeUnlocked" => $"{Constellation(Str("MajorNode"))}{N(Str("MajorNode"), "AstrologyNode")} in Astrology",
             "AstrologyEventStatistic" => $"Observed {N(Str("Event"), "AstrologyTimedEvent")} ×{V()}",
             "HuntingAnimalSpecies" => $"Trapped {N(Str("Species"), "HuntingAnimalSpecies")} ×{V()}",
             "HuntingAnimalStatistic" => $"{Humanize(Str("Statistic"))}: {N(Str("Animal"), "HuntingAnimal")} ≥ {V()}",

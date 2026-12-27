@@ -114,7 +114,7 @@ How to handle it:
 | `GET /api/queue` | The queue in the game (`GameQueueState`): whether it starts with the game, whether the game runs with it now, and what it is doing |
 | `POST /api/queue/power` | `{ on }`: adds the queue to the game folder or takes it out (`GameQueue/QueueInstaller`); 400 `{ error }` when it can't |
 | `POST /api/queue/check` | `[{ kind, id }]` (kind `enemy`, `dungeon` or `slayer`): `QueueFight[]`, whether you live through each with what you wear, without prayers and potions, its rates, and how long food and ammo last |
-| `GET /api/queue/then?hours=8` | `QueueThen`: what a plan can go on with when it's done: the best gold over those hours, the Slayer masters, the dungeons you live through |
+| `GET /api/queue/then?hours=8` | `QueueThen`: what a plan can go on with when it's done: the best gold over those hours (with how many actions an hour, to do one for some hours), the Slayer masters, the dungeons you live through |
 | `POST /api/queue` | `{ title, steps: QueueStep[], keepGoing }`: checks the fights in it again (400 `{ error }` when one could kill you), then sends a plan to the queue (`queue.json` in the app's own folder; the game takes it within a second or when it next starts) |
 | `GET /api/plan/inputs?skills=&combat=` | The current save's state of what a plan depends on (`{ signature }`: levels of those skills, plus the combat setup); equal to the result's `inputSignature` means a save re-read changes nothing the plan used |
 | `GET /api/plan/progress` | The current save's XP per skill (`{ xp }`), for the Planner's live progress bars (with the result's `startBank` and each step's `startXp`) |
