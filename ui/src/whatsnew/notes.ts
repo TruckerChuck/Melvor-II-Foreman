@@ -21,10 +21,15 @@ export interface WhatsNew {
 }
 
 export const WHATS_NEW: WhatsNew = {
-  version: "1.7.0",
-  title: "Melvor II Foreman 1.7.0",
+  version: "1.7.1",
+  title: "Melvor II Foreman 1.7.1",
   intro: "Run in game can fight now, and it doesn't leave you standing.",
   sections: [
+    {
+      heading: "Fixed in 1.7.1",
+      tone: "hotfix",
+      items: ["Run in game works a goal out again from your save before it sends it. It used to send the plan you began with, so sending a goal again made everything from the first step once more."],
+    },
     {
       heading: "New in 1.7.0",
       items: [

@@ -3,6 +3,7 @@ import { api } from "../api/client";
 import type { FightKind, GameQueueState, PlanGoal, PlanStep, QueueFight, QueueStep, QueueThen } from "../api/types";
 import { useGameData } from "../data/GameDataContext";
 import { fightsIn, gameQueue, loadThen, rowKey, saveThen, thenSteps, type Then } from "../data/gameQueue";
+import { computePlan, usePlan } from "../data/planStore";
 import { useFetch } from "../data/useFetch";
 import { formatHours, formatNumber } from "../lib/format";
 import { ItemIcon } from "./ItemIcon";
@@ -10,6 +11,8 @@ import { Select } from "./Select";
 
 /** How often the open window asks how the queue is doing. */
 const POLL_MS = 2000;
+/** How old a plan can be, with a newer save there, before it is worked out again. */
+const REPLAN_MS = 30_000;
 /** What makes the most gold is ranked over a night. */
 const NIGHT = 8;
 
@@ -34,8 +37,38 @@ export function RunInGame({ title, roots, goals }: { title: string; roots: PlanS
   );
 }
 
+/**
+ * The plan worked out again from the save as it is when the window opens, and every so often while it stays open. The Planner keeps the plan you
+ * began with, to measure your progress against it, and the queue does whatever it is sent: with that one it would make again what you made since.
+ */
+function useFreshPlan(): { fresh: boolean; error?: string } {
+  const { version } = useGameData();
+  const plan = usePlan();
+  const [opened] = useState(() => ({ at: Date.now(), version, upToDate: plan.computedVersion === version && (!plan.status || plan.status.finished) }));
+  useEffect(() => {
+    if (!opened.upToDate) void computePlan(opened.version);
+  }, [opened]);
+  const { computedAt, computedVersion, status } = plan;
+  useEffect(() => {
+    if (computedVersion !== version && status?.finished && Date.now() - (computedAt ?? 0) > REPLAN_MS) void computePlan(version);
+  }, [version, computedAt, computedVersion, status]);
+  const fresh = opened.upToDate || (plan.computedAt ?? 0) >= opened.at;
+  return { fresh, error: fresh ? undefined : plan.error };
+}
+
 function GoalDialog({ title, roots, goals, onClose }: { title: string; roots: PlanStep[]; goals: PlanGoal[]; onClose: () => void }) {
   const { version } = useGameData();
+  const { fresh, error } = useFreshPlan();
+  if (!fresh)
+    return (
+      <QueueDialog title={title} steps={[]} onClose={onClose}>
+        {error ? <p className="queue-error">The plan couldn't be worked out from your save: {error}</p> : <p className="live-sub">Working the plan out from what you have now…</p>}
+      </QueueDialog>
+    );
+  return <FreshGoal title={title} roots={roots} goals={goals} version={version} onClose={onClose} />;
+}
+
+function FreshGoal({ title, roots, goals, version, onClose }: { title: string; roots: PlanStep[]; goals: PlanGoal[]; version: string; onClose: () => void }) {
   const fights = useMemo(() => [...new Set(fightsIn(roots))], [roots]);
   const key = `queue-check|${fights.join(",")}|${version}`;
   const checked = useFetch(fights.length ? () => api.queueCheck(fights.map((id) => ({ kind: "enemy", id }))) : null, key);
@@ -49,7 +82,9 @@ function GoalDialog({ title, roots, goals, onClose }: { title: string; roots: Pl
           <strong>Do these yourself first:</strong> {plan.byHand.join(", ")}.
         </p>
       ) : null}
-      {!waiting && plan.steps.length === 0 ? <p className="empty-inline">Nothing in this goal is something the queue can do: farming and shopping stay with you.</p> : null}
+      {!waiting && plan.steps.length === 0 ? (
+        <p className="empty-inline">{roots.length === 0 ? "This goal is done already." : "Nothing left in this goal is something the queue can do: farming and shopping stay with you."}</p>
+      ) : null}
     </QueueDialog>
   );
 }
