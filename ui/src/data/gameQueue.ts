@@ -126,11 +126,11 @@ function forTasks(r: FlatRow, top: ReadonlySet<PlanStep>, goals: ReadonlyMap<str
   let only = true;
   for (const s of r.steps) {
     const g = top.has(s) ? goals.get(s.goalId) : undefined;
-    const task = g && ["action", "item", "kill"].includes(g.kind) ? taskOf(g) : undefined;
+    const task = g && ["action", "item", "kill"].includes(g.kind) ? (s.task ?? taskOf(g)) : undefined;
     if (!g || !task) only = false;
     else {
       tasks.add(task);
-      counts += g.counts ?? g.count ?? g.quantity ?? times;
+      counts += s.left ?? g.counts ?? g.count ?? g.quantity ?? times;
     }
   }
   if (tasks.size === 0) return {};

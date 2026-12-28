@@ -17,7 +17,7 @@ import {
   type PlanTab,
 } from "../data/planStore";
 import { setPlannerLayout, usePlannerLayout, type PlannerView } from "../data/plannerLayout";
-import { GOAL_KINDS, newGoal, planHours, tabName, type TabStats } from "./plannerLogic";
+import { goalDone, GOAL_KINDS, newGoal, planHours, tabName, type TabStats } from "./plannerLogic";
 import { Select } from "../components/Select";
 
 // ---- popover ------------------------------------------------------------------------------------------------------
@@ -339,7 +339,7 @@ export function GoalTabs({
                 <GoalDot color={t.meta.color} />
                 <span className="planner-tab-label">{name}</span>
                 {s?.now ? <span className="planner-tab-now" title="You're doing this now">▶</span> : null}
-                {s?.planned ? <span className="planner-tab-time">{s.stuck ? "stuck" : planHours(s.hours)}</span> : null}
+                {s?.planned ? <span className="planner-tab-time">{s.stuck ? "stuck" : goalDone(s) ? "done" : planHours(s.hours)}</span> : null}
               </span>
               <span className="planner-tab-track" aria-hidden="true">
                 <span style={{ width: `${((s?.fraction ?? 0) * 100).toFixed(1)}%`, background: t.meta.color }} />

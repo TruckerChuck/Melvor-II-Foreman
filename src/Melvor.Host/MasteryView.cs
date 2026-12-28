@@ -74,6 +74,27 @@ internal sealed class MasteryView(Lookups lk, SaveWatcher? save, EnemyView enemi
         return null;
     }
 
+    /// <summary>The skill (entity id) a task belongs to.</summary>
+    public string? SkillOf(string taskId) => Entities().FirstOrDefault(e => Ids(e, "MasteryGuildTasks").Contains(taskId))?.Id;
+
+    /// <summary>
+    /// How far a rank is, by the name the Planner gives its goal ("Runecrafting guild: Apprentice Runecrafter"): the points you have for sure and those it
+    /// needs. Null: no such rank, or no save.
+    /// </summary>
+    public (int Points, int Needed)? Rank(string? title)
+    {
+        if (title is null || Entities().FirstOrDefault(e => title.StartsWith(Skills.Name(e.Id) + RankTitle, StringComparison.Ordinal)) is not { } entity
+            || !Infos().TryGetValue(entity.Id, out var info)) return null;
+        string name = title[(Skills.Name(entity.Id).Length + RankTitle.Length)..];
+        return RankDtos(entity, info).FirstOrDefault(r => r.Name == name) is { } rank ? (info.PointsMin, rank.PointsRequired) : null;
+    }
+
+    private const string RankTitle = " guild: ";
+
+    /// <summary>What a rank goal still misses, in words (null: nothing, or it isn't one).</summary>
+    public string? RankShort(string title) =>
+        Rank(title) is var (points, needed) && points < needed ? $"{needed - points} guild point{(needed - points == 1 ? "" : "s")} short. Run it all in game does the rest" : null;
+
     /// <summary>Per-skill state from the save (via the SaveWatcher's cached task progress).</summary>
     private IReadOnlyDictionary<string, MasteryGuildInfo> Infos()
     {

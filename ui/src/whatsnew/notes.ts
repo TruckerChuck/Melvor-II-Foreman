@@ -21,13 +21,22 @@ export interface WhatsNew {
 }
 
 export const WHATS_NEW: WhatsNew = {
-  version: "1.9.4",
-  title: "Melvor II Foreman 1.9.4",
-  intro: "Your whole plan in one go, with Slayer and dungeons in between.",
+  version: "1.9.5",
+  title: "Melvor II Foreman 1.9.5",
+  intro: "The Planner asks the game which guild tasks and ranks are done.",
   sections: [
     {
-      heading: "New in 1.9.4",
+      heading: "Fixed in 1.9.5",
       tone: "hotfix",
+      items: [
+        "Guild ranks you planned before 1.9.4 could end a little short, like Apprentice Runecrafter at 14 of 15 points: \"make 200,000 GP of items\" stopped after 57 Fire Wands, 970 GP too soon. The queue now goes on until the game calls the task done, for those plans too.",
+        "\"Then\" no longer lists guild steps you've finished. A guild goal is done when the game says so, whatever is left in your bank.",
+        "Planning again, or sending your list again, only plans what a guild task still needs. It used to plan all of it from the start.",
+        "\"Running in your game\" only ticks off a guild rank once you have it, and says how many points are missing if you don't.",
+      ],
+    },
+    {
+      heading: "New in 1.9.4",
       items: [
         "Guild tasks end when the game says they're done. \"10 Wild Chicken with bait\" gets its bait made first and turned on, and when the bait runs out the queue makes more instead of hunting on without it. Before, it could catch 10 without bait and call that done.",
         "\"Without failing\" tasks count on the catches that won't count, and a step that does nothing for its guild task stops instead of going on all night.",

@@ -32,6 +32,18 @@ public class NextMathTests
     }
 
     [Fact]
+    public void What_a_guild_task_counts_of_a_row_is_its_worth_or_what_it_keeps()
+    {
+        var wands = Row("wand", 100, gives: [Rate("wand", 10), Rate("rune", 5)]);
+        Assert.Equal(3265, NextMath.Uncounted("ActionGainItemValue", null, i => i == "wand" ? 326 : 1)!(wands), 6);
+        Assert.Equal(0, NextMath.Uncounted("ArtisanPreserveItem", null, OneGp)!(wands), 6);
+        // One item's worth, or anything a goal stands for: planned another way.
+        Assert.Null(NextMath.Uncounted("ActionGainItemValue", "MelvorBase:FireWand", OneGp));
+        Assert.Null(NextMath.Uncounted("ArtisanCreateRecipe", null, OneGp));
+        Assert.Null(NextMath.Uncounted(null, null, OneGp));
+    }
+
+    [Fact]
     public void Best_counts_the_time_to_get_materials()
     {
         // 1,000 XP an hour from 100 ore, which take an hour to mine: 500 XP an hour in the long run, so 600 is better.

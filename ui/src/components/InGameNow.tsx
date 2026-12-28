@@ -24,7 +24,7 @@ interface Row {
 type Step = NonNullable<GameQueueState["list"]>["steps"][number];
 
 /** The list sent last by goal, with what is done and about when the rest starts. */
-function rowsOf(steps: Step[], at: number, share: number, ended: (string | null)[], began: number | undefined): Row[] {
+function rowsOf(steps: Step[], at: number, share: number, ended: (string | null)[], missing: Record<string, string>, began: number | undefined): Row[] {
   const groups: { first: number; steps: Step[] }[] = [];
   steps.forEach((s, i) => {
     const last = groups[groups.length - 1];
@@ -34,7 +34,9 @@ function rowsOf(steps: Step[], at: number, share: number, ended: (string | null)
   let time = began;
   return groups.map(({ first, steps: own }) => {
     const end = first + own.length;
-    const state = end <= at ? (ended[end - 1] ? "short" : "done") : first <= at ? "now" : "later";
+    // Its last step can be over without the goal being there: the game has the last word.
+    const why = ended[end - 1] ?? (own[0].goal ? missing[own[0].goal] : undefined);
+    const state = end <= at ? (why ? "short" : "done") : first <= at ? "now" : "later";
     const now = own[at - first] ?? own[0];
     const left = own.reduce((h, s, i) => h + (first + i < at ? 0 : first + i === at ? s.hours * (1 - share) : s.hours), 0);
     const from = state === "later" ? time : undefined;
@@ -43,7 +45,7 @@ function rowsOf(steps: Step[], at: number, share: number, ended: (string | null)
     const name = own[0].goal ?? own[0].name;
     const sub =
       state === "short"
-        ? (ended[end - 1] ?? "")
+        ? (why ?? "")
         : state === "done"
           ? ""
           : own[0].goal
@@ -93,7 +95,7 @@ export function InGameNow() {
   // Closed, the game works out the time away when it opens: it goes on from when it was closed.
   const began = waiting || paused ? undefined : closed ? Date.parse(doing.written) : now;
   const when = (time: number) => clock((time - now) / HOUR, now);
-  const rows = rowsOf(list.steps, at, waiting ? 0 : doing.share, waiting ? [] : (doing.ended ?? []), began);
+  const rows = rowsOf(list.steps, at, waiting ? 0 : doing.share, waiting ? [] : (doing.ended ?? []), waiting ? {} : (list.short ?? {}), began);
   const label = waiting ? "Waiting for your game to open" : paused ? "Paused in your game" : closed ? "In your game, while it's closed" : "▶ Running in your game";
   return (
     <section className="planner-card game-now" data-help="planner.inGame" aria-label="In your game">

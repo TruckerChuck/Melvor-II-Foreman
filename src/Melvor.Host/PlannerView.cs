@@ -77,6 +77,7 @@ public sealed record PlanQuantityDto(ObjectRefDto Item, double Quantity);
 /// its children. Missing: inputs the bank lacked; FromBank: what it took from the bank. Combat: the training spot a
 /// combat goal searched (enemy, loadout, XP per hour). Options: the calculator options that shape this step's rows (hunting:
 /// the trap of each trap type it uses, trapless, bait), with the goal's choices selected; null when the step has none.
+/// Task: the guild task its goal is for, and Left: what that still counted to when this was planned (a goal's own step only).
 /// </summary>
 public sealed record PlanStepDto(string GoalId, string Title, double Hours, double TotalHours, bool Reached, ObjectRefDto? Item,
     string? Skill, string? RowId, TrainSpotDto? Combat, ObjectRefDto? Enemy, double Kills, OptimizeCandidateDto? Loadout,
@@ -84,7 +85,8 @@ public sealed record PlanStepDto(string GoalId, string Title, double Hours, doub
     IReadOnlyList<PlanQuantityDto> Consumed, IReadOnlyList<PlanQuantityDto> Produced, IReadOnlyList<PlanQuantityDto> Missing,
     IReadOnlyList<PlanQuantityDto> FromBank, IReadOnlyList<string> Notes, IReadOnlyList<PlanStepDto> Children,
     IReadOnlyList<CalcOptionDto>? Options = null, IReadOnlyList<PlanQuantityDto>? Free = null, IReadOnlyList<PlanQuantityDto>? Currencies = null,
-    double Wait = 0, string? Lane = null, double Quantity = 0, IReadOnlyDictionary<string, double>? Advances = null, PlanUnlockDto? Unlock = null);
+    double Wait = 0, string? Lane = null, double Quantity = 0, IReadOnlyDictionary<string, double>? Advances = null, PlanUnlockDto? Unlock = null,
+    string? Task = null, double? Left = null);
 
 /// <summary>The level that opens a step that can't be done yet: of a skill (its calculator key; Now: the one you have), for Action (with its icon). The closest one when there are several ways.</summary>
 public sealed record PlanUnlockDto(string Skill, ObjectRefDto SkillRef, int Level, int Now, string Action, string? Icon);
@@ -120,8 +122,8 @@ public sealed record PlanTrackXpDto(string Skill, double StartXp, double XpGaine
 public sealed record PlanTrackNodeDto(string Path, string GoalId, string? Item, double Hours, IReadOnlyDictionary<string, double> Produced,
     IReadOnlyDictionary<string, double> Consumed, IReadOnlyList<PlanTrackXpDto> Xp);
 
-/// <summary>POST /api/plan/progress: a computed plan's steps and the baseline it was computed from.</summary>
-public sealed record PlanTrackRequestDto(IReadOnlyList<PlanTrackNodeDto> Nodes, PlanBaselineDto Baseline);
+/// <summary>POST /api/plan/progress: a computed plan's steps, the baseline it was computed from, and its goals (for the guild tasks among them).</summary>
+public sealed record PlanTrackRequestDto(IReadOnlyList<PlanTrackNodeDto> Nodes, PlanBaselineDto Baseline, IReadOnlyList<PlanGoalDto>? Goals = null);
 
 /// <summary>
 /// Live progress against the current save: share done (0–1) per step path that can be measured and per goal id, and
@@ -177,7 +179,10 @@ internal sealed class PlannerView(Lookups lk, SaveWatcher? save, CalcView calc, 
     {
         if (save?.Current is null || calc.State is not { } state)
             throw new InvalidOperationException("The Planner needs a save: none is loaded.");
-        var (goals, open) = MadeFirst(req.Goals.Select(ToGoal).ToList(), state);
+        var guild = new GuildNow(mastery);
+        var left = req.Goals.Select(g => Left(g, guild)).ToList();
+        var tasks = left.Where(x => x.Task is not null).DistinctBy(x => x.Goal.Id).ToDictionary(x => x.Goal.Id, x => (x.Task!, x.Count), StringComparer.Ordinal);
+        var (goals, open) = MadeFirst(left.Select(x => ToGoal(x.Goal)).ToList(), state);
         var bank = save.Bank.ToDictionary(kv => kv.Key, kv => (double)kv.Value, StringComparer.Ordinal);
         // Skilling consumables already on a toolbelt (potions) are owned stock too: rows spend them before more are made.
         var belts = save.Current.ReadToolbelts();
@@ -214,6 +219,7 @@ internal sealed class PlannerView(Lookups lk, SaveWatcher? save, CalcView calc, 
                 result = new Planner(rates, state.Xp, bank, cancel, lists, req.Overnight, req.FightSupplies, techniques).Run(planned, progress);
             }
             var dto = Dto(WithFirst(result), rates, planned, state, Key) with { UnmergedHours = plain };
+            dto = dto with { Steps = dto.Steps.Select(s => tasks.TryGetValue(s.GoalId, out var t) ? s with { Task = t.Item1, Left = t.Count } : s).ToList() };
             return new JobStatusDto<PlanResultDto>(job.Id, "done", goals.Count, goals.Count, 1, 0, true, null, dto);
         });
         return Status(job.Id)!;
@@ -310,6 +316,30 @@ internal sealed class PlannerView(Lookups lk, SaveWatcher? save, CalcView calc, 
 
     /// <summary>The guild task a goal is for: its id has it too, for those a plan kept from before 1.9.4.</summary>
     internal static string? TaskOf(PlanGoalDto g) => g.Task ?? (g.Id.StartsWith("mt:", StringComparison.Ordinal) && g.Id.IndexOf('#') is > 3 and var end ? g.Id[3..end] : null);
+
+    /// <summary>
+    /// A guild goal with what the game still wants of it, whatever it was when you added it: nothing (a line without steps) once its task is complete or its
+    /// rank is there. Task: the guild task; Count: what it still counts to.
+    /// </summary>
+    private (PlanGoalDto Goal, string? Task, double? Count) Left(PlanGoalDto g, GuildNow guild)
+    {
+        if (guild.Done(g)) return (new PlanGoalDto(g.Id, "note", Text: g.Label ?? g.GroupLabel ?? "", Group: g.Group, GroupLabel: g.GroupLabel), null, null);
+        if (g.Kind is not ("action" or "item" or "kill") || guild.Task(g) is not var (skill, task)) return (g, null, null);
+        g = g with { Task = task.Id };
+        var now = MasteryGoals(skill, task).Where(x => x.Kind != "note").ToList();
+        if (now.Count == 0)
+        {
+            var (type, _, _, item) = mastery.GoalOf(task.Id);
+            if (g is not { Kind: "action", Skill: { } key, RowId: { } id } || task.Max is not { } max || NextMath.Uncounted(type, item, i => MoneyView.SellGp(lk.Data, i)) is not { } counts
+                || calc.Table(key, new Dictionary<string, string?>())?.Rows.FirstOrDefault(r => r.Id == id) is not { } row || counts(row) is not (> 0 and var perHour)) return (g, task.Id, null);
+            double missing = Math.Max(0, max - (task.Progress ?? 0));
+            return (g with { Count = Math.Min(g.Count ?? double.MaxValue, Math.Ceiling(missing / perHour * NextMath.ActionsPerHour(row) - 1e-6)) }, task.Id, missing);
+        }
+        // Never more than the goal said: the goals before it can do part of the same task.
+        if (now.FirstOrDefault(x => x.Kind == g.Kind && x.Label == g.Label) is not { } same) return (g, task.Id, g.Count ?? g.Quantity);
+        return g.Kind == "item" ? (g with { Quantity = Math.Min(g.Quantity ?? double.MaxValue, same.Quantity ?? double.MaxValue) } is var i ? (i, task.Id, i.Quantity) : default)
+            : g with { Count = Math.Min(g.Count ?? double.MaxValue, same.Count ?? double.MaxValue) } is var a ? (a, task.Id, a.Count) : default;
+    }
 
     /// <summary>
     /// What a hunting task wants of a catch: "with bait" is planned with it, bait and all, and of catches "without failing" there have to be more, because
@@ -495,7 +525,8 @@ internal sealed class PlannerView(Lookups lk, SaveWatcher? save, CalcView calc, 
 
     /// <summary>
     /// Live progress of a computed plan (<see cref="PlanTracking"/>) against the current save's XP and bank, measured
-    /// from the plan's baseline; no planning.
+    /// from the plan's baseline; no planning. Of guild goals the game says whether they're done, both ways: all their steps are once the task is, and
+    /// a goal isn't before that, even when everything planned for it is made.
     /// </summary>
     public PlanTrackDto Track(PlanTrackRequestDto req)
     {
@@ -503,9 +534,17 @@ internal sealed class PlannerView(Lookups lk, SaveWatcher? save, CalcView calc, 
         var bank = (save?.Bank ?? []).ToDictionary(kv => kv.Key, kv => (double)kv.Value, StringComparer.Ordinal);
         var nodes = req.Nodes.Select(n => new ProgressNode(n.Path, n.GoalId, n.Item, n.Hours, n.Produced, n.Consumed,
             n.Xp.Select(x => new ProgressXp(x.Skill, x.StartXp, x.XpGained)).ToList())).ToList();
-        var r = PlanTracking.Compute(nodes, new ProgressBaseline(req.Baseline.Xp, req.Baseline.Bank), xp, bank);
-        return new PlanTrackDto(r.Nodes, r.Goals, xp);
+        var guild = new GuildNow(mastery);
+        var done = (req.Goals ?? []).Where(guild.Done).SelectMany(g => new[] { g.Id, g.Id + FirstGoal }).ToHashSet(StringComparer.Ordinal);
+        var open = (req.Goals ?? []).Where(g => !done.Contains(g.Id) && g.Kind != "note" && guild.Task(g) is not null).Select(g => g.Id).ToHashSet(StringComparer.Ordinal);
+        var r = PlanTracking.Compute(nodes, new ProgressBaseline(req.Baseline.Xp, req.Baseline.Bank), xp, bank, done);
+        var own = nodes.Where(n => open.Contains(n.GoalId) && !n.Path.Contains('/')).Select(n => n.Path).ToHashSet(StringComparer.Ordinal);
+        return new PlanTrackDto(r.Nodes.ToDictionary(n => n.Key, n => own.Contains(n.Key) ? Math.Min(n.Value, NotYet) : n.Value, StringComparer.Ordinal),
+            r.Goals.ToDictionary(g => g.Key, g => open.Contains(g.Key) ? Math.Min(g.Value, NotYet) : g.Value, StringComparer.Ordinal), xp);
     }
+
+    /// <summary>As far as a guild goal gets while the game doesn't call it done.</summary>
+    private const double NotYet = 0.99;
 
     private PlanStepDto Step(PlanStep s, Rates rates, IReadOnlyDictionary<string, IReadOnlyDictionary<string, string>>? options) => new(
         s.GoalId, s.Title, s.Hours, s.TotalHours, s.Reached, s.ItemId is null ? null : ItemRef(s.ItemId), s.Skill, s.RowId,

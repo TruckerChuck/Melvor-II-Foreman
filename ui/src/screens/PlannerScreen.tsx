@@ -104,7 +104,7 @@ export function PlannerScreen({
     hostConnected && result
       ? () =>
           nodes && result.baseline
-            ? api.planTrack(nodes, result.baseline).then((t): Partial<PlanTrack> & { xp: Record<string, number> } => withHighWater(t, plan.computedAt))
+            ? api.planTrack(nodes, result.baseline, activeGoals(plan.goals, plan.meta)).then((t): Partial<PlanTrack> & { xp: Record<string, number> } => withHighWater(t, plan.computedAt))
             : api.planProgress().then((p): Partial<PlanTrack> & { xp: Record<string, number> } => ({ xp: p.xp }))
       : null,
     `progress|${version}|${plan.computedAt ?? plan.computedVersion ?? ""}`,

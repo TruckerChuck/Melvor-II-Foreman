@@ -42,14 +42,16 @@ public static class PlanTracking
 
     private static double Clamp01(double v) => double.IsFinite(v) ? Math.Clamp(v, 0, 1) : 0;
 
+    /// <param name="done">Goals known to be done: all their steps are, whatever the bank and the XP say.</param>
     public static ProgressResult Compute(IReadOnlyList<ProgressNode> nodes, ProgressBaseline baseline,
-        IReadOnlyDictionary<string, double> xpNow, IReadOnlyDictionary<string, double> bankNow)
+        IReadOnlyDictionary<string, double> xpNow, IReadOnlyDictionary<string, double> bankNow, IReadOnlySet<string>? done = null)
     {
         // Nodes measured by their item: they make it (a planned quantity > 0).
         var byItem = nodes.Where(n => n.ItemId is { } id && n.Produced.GetValueOrDefault(id) > 1e-9).ToList();
         var f = new Dictionary<string, double>(StringComparer.Ordinal);
         foreach (var n in nodes)
-            if (XpFraction(n, xpNow) is { } x && !byItem.Contains(n)) f[n.Path] = x;
+            if (done?.Contains(n.GoalId) == true) f[n.Path] = 1;
+            else if (XpFraction(n, xpNow) is { } x && !byItem.Contains(n)) f[n.Path] = x;
         // Item attribution depends on consumers' progress, which may depend on theirs: iterate to a fixed point (the
         // chain is a few levels deep; each round can only raise a share).
         var items = byItem.Select(n => n.ItemId!).Distinct(StringComparer.Ordinal).ToList();
@@ -68,6 +70,7 @@ public static class PlanTracking
                     double planned = n.Produced[item];
                     double take = Math.Min(made, planned);
                     made -= take;
+                    if (done?.Contains(n.GoalId) == true) continue;
                     double v = Clamp01(take / planned);
                     if (!f.TryGetValue(n.Path, out var old) || Math.Abs(old - v) > 1e-9)
                     {

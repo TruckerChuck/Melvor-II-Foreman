@@ -37,8 +37,8 @@ public sealed record QueuePowerDto(bool On);
 /// </summary>
 public sealed record QueueDto(string State, bool Playing, QueueDoingDto? Doing, QueueListDto? List = null, bool CanDress = false);
 
-/// <summary>TookOff: gear a fight still to come counts on and that you no longer wear. PutsBack: the queue in the game puts it back on for that; an older one, or without all of it in the bank, leaves the fight out.</summary>
-public sealed record QueueListDto(string Title, IReadOnlyList<QueueLineDto> Steps, IReadOnlyList<string>? TookOff = null, bool PutsBack = false);
+/// <summary>TookOff: gear a fight still to come counts on and that you no longer wear. PutsBack: the queue in the game puts it back on for that; an older one, or without all of it in the bank, leaves the fight out. Short: goals it is through with that the game doesn't call done, and what they miss.</summary>
+public sealed record QueueListDto(string Title, IReadOnlyList<QueueLineDto> Steps, IReadOnlyList<string>? TookOff = null, bool PutsBack = false, IReadOnlyDictionary<string, string>? Short = null);
 
 public sealed record QueueLineDto(string Name, string? Until, double Hours, string? Goal, bool Then);
 
@@ -54,6 +54,8 @@ internal sealed class QueueView(string? gameDir, SaveWatcher? save, string folde
     /// <summary>A set with everything looked up (null in: what you wear; null out: you don't have it all).</summary>
     public Func<QueueOutfitDto?, QueueOutfitDto?>? Set { get; init; }
     public Func<IReadOnlyList<(string Id, string Name, bool Stack)>>? Gear { get; init; }
+    /// <summary>What a goal of the Planner, by its name, still misses for the game to call it done (null: nothing that's known of).</summary>
+    public Func<string, string?>? Misses { get; init; }
 
     public static string DefaultFolder =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MelvorIIForeman", "queue");
@@ -85,8 +87,15 @@ internal sealed class QueueView(string? gameDir, SaveWatcher? save, string folde
             return new QueueDto(state, playing, s is { PlanId: { } id, State: { } doing }
                 ? new QueueDoingDto(doing, s.Title ?? "", s.Text ?? "", s.At, s.Count, s.Share, s.Character, sent is null || sent.Id == id, s.Then, s.Ended, s.Written.ToUniversalTime()) : null,
                 sent is null ? null : new QueueListDto(sent.Title, sent.Steps.Select(x => new QueueLineDto(x.Name, x.Until, x.Hours, x.Goal, x.Then)).ToList(),
-                    TookOff(sent, s?.PlanId == sent.Id ? s : null), sent.Set is not null && _installer?.Installed >= new Version(1, 2, 1) && Set?.Invoke(sent.Set) is not null), state == "on" || (state == "older" && CanDress));
+                    TookOff(sent, s?.PlanId == sent.Id ? s : null), sent.Set is not null && _installer?.Installed >= new Version(1, 2, 1) && Set?.Invoke(sent.Set) is not null, s?.PlanId == sent.Id ? Short(sent, s.At) : null), state == "on" || (state == "older" && CanDress));
         }
+    }
+
+    private Dictionary<string, string>? Short(Sent sent, int at)
+    {
+        var through = sent.Steps.Take(at).Select(s => s.Goal).OfType<string>().Except(sent.Steps.Skip(at).Select(s => s.Goal).OfType<string>(), StringComparer.Ordinal)
+            .Select(g => (Goal: g, Why: Misses?.Invoke(g))).Where(x => x.Why is not null).ToDictionary(x => x.Goal, x => x.Why!, StringComparer.Ordinal);
+        return through.Count > 0 ? through : null;
     }
 
     /// <summary>What is left of the list sent last, and how far the first step of that is. Empty when there's none, or the game is done with it.</summary>

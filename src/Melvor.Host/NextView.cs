@@ -508,8 +508,7 @@ internal sealed partial class NextView(Lookups lookups, SaveWatcher? watcher, Ca
                 var (type, _, _, item) = v.mastery.GoalOf(task.Id);
                 double left = Math.Max(0, (task.Max ?? 0) - (task.Progress ?? 0));
                 RankTask<NextTaskDto> Counted(double count, Func<CalcRowDto, double> counts) => new(dto, task.Points, count, counts);
-                if (left > 0 && type == "ActionGainItemValue" && item is null) return Counted(left, r => r.Items.Where(i => i.Item.Type == "Item" && double.IsFinite(i.PerHour)).Sum(i => i.PerHour * v.Sell(i.Item.Id)));
-                if (left > 0 && type is "ArtisanPreserveItem" or "PreserveHerbloreItem" or "PreserveCookingItem") return Counted(left, r => NextMath.Keeps(r, item));
+                if (left > 0 && NextMath.Uncounted(type, item, v.Sell) is { } counts) return Counted(left, counts);
                 if (v.planner.MasteryGoals(skill, task) is [{ } g])
                 {
                     if (g.Kind == "action" && g.Skill == key)
