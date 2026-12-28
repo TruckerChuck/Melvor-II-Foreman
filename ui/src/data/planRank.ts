@@ -33,7 +33,7 @@ function rankGoals(skill: string, t: NextTask, goals: PlanGoal[]): PlanGoal[] {
   if (!t.row || !t.left) return real;
   // Counted by something no goal stands for (gold's worth of items, ingredients kept): the action that does it, as often as it takes.
   if (real.length === 0)
-    return t.times ? [{ id: newGoalId(), kind: "action", skill, rowId: t.row, rowName: t.how, count: Math.ceil(t.times - 1e-6), label: t.name }] : [];
+    return t.times ? [{ id: newGoalId(), kind: "action", skill, rowId: t.row, rowName: t.how, count: Math.ceil(t.times - 1e-6), counts: t.left, label: t.name, task: t.id }] : [];
   const [g] = real;
   const left = Math.ceil(t.left - 1e-6);
   if (real.length > 1) return real;

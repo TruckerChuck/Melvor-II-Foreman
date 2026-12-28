@@ -1,8 +1,11 @@
 import { useEffect, useState } from "react";
 import { api } from "../api/client";
 import type { GameQueueState } from "../api/types";
+import { useGameData } from "../data/GameDataContext";
+import { useFetch } from "../data/useFetch";
 import { clock } from "../lib/clock";
 import { formatHours } from "../lib/format";
+import { FoodWarning } from "./FoodWarning";
 
 /** How often it asks how the queue is doing. */
 const LOOK_MS = 5000;
@@ -77,6 +80,9 @@ export function InGameNow() {
     };
   }, []);
   const { doing, list } = queue ?? {};
+  const { version } = useGameData();
+  // Looked at again when the save or the step changes: what's in the bank then.
+  const food = useFetch(list && doing ? () => api.queueFoodLeft() : null, `queue-food-left|${version}|${list?.steps.length}|${doing?.at}|${doing?.taken}`);
   if (!queue || !(queue.state === "on" || queue.state === "older") || !doing || !list || list.steps.length === 0) return null;
   const waiting = !doing.taken;
   if (!waiting && doing.state !== "running" && doing.state !== "paused") return null;
@@ -108,6 +114,7 @@ export function InGameNow() {
           {`You took off ${list.tookOff.join(", ")} since you sent this list. ${list.putsBack ? "The queue puts it back on for the fights" : "The queue in your game leaves the fights out because of that"}. To fight in what you have on now, open Run it all in game and press Replace the list.`}
         </p>
       ) : null}
+      <FoodWarning short={food.value} />
       <ol className="game-now-list">
         {rows.map((r, i) => (
           <li key={i} className={`is-${r.state}`}>

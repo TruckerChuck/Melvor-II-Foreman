@@ -9,6 +9,42 @@ namespace Melvor.Core.Tests;
 /// <summary>The queue in the game, as far as it goes without the game: what is sent, and what is put into the game folder.</summary>
 public class GameQueueTests
 {
+    private static (QueueFood.Meal?, (string, double)?) Eats(string skill, string step, string food, double perHour, double hours, double luck = 0, bool all = false) =>
+        (new QueueFood.Meal(skill, step, food, perHour, hours, luck, all), null);
+
+    [Fact]
+    public void A_list_says_where_the_food_runs_out()
+    {
+        var bank = new Dictionary<string, long> { ["sushi"] = 817, ["glowfin"] = 100 };
+        // 387 for the first, so 430 are left for the second: 1.13 hours of it.
+        var gone = Assert.Single(QueueFood.Count([Eats("Thieving", "Herbalist", "sushi", 43, 9), Eats("Thieving", "Bandit", "sushi", 381, 3.64), Eats("Agility", "Arena", "glowfin", 10, 2)], bank));
+        Assert.Equal(("Bandit", false), (gone.At.Step, gone.Tight));
+        Assert.Equal(430 / 381.0, gone.After, 6);
+        Assert.Equal(43 * 9 + 381 * 3.64, gone.Need, 6);
+        // What the list makes of it before that counts, what it makes after doesn't.
+        Assert.Empty(QueueFood.Count([(null, ("sushi", 1000)), Eats("Thieving", "Bandit", "sushi", 381, 3.64)], bank));
+        Assert.Single(QueueFood.Count([Eats("Thieving", "Bandit", "sushi", 381, 3.64), (null, ("sushi", 1000))], bank));
+    }
+
+    [Fact]
+    public void Food_two_skills_share_is_counted_together_and_a_step_until_it_is_gone_leaves_nothing()
+    {
+        var bank = new Dictionary<string, long> { ["glowfin"] = 100 };
+        Assert.Equal("Bandit", Assert.Single(QueueFood.Count([Eats("Fights", "Slayer", "glowfin", 60, 1), Eats("Thieving", "Bandit", "glowfin", 60, 1)], bank)).At.Step);
+        Assert.Empty(QueueFood.Count([Eats("Fights", "Slayer", "glowfin", 60, 5, all: true)], bank));
+        Assert.Equal(0, Assert.Single(QueueFood.Count([Eats("Fights", "Slayer", "glowfin", 60, 1, all: true), Eats("Thieving", "Bandit", "glowfin", 60, 1)], bank)).After);
+    }
+
+    [Fact]
+    public void One_rare_drop_can_take_much_longer_than_hundreds()
+    {
+        Assert.Equal(0.6, QueueFood.Luck("gain", 1), 6);
+        Assert.InRange(QueueFood.Luck("gain", 300), 0.05, 0.06);
+        var bank = new Dictionary<string, long> { ["sushi"] = 120 };
+        Assert.True(Assert.Single(QueueFood.Count([Eats("Thieving", "Bandit", "sushi", 100, 1, QueueFood.Luck("gain", 1))], bank)).Tight);
+        Assert.Empty(QueueFood.Count([Eats("Thieving", "Bandit", "sushi", 100, 1, QueueFood.Luck("gain", 300))], bank));
+    }
+
     private static string Temp() => Directory.CreateTempSubdirectory("foreman-queue-").FullName;
 
     [Fact]
@@ -181,4 +217,16 @@ public class GameQueueTests
     [InlineData("steam_api64.dll", false)]
     [InlineData("Serilog.dll", false)]
     public void Only_the_runtime_is_copied(string file, bool copied) => Assert.Equal(copied, QueueInstaller.IsRuntime(file));
+
+    /// <summary>Plans kept from before 1.9.4 have the guild task in the goal's id only.</summary>
+    [Theory]
+    [InlineData("mt:MelvorBase:HuntingTask60#0", null, "MelvorBase:HuntingTask60")]
+    [InlineData("a1b2", "MelvorBase:HuntingTask60", "MelvorBase:HuntingTask60")]
+    [InlineData("a1b2", null, null)]
+    [InlineData("mt:#0", null, null)]
+    public void A_goal_knows_its_guild_task(string id, string? task, string? expected) =>
+        Assert.Equal(expected, PlannerView.TaskOf(new PlanGoalDto(id, "action", Task: task)));
+
+    [Fact]
+    public void Hunting_is_trapless_unless_you_pick_traps() => Assert.True(Melvor.Calc.HuntingSetup.Default is { Trapless: true, Bait: false });
 }

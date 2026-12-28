@@ -40,6 +40,16 @@ public sealed class Step
     public bool Then { get; set; }
     /// <summary>The steps that get what this one uses: when it runs out, they do a little more.</summary>
     public List<int> Needs { get; set; } = [];
+    /// <summary>The guild tasks it is for: the game says when they're done, not a count of its own.</summary>
+    public List<string> Tasks { get; set; } = [];
+    /// <summary>It is for them alone, and over as soon as they're done.</summary>
+    public bool OnlyTasks { get; set; }
+    /// <summary>So many in a row that do nothing for its guild tasks, and something is wrong (0: it can't be said).</summary>
+    public int Tries { get; set; }
+    /// <summary>For Hunting: only with the animal's bait, never without.</summary>
+    public bool Bait { get; set; }
+    /// <summary>For Hunting: the trap to use (null: trapless wherever it's unlocked, else the one you picked).</summary>
+    public string? Trap { get; set; }
 }
 
 /// <summary>Stack: something that is used up, like arrows.</summary>
@@ -95,13 +105,15 @@ public sealed class Progress
     public bool Died { get; set; }
     /// <summary>The queue put a set on in this plan, so what you wear isn't what it was made with.</summary>
     public bool Dressed { get; set; }
+    /// <summary>The animal the queue turned the bait on for: off again when that step is over.</summary>
+    public string? Baited { get; set; }
     /// <summary>What it is doing: the step at At, and on top of it what that one ran out of. The last is the one at hand.</summary>
     public List<Job> Jobs { get; set; } = [];
     /// <summary>How each step before At ended (null: reached; else why not).</summary>
     public List<string?> Ended { get; set; } = [];
     /// <summary>The save this belongs to.</summary>
     public DateTime Saved { get; set; }
-    public Progress Copy() => new() { PlanId = PlanId, Running = Running, At = At, Died = Died, Dressed = Dressed, Jobs = [.. Jobs.Select(j => j.Copy())], Ended = [.. Ended], Saved = Saved };
+    public Progress Copy() => new() { PlanId = PlanId, Running = Running, At = At, Died = Died, Dressed = Dressed, Baited = Baited, Jobs = [.. Jobs.Select(j => j.Copy())], Ended = [.. Ended], Saved = Saved };
 }
 
 /// <summary>A step being done, wholly or (Part) a little more of it for a later one.</summary>
@@ -116,6 +128,10 @@ public sealed class Job
     public int Actions { get; set; }
     /// <summary>How many actions it had done when it last ran out (-1: it never did).</summary>
     public double Stuck { get; set; } = -1;
+    /// <summary>How far each of its guild tasks was when it began; how far they got in all, and after how many actions that was.</summary>
+    public List<double> From { get; set; } = [];
+    public double Seen { get; set; }
+    public int SeenAt { get; set; }
     public Job Copy() => (Job)MemberwiseClone();
 }
 

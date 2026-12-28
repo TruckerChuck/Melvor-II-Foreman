@@ -52,7 +52,7 @@ export function gameQueues(parts: QueuePart[], checked: ReadonlyMap<string, Queu
       const before = real.slice(0, at++);
       return { ...bare(s), item: s.stop === "xp" && !s.product ? undefined : s.item, needs: before.flatMap((m, i) => (m.item && s.uses.has(m.item) ? [i] : [])) };
     }),
-    byHand: "steps" in p ? [] : byHand(p.roots, checked),
+    byHand: "steps" in p ? [] : [...byHand(p.roots, checked), ...p.goals.flatMap((g) => (g.kind === "note" && g.text && !g.text.startsWith("Task already") ? [g.text] : []))],
   }));
 }
 
@@ -62,6 +62,7 @@ export function gameQueues(parts: QueuePart[], checked: ReadonlyMap<string, Queu
  */
 function draftsOf(roots: PlanStep[], goals: PlanGoal[], checked: ReadonlyMap<string, QueueFight>): Draft[] {
   const kinds = new Map(goals.map((g) => [g.id, g.kind]));
+  const byId = new Map(goals.map((g) => [g.id, g]));
   const steps: Draft[] = [];
   /** The XP each skill starts this goal with. */
   const from = new Map<string, number>();
@@ -74,7 +75,7 @@ function draftsOf(roots: PlanStep[], goals: PlanGoal[], checked: ReadonlyMap<str
         const base = { skill: "combat", fight: "enemy" as const, row: fight.id, name: fight.name, hours: r.hours, uses: new Set<string>() };
         const n = item ? (r.produced.get(item.id)?.quantity ?? 0) : 0;
         if (n > 0 && r.mains.size === 1) steps.push({ ...base, stop: "gain", item: item.id, amount: Math.ceil(n * SPARE - 1e-6), until: `get ${count(n * SPARE)} ${item.name}` });
-        else steps.push({ ...base, stop: "actions", amount: Math.ceil(r.kills - 1e-6), until: `${count(r.kills)} kills` });
+        else steps.push({ ...base, stop: "actions", amount: Math.ceil(r.kills - 1e-6), until: `${count(r.kills)} kills`, ...forTasks(r, top, byId, r.kills) });
       }
       if (r.kind !== "action") continue;
       const own = r.steps.some((s) => top.has(s));
@@ -96,17 +97,55 @@ function draftsOf(roots: PlanStep[], goals: PlanGoal[], checked: ReadonlyMap<str
           legs[legs.length - 1] = { seg, start: last.start, actions: last.actions + seg.actions, hours: last.hours + seg.hours, xp: last.xp + xp, makes: last.makes + makes, uses: [...last.uses, ...uses], product: both(last.product, product) };
         else legs.push({ seg, actions: seg.actions, hours: seg.hours, xp, start, makes, uses, product });
       }
+      const all = legs.reduce((n, l) => n + l.actions, 0);
       legs.forEach(({ seg, actions, hours, xp, start, makes, uses, product }) => {
-        const base = { skill: seg.skill, row: seg.row.id, name: (seg.row.name ?? r.title).replace(" (no consumables)", ""), hours, xp, times: actions, start, uses: new Set(uses) };
+        const name = (seg.row.name ?? r.title).replace(" (no consumables)", "");
+        const base = { skill: seg.skill, row: seg.row.id, name: r.bait ? `${name} (with bait)` : name, hours, xp, times: actions, start, uses: new Set(uses), bait: r.bait || undefined, trap: seg.trap };
+        const tasks = trains ? {} : forTasks(r, top, byId, all);
         const last = steps[steps.length - 1];
         const on = trains && last?.stop === "xp" && last.row === base.row && last.skill === base.skill;
         if (on) steps.splice(-1, 1, { ...last, amount: seg.toXp ?? last.amount, hours: last.hours + hours, xp: (last.xp ?? 0) + xp, times: (last.times ?? 0) + actions, uses: new Set([...last.uses, ...uses]), product: both(last.product, product), until: `until level ${seg.toLevel}` });
         else if (trains && seg.toXp) steps.push({ ...base, product, stop: "xp", amount: seg.toXp, until: seg.toLevel > seg.fromLevel ? `until level ${seg.toLevel}` : `about ${count(actions)} times` });
-        else if (makes > 0) steps.push({ ...base, stop: "gain", item: items[0].id, amount: Math.ceil(makes * spare - 1e-6), until: base.name === items[0].name ? `make ${count(makes * spare)}` : `get ${count(makes * spare)} ${items[0].name}` });
-        else steps.push({ ...base, stop: "actions", amount: Math.ceil(actions * spare - 1e-6), until: `${count(actions * spare)} times` });
+        else if (makes > 0) steps.push({ ...base, stop: "gain", item: items[0].id, amount: Math.ceil(makes * spare - 1e-6), until: base.name === items[0].name ? `make ${count(makes * spare)}` : `get ${count(makes * spare)} ${items[0].name}`, ...tasks });
+        else steps.push({ ...base, stop: "actions", amount: Math.ceil(actions * spare - 1e-6), until: `${count(actions * spare)} times`, ...tasks });
       });
     }
-  return marks(byXp(steps), from);
+  return marks(lastForTask(byXp(steps)), from);
+}
+
+/** The guild task a goal is for: its id has it too, for those the plan kept from before 1.9.4. */
+const taskOf = (g: PlanGoal | undefined) => g?.task ?? /^mt:(.+)#\d+$/.exec(g?.id ?? "")?.[1];
+
+/**
+ * What a row does for guild tasks. The game says when those are done; `tries` is how many in a row can do nothing for them before something must be
+ * wrong: "without failing" counts some catches and not others, so more of those than of what always counts.
+ */
+function forTasks(r: FlatRow, top: ReadonlySet<PlanStep>, goals: ReadonlyMap<string, PlanGoal>, times: number): Partial<Draft> {
+  const tasks = new Set<string>();
+  let counts = 0;
+  let only = true;
+  for (const s of r.steps) {
+    const g = top.has(s) ? goals.get(s.goalId) : undefined;
+    const task = g && ["action", "item", "kill"].includes(g.kind) ? taskOf(g) : undefined;
+    if (!g || !task) only = false;
+    else {
+      tasks.add(task);
+      counts += g.counts ?? g.count ?? g.quantity ?? times;
+    }
+  }
+  if (tasks.size === 0) return {};
+  const some = only && r.steps.length === 1 && counts > 0 && times > counts * 1.02 && goals.get(r.steps[0].goalId)?.kind === "action" && !goals.get(r.steps[0].goalId)?.outputs;
+  return { tasks: [...tasks], onlyTasks: only, tries: Math.max(8, Math.ceil((8 * times) / Math.max(counts, 1e-6))), ...(some ? { until: `until ${count(counts)} count (about ${count(times)})` } : {}) };
+}
+
+/** A task done in several steps (first what the bank covers, or another recipe from some level on) is only waited for in the last of them. */
+function lastForTask(steps: Draft[]): Draft[] {
+  const last = new Map(steps.flatMap((s, i) => (s.tasks ?? []).map((t) => [t, i] as const)));
+  return steps.map((s, i) => {
+    if (!s.tasks) return s;
+    const mine = s.tasks.filter((t) => last.get(t) === i);
+    return mine.length ? { ...s, tasks: mine, onlyTasks: s.onlyTasks && mine.length === s.tasks.length } : { ...s, tasks: undefined, onlyTasks: undefined, tries: undefined };
+  });
 }
 
 /**

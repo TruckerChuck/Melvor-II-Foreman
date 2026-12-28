@@ -10,10 +10,13 @@ namespace Melvor.Host.GameQueue;
 /// (by index) that get what this one uses. Until: the same in words. Fight: not a skill's row but a monster ("enemy"), a "dungeon" or a Slayer
 /// master's tasks ("slayer"), whose id is Row; "actions" then counts kills, runs or tasks, and "level" is the level of the skill it Trains. Then: for
 /// when the plan is done. Set: what the queue puts on for the fight (null: it's fought in what you wear). Goal: the Planner's goal it is for, to show the list by. Area, Safe and Risky are filled in here, from <see cref="QueueFightDto"/>.
+/// Tasks: the guild tasks it is for: it goes on until the game calls them done (OnlyTasks: and no longer), unless Tries actions in a row did nothing for them.
+/// Bait, Trap: for Hunting, only with the animal's bait, and with this trap (null: trapless where it's unlocked).
 /// </summary>
 public sealed record QueueStepDto(string Skill, string Row, string Name, string Stop, double Amount, string? Item = null, string? Until = null, double Hours = 0,
     double? Makes = null, IReadOnlyList<int>? Needs = null, string? Fight = null, string? Trains = null, bool Then = false,
-    string? Area = null, IReadOnlyList<QueueNamedDto>? Safe = null, IReadOnlyList<QueueNamedDto>? Risky = null, string? Goal = null, QueueOutfitDto? Set = null);
+    string? Area = null, IReadOnlyList<QueueNamedDto>? Safe = null, IReadOnlyList<QueueNamedDto>? Risky = null, string? Goal = null, QueueOutfitDto? Set = null,
+    IReadOnlyList<string>? Tasks = null, bool OnlyTasks = false, int Tries = 0, bool Bait = false, string? Trap = null);
 
 /// <summary>What to wear in a fight: every slot you can use (Id null: nothing), the attack style and the spell.</summary>
 public sealed record QueueOutfitDto(IReadOnlyList<QueueWornDto> Gear, string? Stance, string? Spell, string? StanceName = null, string? SpellName = null);
@@ -83,6 +86,18 @@ internal sealed class QueueView(string? gameDir, SaveWatcher? save, string folde
                 ? new QueueDoingDto(doing, s.Title ?? "", s.Text ?? "", s.At, s.Count, s.Share, s.Character, sent is null || sent.Id == id, s.Then, s.Ended, s.Written.ToUniversalTime()) : null,
                 sent is null ? null : new QueueListDto(sent.Title, sent.Steps.Select(x => new QueueLineDto(x.Name, x.Until, x.Hours, x.Goal, x.Then)).ToList(),
                     TookOff(sent, s?.PlanId == sent.Id ? s : null), sent.Set is not null && _installer?.Installed >= new Version(1, 2, 1) && Set?.Invoke(sent.Set) is not null), state == "on" || (state == "older" && CanDress));
+        }
+    }
+
+    /// <summary>What is left of the list sent last, and how far the first step of that is. Empty when there's none, or the game is done with it.</summary>
+    public (IReadOnlyList<QueueStepDto> Steps, double Share) Left()
+    {
+        lock (_gate)
+        {
+            if (Read<Sent>("queue.json") is not { } sent) return ([], 0);
+            var now = Read<Status>("status.json");
+            if (now?.PlanId != sent.Id) return (sent.Steps, 0);
+            return now.State is "running" or "paused" ? (sent.Steps.Skip(now.At).ToList(), now.Share) : ([], 0);
         }
     }
 

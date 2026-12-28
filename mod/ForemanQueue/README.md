@@ -8,6 +8,10 @@ works out time away, and picks up where it was when a save is loaded.
   and then starts the queue beside it (`Boot.cs`). Turning it off deletes that file and the queue's folder.
 - **It never goes online**, and never opens the game's saves. It reads and writes only `%LOCALAPPDATA%\MelvorIIForeman\queue`.
 - **After a game update it stays out**: the game starts plain until Foreman has checked that everything the queue uses is still there.
+- **Guild tasks end when the game says so**: a step for a guild task goes on until that task is done, not for a number of actions. A step that does
+  nothing for its task many times in a row stops.
+- **Bait and traps**: a hunt "with bait" gets the bait turned on (and off again after it), and stops or goes back for more when there is none left.
+  Hunting is trapless where that is unlocked, unless the plan uses a trap.
 - **It keeps you alive**: out of food, it stops a step that hurts before the step kills you. A step that kills you is over, and so are the others
   that can hurt. A fight (`Fights.cs`) ends when the ammo is gone, when you take off gear it was checked with, or when a Slayer task comes up
   that Foreman didn't find safe. It never pays for a new task.

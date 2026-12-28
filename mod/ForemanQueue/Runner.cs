@@ -9,6 +9,7 @@ using GamesByMalcs.Melvor2.Components.Characters;
 using GamesByMalcs.Melvor2.Components.CombatAreas;
 using GamesByMalcs.Melvor2.Components.CombatFood;
 using GamesByMalcs.Melvor2.Components.Experience;
+using GamesByMalcs.Melvor2.Components.MasteryGuild;
 using GamesByMalcs.Melvor2.Components.SlayerTasks;
 using GamesByMalcs.Melvor2.Core;
 using GamesByMalcs.Melvor2.Data;
@@ -60,10 +61,15 @@ public sealed class Runner
     private int _measured, _beats;
 
     /// <summary>The step at hand in the game: its skill, what to do, and the item it is for. Food: what the skill eats, for the skills that can hurt.</summary>
-    private sealed record Live(ActionComponent Skill, SkillActions Actions, object Target, ExperienceComponent? Xp, Item? Item, FoodComponent? Food)
+    private sealed record Live(ActionComponent Skill, SkillActions Actions, object Target, ExperienceComponent? Xp, Item? Item, FoodComponent? Food, Step Step, List<ActiveMasteryGuildTask> Tasks)
     {
         public bool HasFood => Food?.SelectedFood is { } food && Food.Inventory.GetQuantity(food.Item) > 0;
         public bool On => Skill.IsStarted && Actions.IsOn(Target);
+        public bool Ready => Actions.Ready(Target, Step);
+        public string? Short => Actions.Short(Target, Step);
+        /// <summary>How far its guild tasks are: 1 for one that is done.</summary>
+        public List<double> Done => [.. Tasks.Select(t => t.IsComplete ? 1 : Math.Clamp(t.ActiveGoal?.ProgressPercent ?? t.ConditionGoal?.ProgressPercent ?? 0, 0, 0.999999))];
+        public bool AllDone => Tasks.All(t => t.IsComplete);
         public double Have => Item is not null && Skill is IInventoryWalletComponent w ? w.Inventory.GetQuantity(Item) : 0;
     }
 
@@ -223,11 +229,17 @@ public sealed class Runner
             // Other gear on: back into what the fight counts on, rather than leave it out and lose the night over a sword.
             else if (Changed(job, live)) { live.Skill.TryStop(true); Begin(); return; }
             else if (Unsafe(job, live) is { } why) { live.Skill.TryStop(true); End(why); }
+            else if (live.On && live.Short is { } gone && !Reached(job, live)) { live.Skill.TryStop(true); RanOut(job, live, gone); }
+            else if (live.On && !Reached(job, live))
+            {
+                if (!ForNothing(job, live)) return;
+                live.Skill.TryStop(true);
+                End("stopped: it doesn't count for your guild task the way it's set up");
+            }
             else if (live.On)
             {
-                if (!Reached(job, live)) return;
                 // The same thing goes on: no need to stop it and lose what's under way.
-                if (Find(Next()) is not { } next || next.Skill != live.Skill || !live.Actions.Same(next.Target, live.Target)) live.Skill.TryStop(true);
+                if (Find(Next()) is not { } next || next.Skill != live.Skill || !live.Actions.Same(next.Target, live.Target) || !next.Ready) live.Skill.TryStop(true);
                 End(null);
             }
             else if (_moved && live.Actions is Fights && !Reached(job, live) && Try(live)) { _moved = false; return; }
@@ -270,12 +282,19 @@ public sealed class Runner
             if (_live is not { } live) { End("isn't in this game version"); continue; }
             if (_now.Died && live.Food is not null) { End("skipped, because you died"); continue; }
             bool first = !job.Begun;
-            if (first) (job.Had, job.Xp, job.Actions, job.Begun) = (live.Have, live.Xp?.Xp ?? 0, 0, true);
+            if (first) (job.Had, job.Xp, job.Actions, job.Begun, job.From, job.Seen, job.SeenAt) = (live.Have, live.Xp?.Xp ?? 0, 0, true, live.Done, live.Done.Sum(), 0);
+            if (!live.Step.Bait) BaitOff();
             (_hp, _worst, _again) = (Health?.Current ?? 0, 0, 0);
             if (Reached(job, live)) { End(null); continue; }
             _moved = false;
             if (live.Actions is Fights dresser && Dress(dresser, _plan.Steps[job.Step], first) is { } naked) { End(naked); continue; }
             if (live.Actions is Fights fights && fights.Danger((Fights.Target)live.Target, _plan.Steps[job.Step], _plan) is { } why) { End(why); continue; }
+            if (live.Short is { } gone) { if (live.On) live.Skill.TryStop(true); RanOut(job, live, gone); continue; }
+            if (!live.Ready)
+            {
+                if (live.On) live.Skill.TryStop(true);
+                if (live.Actions.Prepare(live.Target, live.Step)) _now.Baited = live.Step.Row;
+            }
             if (live.On || Try(live)) { Say("running", Doing(live, job)); return; }
             if (live.Actions is Fights) { End("couldn't be started"); continue; }
             RanOut(job, live);
@@ -302,14 +321,14 @@ public sealed class Runner
     /// Out of materials: a plan counts averages, so the steps that get them do a little more, in proportion to what is left, and then this
     /// goes on. What there is least of comes first, and when that can't be had, nothing else is made for it. Not again when that got it nowhere.
     /// </summary>
-    private void RanOut(Job job, Live live)
+    private void RanOut(Job job, Live live, string why = "ran out of materials")
     {
         var step = _plan!.Steps[job.Step];
         var needs = step.Needs.Where(n => n >= 0 && n < job.Step).ToList();
         if (needs.Count == 0 || job.Actions <= job.Stuck || _now.Jobs.Count > 8)
         {
             bool nothing = live.Have <= job.Had;
-            End("ran out of materials");
+            End(why);
             // What this was for goes on with what it has, or ends: more of its other materials is no use to it.
             int wants = _now.Jobs.FindLastIndex(j => _plan.Steps[j.Step].Needs.Contains(job.Step));
             if (nothing && wants >= 0) _now.Jobs.RemoveRange(wants + 1, _now.Jobs.Count - wants - 1);
@@ -341,6 +360,7 @@ public sealed class Runner
         _now.Jobs.Clear();
         _now.Running = false;
         _after = null;
+        BaitOff();
         if (_plan is { KeepGoing: true })
             foreach (var step in Enumerable.Reverse(_plan.Steps).Where(s => s.Fight is null))
                 if (Find(step) is { } live && !Hurts(live) && (live.On || Try(live))) { (_after, _hp, _worst) = (live, Health?.Current ?? 0, 0); Say("done", $"All done. Going on with {step.Name}."); return; }
@@ -459,6 +479,14 @@ public sealed class Runner
     }
 
     /// <summary>Not something to be left with when the plan is done: it hurts, and there is no food or it has killed before.</summary>
+    /// <summary>The bait that was turned on for a step is yours again.</summary>
+    private void BaitOff()
+    {
+        if (_now.Baited is not { } row) return;
+        _now.Baited = null;
+        if (_plan?.Steps.FirstOrDefault(s => s.Bait && s.Row == row) is { } step && Find(step) is { } live) live.Actions.BaitOff(live.Target);
+    }
+
     private bool Hurts(Live live) => live.Food is not null && (_now.Died || !live.HasFood);
 
     private bool Try(Live live)
@@ -477,8 +505,27 @@ public sealed class Runner
         if (_now.Running && _live is not null) _stop = _live;
     }
 
-    /// <summary>How much of a job is done, 0 to 1.</summary>
+    /// <summary>
+    /// How much of a job is done, 0 to 1. For guild tasks the game itself says when: "10 with bait" isn't ten catches, and "without failing" can
+    /// take any number.
+    /// </summary>
     private double Share(Job job, Live live)
+    {
+        if (live.Tasks.Count == 0 || job.Part < 1) return Counted(job, live);
+        if (live.AllDone) return live.Step.OnlyTasks ? 1 : Counted(job, live);
+        return Math.Clamp(live.Step.OnlyTasks ? live.Done.Select((d, i) => job.From.ElementAtOrDefault(i) is < 1 and var from ? (d - from) / (1 - from) : 1).Min() : Counted(job, live), 0, 0.999999);
+    }
+
+    /// <summary>Its guild tasks get nothing out of it, so it would go on for ever: the wrong attack style, say.</summary>
+    private bool ForNothing(Job job, Live live)
+    {
+        if (live.Tasks.Count == 0 || live.Step.Tries <= 0 || job.Part < 1) return false;
+        double done = live.Done.Sum();
+        if (done > job.Seen + 1e-12) (job.Seen, job.SeenAt) = (done, job.Actions);
+        return job.Actions - job.SeenAt >= live.Step.Tries && (live.Step.OnlyTasks || Counted(job, live) >= 1);
+    }
+
+    private double Counted(Job job, Live live)
     {
         var step = _plan!.Steps[job.Step];
         bool trains = step.Stop is "xp" or "level";
@@ -508,10 +555,13 @@ public sealed class Runner
                 Item? item = null;
                 if (step.Item is { } id && !_game.Data.GetDataRegistryOutput<Item>().TryGetObjectById(id, out item)) return null;
                 var trains = step.Trains is { } t && _game.Entities.TryGetObjectById(t, out var trained) ? trained : entity;
-                return new Live(skill, actions, target, (trains as ILeveledEntity<ExperienceComponent>)?.Experience, item, entity.Components.Values.OfType<FoodComponent>().FirstOrDefault());
+                return new Live(skill, actions, target, (trains as ILeveledEntity<ExperienceComponent>)?.Experience, item, entity.Components.Values.OfType<FoodComponent>().FirstOrDefault(), step, Guild(step));
             }
         return null;
     }
+
+    private List<ActiveMasteryGuildTask> Guild(Step step) => step.Tasks.Count == 0 ? [] :
+        [.. _game!.Entities.GetAllObjects().SelectMany(e => e.Components.Values).OfType<MasteryGuildComponent>().SelectMany(g => g.ActiveTasks.Values).Where(t => step.Tasks.Contains(t.Task.Id))];
 
     /// <summary>One more finished: a whole item, lap or catch, the way Foreman counts them, not every step or try on the way there.</summary>
     private void OnFinished(ActionComponent skill)

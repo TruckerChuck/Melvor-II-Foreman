@@ -171,6 +171,12 @@ internal sealed class MasteryView(Lookups lk, SaveWatcher? save, EnemyView enemi
     /// What a task's goal counts ("CookRecipe", "RanchingAnimalStatistic"), the recipe it names, and whether it counts what
     /// comes out instead of the actions. Recipes of two skills and items can share an id (a teak tree to cut and one to grow).
     /// </summary>
+    /// <summary>What a hunting task wants of a catch: with bait, or on the first try. The game counts no other.</summary>
+    public (bool Bait, bool FirstTry) HuntingGoal(string? taskId) =>
+        taskId is not null && Data.Get("MasteryGuildTask", taskId) is { } task && task.Json.TryGetProperty("Goal", out var goal) && goal.ValueKind == JsonValueKind.Object
+            && Str(goal, "Type") == "MelvorBase:HuntingTrapAnimal" && goal.TryGetProperty("Data", out var d) && d.ValueKind == JsonValueKind.Object
+            ? (Bool(d, "UsingBait"), Bool(d, "WithoutFail")) : default;
+
     public (string? Type, string? Recipe, bool CountsOutput, string? Item) GoalOf(string taskId)
     {
         if (Data.Get("MasteryGuildTask", taskId) is not { } task) return default;

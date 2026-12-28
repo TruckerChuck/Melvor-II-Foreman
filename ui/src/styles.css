@@ -9630,6 +9630,8 @@ button.sync-badge:focus-visible,
 .queue-steps li > span { display: inline; }
 .queue-steps .route-time { float: right; padding-left: 12px; }
 .queue-hand { padding: 8px 10px; border-left: 3px solid var(--warn, #e0a030); background: color-mix(in srgb, var(--warn, #e0a030) 10%, transparent); }
+.queue-food { display: grid; gap: 4px; }
+.queue-food p { margin: 0; }
 .queue-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .queue-modal .queue-row .select { width: auto; max-width: 100%; }
 .queue-then { opacity: .75; }

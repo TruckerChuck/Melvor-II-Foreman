@@ -1916,7 +1916,7 @@ export interface PlanGoal {
   bestLoadout?: string[];
   /** Item goals: item → the source to get it by (a PlanSource key or "buy"), at any depth; others take the fastest. */
   sources?: Record<string, string>;
-  /** Calculator key → its options for the goal's steps (hunting: "trap:<type>", "trapless", "bait"); others use the defaults. */
+  /** Calculator key → its options for the goal's steps (hunting: "trap:<type>", "traps", "bait"); others use the defaults. */
   options?: Record<string, Record<string, string>>;
   /** Action goals: count is of the items made, not the actions (a brew makes several potions). */
   outputs?: boolean;
@@ -1942,6 +1942,10 @@ export interface PlanGoal {
   label?: string;
   group?: string;
   groupLabel?: string;
+  /** The guild task it is for. */
+  task?: string;
+  /** Of an action goal: how many have to count for that task, when not every action does (count is the actions it takes). */
+  counts?: number;
 }
 
 export interface PlanSegment {
@@ -1967,6 +1971,8 @@ export interface PlanSegment {
   kept?: number;
   /** The skill's XP when it ends (it can be part way through a level). */
   toXp?: number;
+  /** Hunting: the trap it uses (absent: trapless). */
+  trap?: string;
 }
 
 /**
@@ -2244,9 +2250,34 @@ export interface QueueStep {
   goal?: string;
   /** What the queue puts on for the fight; without it, it is fought in what you wear. */
   set?: QueueOutfit;
+  /**
+   * The guild tasks it is for: it goes on until the game calls them done (onlyTasks: and no longer), whatever the amount says, unless `tries` actions
+   * in a row did nothing for them.
+   */
+  tasks?: string[];
+  onlyTasks?: boolean;
+  tries?: number;
+  /** Hunting: only with the animal's bait, and with this trap (absent: trapless where it's unlocked). */
+  bait?: boolean;
+  trap?: string;
 }
 
 export type FightKind = "enemy" | "dungeon" | "slayer";
+
+/**
+ * Food a list runs out of. skill: what eats it when it's gone ("Fights" for combat); food missing: none is picked. need: what the whole list eats of it.
+ * step, after: where it runs out, and how many hours into that. tight: enough on average only. other: a food you have that lasts, and how many hours longer it takes with it.
+ */
+export interface QueueFood {
+  skill: string;
+  food?: ObjectRef;
+  have: number;
+  need: number;
+  step: string;
+  after: number;
+  tight: boolean;
+  other?: { food: ObjectRef; have: number; need: number; longer: number };
+}
 
 /**
  * POST /api/queue/check: whether a fight can be left to the queue. ok: you live through it with what you wear and the food you picked, without prayers

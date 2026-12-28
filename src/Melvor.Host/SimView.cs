@@ -119,7 +119,8 @@ internal sealed partial class SimView(Lookups lk, SaveWatcher? save, CombatView 
                         lvl, level >= lvl && Met(state, a),
                         traps.Select(t => new SimChoiceDto(Item(t.Id), bank?.GetValueOrDefault(t.Id))).ToList(),
                         ActionCtx.Str(j, "PreferredBait") is { } b ? Item(b) : null,
-                        j.TryGetProperty("EnableTrapless", out var et) && et.ValueKind == JsonValueKind.True,
+                        j.TryGetProperty("EnableTrapless", out var et) && et.ValueKind == JsonValueKind.True
+                            && (State is not { } now || !j.TryGetProperty("TraplessRequirements", out var tr) || now.AllMet(tr) != false),
                         Hunting.BestOwned(traps, bank)?.Id));
                 }
                 break;

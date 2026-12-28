@@ -522,8 +522,22 @@ internal sealed partial class NextView(Lookups lookups, SaveWatcher? watcher, Ca
             return Time(skill, task) is { } t ? new(dto, task.Points, Hours: t.Hours, How: t.How, Activity: t.Activity) : null;
         }
 
-        /// <summary>How much of an action goal an hour of a row does. A craft can take several steps, and some tasks count those; others count what it makes.</summary>
-        private static double PerHour(PlanGoalDto g, CalcRowDto r) =>
+        /// <summary>
+        /// How much of an action goal an hour of a row does. A craft can take several steps, and some tasks count those; others count what it makes. Of a hunt
+        /// "without failing" only catches on the first try count, and one "with bait" has its bait to get too.
+        /// </summary>
+        private double PerHour(PlanGoalDto g, CalcRowDto r)
+        {
+            double each = PerHourOf(g, r);
+            if (g.Skill != "hunting" || !(each > 0) || NextMath.Value(r, "trap") is not (> 0 and var chance)) return each;
+            var (bait, firstTry) = v.mastery.HuntingGoal(PlannerView.TaskOf(g));
+            if (firstTry) each *= chance;
+            if (!bait || lk.Data.Get("HuntingAnimal", r.Id) is not { } animal || ActionCtx.Str(animal.Json, "PreferredBait") is not { } item) return each;
+            double count = Math.Max(1, g.Count ?? 0), hours = count / each + Math.Max(0, count / chance - InBank(item)) * (UnitHours(item) ?? double.PositiveInfinity);
+            return count / hours;
+        }
+
+        private static double PerHourOf(PlanGoalDto g, CalcRowDto r) =>
             g.Outputs == true ? r.Items.Where(i => i.Item.Type == "Item" && double.IsFinite(i.PerHour)).Select(i => i.PerHour).DefaultIfEmpty(0).Max()
             : NextMath.ActionsPerHour(r) * (g.Steps == true ? Math.Max(1, NextMath.Value(r, "steps")) : 1);
 

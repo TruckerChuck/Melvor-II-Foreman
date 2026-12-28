@@ -128,6 +128,9 @@ internal static class NextMath
     public static double Keeps(CalcRowDto r, string? item) => Value(r, "kept") is > 0 and < 1 and var kept
         ? Spends(r).Where(c => item is null || c.Item == item).Sum(c => c.PerHour) * kept / (1 - kept) : 0;
 
+    /// <summary>Tries for that many successes at a chance, with some to spare for bad luck (it's nearly always enough).</summary>
+    public static double Tries(double successes, double chance) => successes / chance + 2 * Math.Sqrt(successes * (1 - chance)) / chance;
+
     /// <summary>The row that makes the most of an item in an hour (null: none can be left running).</summary>
     public static CalcRowDto? MakerOf(IEnumerable<CalcRowDto> rows, string item) => rows.Where(r => LeaveRunning(r) && Makes(r, item) > 0).MaxBy(r => Makes(r, item));
 

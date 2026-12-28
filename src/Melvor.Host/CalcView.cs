@@ -477,9 +477,11 @@ internal sealed class CalcView(Lookups lk, SaveWatcher? save)
                         traps.Select(t => new ObjectRefDto(t.Id, "Item", $"{t.DisplayName}{(bank is not null ? $" ({bank.GetValueOrDefault(t.Id):N0} in bank)" : "")}", lk.Ref("Item", t.Id).Icon)).ToList(),
                         chosen, best is null ? "Best in bank" : $"Best in bank: {best.DisplayName}"));
                 }
-                bool trapless = options.GetValueOrDefault("trapless") == "on";
+                // Trapless adds more to the chance than all but the best traps, and nothing is used up: the way to hunt wherever it is open.
+                bool trapless = options.GetValueOrDefault("traps") != "on";
                 bool bait = options.GetValueOrDefault("bait") == "on";
-                opts.Add(new CalcOptionDto("trapless", "Trapless where unlocked", [Choice("on", "Trapless where unlocked")], trapless ? "on" : null, Toggle: true, Hint: "Off: use traps"));
+                opts.Add(new CalcOptionDto("traps", "Use traps even where trapless is unlocked", [Choice("on", "Use traps even where trapless is unlocked")], trapless ? null : "on", Toggle: true,
+                    Hint: "Off: trapless wherever you've unlocked it. It catches more than most traps and uses none up."));
                 opts.Add(new CalcOptionDto("bait", "Preferred bait", [Choice("on", "Preferred bait")], bait ? "on" : null, Toggle: true, Hint: "Off: no bait"));
                 notes.Add("Surveying gives no XP and no insights in this game version: the locations' survey XP and insight chance are in the data but the game never uses them.");
                 var journal = save?.Current is { } sv ? sv.ReadHuntingJournal() : new Dictionary<string, (bool, double)>();
@@ -844,6 +846,8 @@ internal sealed class CalcView(Lookups lk, SaveWatcher? save)
         string? opt = options.GetValueOrDefault("food");
         if (opt is not null && opt != "none" && foods.All(f => f.Id != opt)) opt = null;
         string? foodId = opt == "none" ? null : opt ?? saved;
+        // Any food at all, also one without a bonus here (the queue's food check): only asked for from the inside.
+        if (options.GetValueOrDefault("eat") is { } eat) foodId = opt = eat;
 
         string Label(GameObject f)
         {

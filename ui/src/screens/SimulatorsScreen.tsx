@@ -94,7 +94,8 @@ function SkillSim({ skill, version }: { skill: string; version: string }) {
   }, [setup, actionId]);
 
   const [trap, setTrap] = useState<string>();
-  const [trapless, setTrapless] = useState(false);
+  const [traps, setTraps] = useState(false);
+  const trapless = !!action?.trapless && !traps;
   const [bait, setBait] = useState(false);
   const [toolbelt, setToolbelt] = useState<Record<string, string | null>>({});
   const [food, setFood] = useState(""); // "" = as in game, "none", or an item id
@@ -111,7 +112,7 @@ function SkillSim({ skill, version }: { skill: string; version: string }) {
   // Reset per-action choices when the action changes.
   useEffect(() => {
     setTrap(undefined);
-    setTrapless(false);
+    setTraps(false);
     setStopTarget(undefined);
     setResult(undefined);
   }, [actionId]);
@@ -164,8 +165,8 @@ function SkillSim({ skill, version }: { skill: string; version: string }) {
             />
             {action.trapless ? (
               <label className="toggle">
-                <input type="checkbox" checked={trapless} onChange={(e) => setTrapless(e.target.checked)} />
-                Trapless (if unlocked)
+                <input type="checkbox" checked={trapless} onChange={(e) => setTraps(!e.target.checked)} />
+                Trapless
               </label>
             ) : null}
             {action.bait ? (
