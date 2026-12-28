@@ -37,6 +37,8 @@ export interface FlatRow {
   enemy?: EnemyRef;
   /** The plan steps merged into this row, in plan order. */
   steps: PlanStep[];
+  /** A hunt with bait: another job than the same hunt without. */
+  bait?: boolean;
   hours: number;
   actions: number;
   kills: number;
@@ -59,21 +61,27 @@ function addAll(map: Map<string, PlanQuantity>, list: PlanQuantity[]) {
     });
 }
 
+/** A hunt that uses the animal's bait. */
+const withBait = (s: PlanStep) => s.segments.some((g) => g.skill === "hunting") && !!s.options?.some((o) => o.key === "bait" && o.selected);
+
 /** What a step does itself (not its children); null for steps that only group their children. */
 function ownKind(s: PlanStep): {
   key: string;
   kind: FlatRow["kind"];
   title: string;
   enemy?: EnemyRef;
+  bait?: boolean;
 } | null {
   if (s.segments.length) {
+    const bait = withBait(s);
     const ids = [
       ...new Set(s.segments.map((g) => `${g.skill}:${g.row.id}`)),
     ].sort();
     return {
-      key: `seg:${ids.join("+")}`,
+      key: `seg:${ids.join("+")}${bait ? ":bait" : ""}`,
       kind: "action",
-      title: [...new Set(s.segments.map((g) => g.row.name))].join(" / "),
+      title: [...new Set(s.segments.map((g) => g.row.name))].join(" / ") + (bait ? " (with bait)" : ""),
+      bait,
     };
   }
   if (s.enemy)
@@ -138,6 +146,7 @@ export function flattenSteps(roots: PlanStep[]): FlatRow[] {
         firstSeg: bank[0],
         segs: bank,
         steps: [s],
+        bait: withBait(s),
         hours,
         actions: bank.reduce((a, g) => a + g.actions, 0),
         kills: 0,
@@ -177,6 +186,7 @@ export function flattenSteps(roots: PlanStep[]): FlatRow[] {
         firstSeg: rest[0],
         segs: [],
         enemy: k.enemy,
+        bait: k.bait,
         steps: [],
         hours: 0,
         actions: 0,

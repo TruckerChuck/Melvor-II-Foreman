@@ -144,6 +144,10 @@ public static class ToolHost
         api.MapPost("/queue/check", (List<QueueFightRefDto> req) => sim.QueueFights(req));
         // What to wear for a Slayer master's tasks: what you have on against the best single set you own.
         api.MapGet("/queue/sets", (string master) => sim.QueueSets(master) is { } s ? Results.Ok(s) : Results.NotFound());
+        // Whether there's food enough for a list before it's sent, and for what is left of the one in the game.
+        var eaten = new GameQueue.QueueFood(calc, sim, watcher, lookups);
+        api.MapPost("/queue/food", (List<GameQueue.QueueStepDto> req) => eaten.Check(req));
+        api.MapGet("/queue/food", () => queue.Left() is var (left, share) ? eaten.Check(left, share) : []);
         api.MapGet("/queue/then", (double? hours) => sim.QueueThen(away, hours ?? 8));
         api.MapPost("/queue", (GameQueue.QueueSendDto req) => queue.Send(req) is { } error ? Results.BadRequest(new { error }) : Results.Ok(queue.Get()));
         // Update check against GitHub's latest release (cached; ?force=true asks again). The UI calls it only while

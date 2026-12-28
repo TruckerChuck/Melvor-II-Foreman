@@ -342,4 +342,12 @@ public class NextMathTests
     [Fact]
     public void Away_says_when_it_can_kill_you() =>
         Assert.True(NextMath.Project(_ => Row("guard", 10, risk: "deadly"), 1, 1, 0, _ => 1e9, NoBank).Deadly);
+
+    /// <summary>Ten catches at 63% are 16 tries on average, and the bait for them has to cover a run of bad luck.</summary>
+    [Theory]
+    [InlineData(10, 1, 10, 10)]
+    [InlineData(10, 0.63, 21, 23)]
+    [InlineData(1000, 0.5, 2050, 2100)]
+    public void Tries_leave_some_for_bad_luck(double successes, double chance, double from, double to) =>
+        Assert.InRange(NextMath.Tries(successes, chance), from, to);
 }

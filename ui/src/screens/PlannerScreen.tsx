@@ -1513,7 +1513,7 @@ function FightView({ step }: { step: PlanStep }) {
 
 /**
  * A step's calculator setup (hunting: trap per trap type, trapless, bait), saved on the goal for every step of that
- * skill in it; defaults as in the calculator (best trap in bank, traps, no bait).
+ * skill in it; defaults as in the calculator (trapless where it's unlocked, else the best trap in the bank; no bait). A task that wants bait always has it.
  */
 function SetupView({ step, skill }: { step: PlanStep; skill: string }) {
   const { goals } = usePlan();
@@ -1535,7 +1535,7 @@ function SetupView({ step, skill }: { step: PlanStep; skill: string }) {
       {step.options!.map((o) =>
         o.toggle ? (
           <label key={o.key} className="toggle" title={o.hint}>
-            <input type="checkbox" checked={chosen[o.key] === "on"} disabled={!goal} onChange={(e) => set(o.key, e.target.checked ? "on" : undefined)} />
+            <input type="checkbox" checked={(chosen[o.key] ?? o.selected) === "on"} disabled={!goal} onChange={(e) => set(o.key, e.target.checked ? "on" : undefined)} />
             {o.label}
           </label>
         ) : (

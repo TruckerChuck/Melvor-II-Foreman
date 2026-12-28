@@ -144,6 +144,19 @@ internal sealed partial class SimView
         };
     }
 
+    /// <summary>About how long a fight's step takes. Slayer tasks: the average of what the master gives, by your Slayer level.</summary>
+    internal double QueueHours(QueueStepDto step, QueueFightDto fight)
+    {
+        if (step.Hours > 0) return step.Hours;
+        if (step.Stop == "level" && fight.SlayerXpPerHour > 0) return Math.Max(0, ExperienceTable.XpForLevel((int)step.Amount) - (State?.Xp.GetValueOrDefault(SlayerEntity) ?? 0)) / fight.SlayerXpPerHour;
+        if (step.Stop != "actions" || fight.KillsPerHour <= 0) return 0;
+        if (fight.Kind != "slayer") return fight.RunsPerHour > 0 ? step.Amount / fight.RunsPerHour : step.Amount / fight.KillsPerHour;
+        int shortest = SlayerMix().FirstOrDefault(m => m.Master.Id == fight.Id).Master?.BaseTaskLength ?? 0;
+        return step.Amount * (shortest + 1.5 * (State?.Level(SlayerEntity) ?? 1)) / fight.KillsPerHour;
+    }
+
+    private const string SlayerEntity = "MelvorBase:Slayer";
+
     /// <summary>What to go on with when a plan is done. Dungeons only the ones you live through; masters all you unlocked, with what they'd give.</summary>
     public QueueThenDto QueueThen(AwayView away, double hours)
     {

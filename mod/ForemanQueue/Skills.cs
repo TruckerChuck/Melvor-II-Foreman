@@ -4,8 +4,10 @@ using System;
 using System.Collections;
 using System.Linq;
 using System.Reflection;
+using GamesByMalcs.Melvor2.Components;
 using GamesByMalcs.Melvor2.Components.Actions;
 using GamesByMalcs.Melvor2.Components.CraftingAction;
+using GamesByMalcs.Melvor2.Data.Items;
 using GamesByMalcs.Melvor2.Entities;
 using GamesByMalcs.Melvor2.Entities.Agility;
 using GamesByMalcs.Melvor2.Entities.Astrology;
@@ -28,6 +30,13 @@ internal abstract class SkillActions
     public abstract void Start(object target);
     public virtual bool IsOn(object target) => ReferenceEquals(Current, target);
     public virtual bool Same(object a, object b) => ReferenceEquals(a, b);
+    /// <summary>Whether what it uses (bait, a trap) is picked the way a step wants it.</summary>
+    public virtual bool Ready(object target, Step step) => true;
+    /// <summary>Picks it, like a click on its switches would. True: it turned the bait on.</summary>
+    public virtual bool Prepare(object target, Step step) => false;
+    /// <summary>What a step can't go on without and there is none of: the game would, but it wouldn't count.</summary>
+    public virtual string? Short(object target, Step step) => null;
+    public virtual void BaitOff(object target) { }
     /// <summary>
     /// Hears about each one that is finished (or no more). Not the game's ActionPerformed: that comes for every step of a craft, every try
     /// at an animal, and for each obstacle of a course but never for a lap.
@@ -118,6 +127,30 @@ internal abstract class SkillActions
             c.SelectAnimal(animal);
             c.StartTracking();
         }
+        private double Have(Item item) => c is IInventoryWalletComponent w ? w.Inventory.GetQuantity(item) : 0;
+        public override bool Ready(object t, Step s)
+        {
+            var animal = (ActiveHuntingAnimal)t;
+            return (!s.Bait || animal.UseBait) && (s.Trap is null ? animal.TraplessEnabled || !animal.Animal.EnableTrapless
+                : !animal.TraplessEnabled && animal.SelectedTrap?.Id == s.Trap);
+        }
+        public override bool Prepare(object t, Step s)
+        {
+            var animal = (ActiveHuntingAnimal)t;
+            // The game itself says no to trapless where it isn't unlocked.
+            if (s.Trap is null) { if (!animal.TraplessEnabled) animal.EnableTrapless(); }
+            else
+            {
+                if (animal.TraplessEnabled) animal.DisableTrapless();
+                if (animal.SelectedTrap?.Id != s.Trap && animal.CompatibleTraps.FirstOrDefault(i => i.Id == s.Trap) is { } trap && Have(trap) > 0) animal.SelectTrap(trap);
+            }
+            if (!s.Bait || animal.UseBait) return false;
+            animal.ToggleBaitUsage(true);
+            return animal.UseBait;
+        }
+        /// <summary>Out of bait, the game hunts on without, and "with bait" doesn't count that.</summary>
+        public override string? Short(object t, Step s) => s.Bait && ((ActiveHuntingAnimal)t).Animal.PreferredBait is { } bait && Have(bait) < 1 ? $"ran out of {bait.DisplayName}" : null;
+        public override void BaitOff(object t) { if (((ActiveHuntingAnimal)t).UseBait) ((ActiveHuntingAnimal)t).ToggleBaitUsage(false); }
     }
 
     private sealed class Astrology(AstrologyActionComponent c) : SkillActions

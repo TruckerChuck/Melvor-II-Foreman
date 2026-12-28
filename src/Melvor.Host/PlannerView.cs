@@ -9,7 +9,7 @@ namespace Melvor.Host;
 /// <summary>
 /// One goal of a plan, as the UI sends it. Kind: "level" (Skill, Target, Method fastest|xprate|chosen, Rows),
 /// "action" (Skill, RowId — or Rows, any of which counts — Count; Outputs: of the items made, Steps: of the steps completed, not the actions), "item" (Item, Quantity, UseBank; From: only what this skill gives counts, a calculator key or "combat"), "combat" (Skills, Target, XpPerHour from a training
-/// spot or null), "note" (Text). Group/GroupLabel: the Mastery Guild task the goal came from (UI grouping only).
+/// spot or null), "note" (Text). Group/GroupLabel: the Mastery Guild task the goal came from (UI grouping only). Task: that task, when it is one.
 /// </summary>
 public sealed record PlanGoalDto(string Id, string Kind, string? Skill = null, int? Target = null, string? Method = null,
     IReadOnlyList<string>? Rows = null, string? RowId = null, string? RowName = null, double? Count = null, string? Item = null,
@@ -17,7 +17,8 @@ public sealed record PlanGoalDto(string Id, string Kind, string? Skill = null, i
     string? Text = null, string? Label = null, string? Group = null, string? GroupLabel = null, IReadOnlyList<string>? BestLoadout = null,
     Dictionary<string, string>? Sources = null, Dictionary<string, Dictionary<string, string>>? Options = null,
     IReadOnlyList<string>? Enemies = null, string? Style = null, string? Stance = null, string? Measure = null, string? Technique = null,
-    int? MinHit = null, bool? Overnight = null, bool? FightSupplies = null, bool? Outputs = null, string? From = null, bool? Steps = null);
+    int? MinHit = null, bool? Overnight = null, bool? FightSupplies = null, bool? Outputs = null, string? From = null, bool? Steps = null,
+    string? Task = null);
 
 /// <summary>A way to get a step's item: key (goal "sources" value), name, skill (rows), its icon, items per hour now, usable now.</summary>
 /// HoursPerUnit: hours per item with its inputs from scratch (what the planner compares); Kind: row, enemy, shop, open, upgrade;
@@ -61,10 +62,10 @@ public sealed record PlanListsDto(IReadOnlyList<ObjectRefDto> Whitelist, IReadOn
 /// BankInputs: true when the stretch ran on the bank's own inputs, false when its inputs were got for it, null when it spends none.
 /// NoPotion: the row without the toolbelt's consumables. Makes / Uses: what the stretch makes and spends. Reason: why the plan
 /// switched to it from the stretch before (null for the first). LevelRequired: the level the row opens at.
-/// Kept: how often an action keeps its ingredients (0 to 1; Uses has that counted).
+/// Kept: how often an action keeps its ingredients (0 to 1; Uses has that counted). Trap: the trap a hunt uses (null: trapless).
 public sealed record PlanSegmentDto(string Skill, ObjectRefDto Row, int FromLevel, int ToLevel, double XpPerHour, double Hours, double Actions,
     bool? BankInputs = null, bool NoPotion = false, IReadOnlyList<PlanQuantityDto>? Makes = null, IReadOnlyList<PlanQuantityDto>? Uses = null,
-    string? Reason = null, int LevelRequired = 0, double Kept = 0, double ToXp = 0);
+    string? Reason = null, int LevelRequired = 0, double Kept = 0, double ToXp = 0, string? Trap = null);
 
 /// <summary>A skill's levels over a step (or the plan) and its XP when that started (StartXp), for live progress.</summary>
 public sealed record PlanSkillChangeDto(ObjectRefDto Skill, int FromLevel, int ToLevel, double XpGained, double StartXp);
@@ -304,13 +305,44 @@ internal sealed class PlannerView(Lookups lk, SaveWatcher? save, CalcView calc, 
 
     public bool Cancel(string id) => _job.Cancel(id);
 
-    private static PlanGoal ToGoal(PlanGoalDto g) => ToGoalKind(g) with
+    private bool IsTrap(string item) =>
+        lk.Data.Get("Item", item) is { } i && i.Json.TryGetProperty("Capabilities", out var c) && c.ValueKind == System.Text.Json.JsonValueKind.Object && c.TryGetProperty("MelvorBase:HuntingTrap", out _);
+
+    /// <summary>The guild task a goal is for: its id has it too, for those a plan kept from before 1.9.4.</summary>
+    internal static string? TaskOf(PlanGoalDto g) => g.Task ?? (g.Id.StartsWith("mt:", StringComparison.Ordinal) && g.Id.IndexOf('#') is > 3 and var end ? g.Id[3..end] : null);
+
+    /// <summary>
+    /// What a hunting task wants of a catch: "with bait" is planned with it, bait and all, and of catches "without failing" there have to be more, because
+    /// only those on the first try count.
+    /// </summary>
+    private PlanGoalDto Hunt(PlanGoalDto dto)
     {
-        Sources = g.Sources,
-        Options = g.Options?.ToDictionary(kv => kv.Key, kv => (IReadOnlyDictionary<string, string>)kv.Value, StringComparer.Ordinal),
-        Overnight = g.Overnight,
-        FightSupplies = g.FightSupplies,
-    };
+        var g = Baited(dto);
+        if (g is not { Kind: "action", Skill: "hunting" } || !mastery.HuntingGoal(TaskOf(g)).FirstTry) return g;
+        var options = g.Options?.GetValueOrDefault("hunting")?.ToDictionary(kv => kv.Key, kv => (string?)kv.Value) ?? [];
+        double chance = calc.Table("hunting", options)?.Rows.Where(r => r.Id == g.RowId || g.Rows?.Contains(r.Id) == true).Select(r => NextMath.Value(r, "trap")).DefaultIfEmpty(1).Min() ?? 1;
+        return chance is > 0 and < 1 ? g with { Count = Math.Ceiling((g.Count ?? 0) / chance) } : g;
+    }
+
+    private PlanGoalDto Baited(PlanGoalDto g)
+    {
+        if (g is not { Kind: "action", Skill: "hunting" } || !mastery.HuntingGoal(TaskOf(g)).Bait) return g;
+        var options = g.Options is null ? new Dictionary<string, Dictionary<string, string>>() : new Dictionary<string, Dictionary<string, string>>(g.Options);
+        options["hunting"] = new Dictionary<string, string>(options.GetValueOrDefault("hunting") ?? []) { ["bait"] = "on" };
+        return g with { Options = options };
+    }
+
+    private PlanGoal ToGoal(PlanGoalDto dto)
+    {
+        var g = Hunt(dto);
+        return ToGoalKind(g) with
+        {
+            Sources = g.Sources,
+            Options = g.Options?.ToDictionary(kv => kv.Key, kv => (IReadOnlyDictionary<string, string>)kv.Value, StringComparer.Ordinal),
+            Overnight = g.Overnight,
+            FightSupplies = g.FightSupplies,
+        };
+    }
 
     private static PlanGoal ToGoalKind(PlanGoalDto g) => g.Kind switch
     {
@@ -489,7 +521,7 @@ internal sealed class PlannerView(Lookups lk, SaveWatcher? save, CalcView calc, 
             o.PerHour, o.Available, o.HoursPerUnit, o.Note, SourceKind(o.Key), o.Takes is { Count: > 0 } t ? Quantities(t) : null)).ToList(),
         s.Segments.Select(x => new PlanSegmentDto(x.Skill, rates.RowRef(x.Skill, x.RowId, x.Name), x.FromLevel, x.ToLevel, x.XpPerHour, x.Hours, x.Actions,
             x.BankInputs, x.Variant == PlanRow.NoPotion, x.Gives is { Count: > 0 } g ? Quantities(g) : null, x.Costs is { Count: > 0 } c ? Quantities(c) : null,
-            x.Reason, x.LevelRequired, x.Kept, x.ToXp)).ToList(),
+            x.Reason, x.LevelRequired, x.Kept, x.ToXp, x.Skill == "hunting" ? x.Costs?.Keys.FirstOrDefault(IsTrap) : null)).ToList(),
         s.Skills.Select(Skill).ToList(), Quantities(s.Consumed), Quantities(s.Produced), Quantities(s.Missing), Quantities(s.FromBank),
         [.. s.Segments.Where(x => rates.Deadly(x.Skill, x.RowId)).Select(x => x.Name).Distinct()
                 .Select(n => $"{n} can kill you if you leave it running: its hits get past your auto-eat."), .. s.Notes],
@@ -518,7 +550,7 @@ internal sealed class PlannerView(Lookups lk, SaveWatcher? save, CalcView calc, 
 
     /// <summary>
     /// Goals for a recipe that only opens after making enough of another (a P2 potion after its P1) get that other one planned right
-    /// before them, once for all of them; Open: those recipes ("skill|row"), which the plan may then use.
+    /// before them, once for all of them, and a hunt with bait its bait; Open: those recipes ("skill|row"), which the plan may then use.
     /// </summary>
     private (List<PlanGoal> Goals, HashSet<string> Open) MadeFirst(IReadOnlyList<PlanGoal> goals, PlayerState state)
     {
@@ -543,9 +575,23 @@ internal sealed class PlannerView(Lookups lk, SaveWatcher? save, CalcView calc, 
                 if (made.Add(first.Item) && makers.Count > 0)
                     all.Add(new ActionGoal(g.Id + FirstGoal, needs[0].Skill, makers, Math.Ceiling(needs.Max(n => n.First!.Value.Count))) { Outputs = true });
             }
+            if (Baits(g) is { } baits) all.Add(new ItemGoal(g.Id + FirstGoal, baits.Bait, baits.Count, true));
             all.Add(g);
         }
         return (all, open);
+    }
+
+    /// <summary>
+    /// The bait a hunt with bait wants in the bank before it starts: each try takes one, and with bad luck there are more tries than the average. Without
+    /// any the game hunts on, but no guild task counts that.
+    /// </summary>
+    private (string Bait, double Count)? Baits(PlanGoal g)
+    {
+        if (g is not ActionGoal { Skill: "hunting", Rows: [var animal], Count: > 0 and var n } || g.Options?.GetValueOrDefault("hunting") is not { } chosen || chosen.GetValueOrDefault("bait") != "on"
+            || lk.Data.Get("HuntingAnimal", animal) is not { } a || Melvor.Calc.ActionCtx.Str(a.Json, "PreferredBait") is not { } bait
+            || calc.Table("hunting", chosen.ToDictionary(kv => kv.Key, kv => (string?)kv.Value, StringComparer.Ordinal))?.Rows.FirstOrDefault(r => r.Id == animal) is not { } row
+            || NextMath.Value(row, "trap") is not (> 0 and <= 1 and var chance)) return null;
+        return (bait, Math.Ceiling(NextMath.Tries(n, chance)));
     }
 
     /// <summary>What was planned to be made first becomes the first part of the goal it's for.</summary>
@@ -600,7 +646,7 @@ internal sealed class PlannerView(Lookups lk, SaveWatcher? save, CalcView calc, 
         {
             if (lk.Data.Get("HuntingAnimal", id) is not { } a) continue;
             if (Melvor.Calc.ActionCtx.Str(a.Json, "TrapType") is { } tt) keys.Add("trap:" + tt);
-            if (a.Json.TryGetProperty("EnableTrapless", out var et) && et.ValueKind == System.Text.Json.JsonValueKind.True) keys.Add("trapless");
+            if (a.Json.TryGetProperty("EnableTrapless", out var et) && et.ValueKind == System.Text.Json.JsonValueKind.True) keys.Add("traps");
             if (Melvor.Calc.ActionCtx.Str(a.Json, "PreferredBait") is not null) keys.Add("bait");
         }
         var list = rates.CalcOptions("hunting", chosen).Where(o => keys.Contains(o.Key)).ToList();
@@ -730,7 +776,8 @@ internal sealed class PlannerView(Lookups lk, SaveWatcher? save, CalcView calc, 
         }
         if (goals.Count == 0)
             goals.Add(new PlanGoalDto(Id(), "note", Text: task.State == "Complete" ? "Task already complete." : task.Name, Group: group, GroupLabel: groupLabel));
-        return goals;
+        // "With bait" shows in the goal's own setup.
+        return [.. goals.Select(g => Baited(g with { Task = task.Id }))];
     }
 
     /// <summary>

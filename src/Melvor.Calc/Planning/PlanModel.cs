@@ -23,7 +23,7 @@ public abstract record PlanGoal(string Id)
     public IReadOnlyDictionary<string, string>? Sources { get; init; }
 
     /// <summary>
-    /// Calculator key → its calculator options for the goal's steps (e.g. hunting: "trap:&lt;type&gt;", "trapless", "bait");
+    /// Calculator key → its calculator options for the goal's steps (e.g. hunting: "trap:&lt;type&gt;", "traps", "bait");
     /// skills not named use the calculator defaults.
     /// </summary>
     public IReadOnlyDictionary<string, IReadOnlyDictionary<string, string>>? Options { get; init; }

@@ -11,7 +11,8 @@ namespace Melvor.Calc;
 /// </summary>
 public sealed record HuntingSetup(IReadOnlyDictionary<string, string> TrapByType, bool Trapless, bool Bait)
 {
-    public static readonly HuntingSetup Default = new(new Dictionary<string, string>(), false, false);
+    /// <summary>Trapless wherever it is open (it beats most traps and costs none), the best trap you own elsewhere, no bait.</summary>
+    public static readonly HuntingSetup Default = new(new Dictionary<string, string>(), true, false);
 }
 
 public sealed record HuntingResult(

@@ -7,6 +7,7 @@ import { inSet, useMasterSets } from "../data/slayerSets";
 import { useFetch } from "../data/useFetch";
 import { useFreshPlan } from "../data/useFreshPlan";
 import { formatHours, formatNumber } from "../lib/format";
+import { FoodWarning } from "./FoodWarning";
 import { ItemIcon } from "./ItemIcon";
 import { Select } from "./Select";
 import { SetChoice } from "./SetChoice";
@@ -229,6 +230,8 @@ export function QueueDialog({ title, heading, steps: own, fight = false, listed 
   const sets = useMasterSets(after ? [after] : []);
   const canDress = !!queue?.canDress;
   const steps = own.length > 0 && !sets.looking ? [...own, ...thenSteps(then, own, options.value, (f) => (f.kind === "slayer" ? inSet(f.id, f, sets, canDress) : { fight: f }))] : [];
+  // Whether the food lasts for all of it, said before it's sent.
+  const food = useFetch(own.length > 0 ? () => api.queueFood(own) : null, `queue-food|${version}|${JSON.stringify(own.map((s) => [s.row, s.stop, s.amount, s.hours, s.set?.gear.map((g) => g.id)]))}`);
   useEffect(() => {
     let gone = false;
     const look = () =>
@@ -309,6 +312,7 @@ export function QueueDialog({ title, heading, steps: own, fight = false, listed 
             </ol>
           ) : null}
           {own.length > 0 && !fight ? <p className="live-sub">About {formatHours(hours)}{own.some((s) => s.fight === "slayer" && s.hours === 0) ? ", and the Slayer tasks" : ""}. If a step runs a little short of materials, it goes back for more.</p> : null}
+          {own.length > 0 ? <FoodWarning short={food.value} /> : null}
           {state === "older" ? <p className="live-sub">There's a newer queue for your game. This one works too: update it some time when the game is closed.</p> : null}
           {sent ? (
             <p className="queue-sent" role="status">

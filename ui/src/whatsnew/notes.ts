@@ -21,17 +21,26 @@ export interface WhatsNew {
 }
 
 export const WHATS_NEW: WhatsNew = {
-  version: "1.9.3",
-  title: "Melvor II Foreman 1.9.3",
+  version: "1.9.4",
+  title: "Melvor II Foreman 1.9.4",
   intro: "Your whole plan in one go, with Slayer and dungeons in between.",
   sections: [
     {
-      heading: "Fixed in 1.9.3",
+      heading: "New in 1.9.4",
       tone: "hotfix",
       items: [
-        "A step that says 30 times now does 30 whole ones. Before, the queue counted every step of a craft, so guild tasks fell short: 58 times made 12 Chainmail Vambraces in a test. It never counted Agility laps at all, so a course went on until its tickets were gone.",
-        "With a new list waiting, the game could get stuck on Loading Offline Progress when you opened it. That was the queue's fault, and it's fixed (1.9.2).",
-        "Update the queue in your game before you send another list: close the game, then press Update the queue in a Run in game window. Stuck on that screen right now? End the game in Task Manager, so it doesn't save over your time away.",
+        "Guild tasks end when the game says they're done. \"10 Wild Chicken with bait\" gets its bait made first and turned on, and when the bait runs out the queue makes more instead of hunting on without it. Before, it could catch 10 without bait and call that done.",
+        "\"Without failing\" tasks count on the catches that won't count, and a step that does nothing for its guild task stops instead of going on all night.",
+        "Hunting is trapless wherever you've unlocked it: it catches more than most traps and uses none up. The calculators, What next and the Planner count on it, and the queue turns it on. Prefer traps? Tick that in the Hunting calculator or on the goal.",
+        "Run in game warns you when the list needs more food than you have, for Thieving, Agility and fights, and says which food you own would last.",
+        "Close the game, press Update the queue in a Run in game window, and send your list again: the one you sent before doesn't know any of this.",
+      ],
+    },
+    {
+      heading: "Fixed in 1.9.3 and 1.9.2",
+      items: [
+        "A step that says 30 times does 30 whole ones, not 30 steps of a craft, and Agility laps are counted.",
+        "The game no longer gets stuck on Loading Offline Progress when a new list is waiting.",
       ],
     },
     {

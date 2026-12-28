@@ -42,7 +42,7 @@ internal sealed class QueueInstaller(string gameDir, byte[] queue)
     /// halfway through a tick while it worked out time away, and it then hung on that screen; before 1.2.3 "30 times" counted every step of a craft
     /// and never a lap. Those take no more lists.
     /// </summary>
-    internal static readonly Version Needed = new(1, 2, 3);
+    internal static readonly Version Needed = new(1, 2, 4);
 
     /// <summary>What the queue calls itself (Entry.Version), read without running it. 0.0 when it doesn't say.</summary>
     internal static Version VersionOf(byte[] dll)
