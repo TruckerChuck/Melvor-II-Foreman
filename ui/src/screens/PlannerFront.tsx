@@ -11,7 +11,7 @@ import { clock } from "../lib/clock";
 import { formatHours, formatNumber } from "../lib/format";
 import { rankItems } from "../lib/rankItems";
 import { indexTab, phases, rowFraction, stretches, tabRoots } from "./plannerFlat";
-import { n, planHours, qty, tabName, type LiveInfo, type TabStats } from "./plannerLogic";
+import { goalDone, n, planHours, qty, tabName, type LiveInfo, type TabStats } from "./plannerLogic";
 import { GoalDot } from "./PlannerTabs";
 import { readTicks, toggleTick } from "./plannerTicks";
 
@@ -347,7 +347,7 @@ function todos(tabs: PlanTab[], steps: Map<string, PlanStep>, live: LiveInfo | u
         uses: c.uses,
         makes: [],
         hours: 0,
-        done: mine.has(tick),
+        done: mine.has(tick) || (live?.track?.goals[c.step.goalId] ?? 0) >= 0.999,
         now: false,
       });
     }
@@ -598,7 +598,7 @@ function GoalList({ tabs, stats, steps, name }: { tabs: PlanTab[]; stats: Map<st
                   </span>
                 ) : null}
               </button>
-              <span className="plan-goal-state">{stop ? <StopNote stop={stop} tab={t} /> : s?.planned ? (s.hours > 1e-9 ? planHours(s.hours) : "ready, nothing left to do") : "working it out…"}</span>
+              <span className="plan-goal-state">{stop ? <StopNote stop={stop} tab={t} /> : s?.planned ? (goalDone(s) ? "done" : s.hours > 1e-9 ? planHours(s.hours) : "ready, nothing left to do") : "working it out…"}</span>
               <span className="plan-goal-acts">
                 <button type="button" className="btn btn--ghost btn--small" title="Mark it done and take it out of the plan" onClick={() => act(`${name(t)} marked done.`, () => setGoalMeta(t.id, { done: true }))}>
                   ✓

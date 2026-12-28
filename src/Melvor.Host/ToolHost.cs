@@ -136,7 +136,7 @@ public static class ToolHost
             o.AppVersion,
             CombatStyleOrNull(combat)));
         // The queue in the game: whether it's on, what it does; turn it on or off; send it a plan.
-        var queue = new GameQueue.QueueView(o.GameDir, watcher, o.QueueFolder ?? GameQueue.QueueView.DefaultFolder) { Fight = sim.QueueFight, Gear = sim.QueueGear, Set = sim.QueueOutfit };
+        var queue = new GameQueue.QueueView(o.GameDir, watcher, o.QueueFolder ?? GameQueue.QueueView.DefaultFolder) { Fight = sim.QueueFight, Gear = sim.QueueGear, Set = sim.QueueOutfit, Misses = mastery.RankShort };
         sim.Foods = food;
         api.MapGet("/queue", () => queue.Get());
         api.MapPost("/queue/power", (GameQueue.QueuePowerDto req) => queue.Power(req.On) is { } error ? Results.BadRequest(new { error }) : Results.Ok(queue.Get()));

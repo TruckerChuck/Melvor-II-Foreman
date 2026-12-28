@@ -417,6 +417,21 @@ public class PlannerTests
         Assert.Equal(0.5, p.Goals["b"], 6);
     }
 
+    /// <summary>A guild goal is done when the game says so: what was mined for it stays done when the bars from it are gone, and what others made is still theirs.</summary>
+    [Fact]
+    public void Progress_of_a_goal_the_game_calls_done_is_all_done()
+    {
+        var r = new Planner(new FakeRates(), Xp(), new Dictionary<string, double>()).Run([new ItemGoal("guild", "bar", 50, UseBank: false), new ItemGoal("own", "bar", 20, UseBank: false)]);
+        var nodes = PlanTracking.Nodes(r.Steps);
+        var baseline = new ProgressBaseline(Xp(), Bank());
+        var without = PlanTracking.Compute(nodes, baseline, Xp(), Bank(("bar", 10)));
+        Assert.True(without.Goals["guild"] < 1);
+        var p = PlanTracking.Compute(nodes, baseline, Xp(), Bank(("bar", 10)), new HashSet<string> { "guild" });
+        Assert.All(nodes.Where(n => n.GoalId == "guild"), n => Assert.Equal(1, p.Nodes[n.Path], 6));
+        Assert.Equal(1, p.Goals["guild"], 6);
+        Assert.True(p.Goals["own"] < 1);
+    }
+
     private const string Def = "MelvorBase:Defensive", Foc = "MelvorBase:Focused", Mag = "MelvorBase:Magic";
 
     private static CombatTarget T(string id, double need, string measure, string? style = null, string? stance = null, params string[] enemies) =>

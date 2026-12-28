@@ -150,6 +150,11 @@ export interface TabStats {
   stuck: boolean;
 }
 
+/** Everything planned for it is there, or the game calls it done. */
+export function goalDone(s: TabStats): boolean {
+  return !s.stuck && (s.fraction ?? 0) >= 0.999;
+}
+
 /** Time, progress and "doing it now" of one tab from the computed steps and the save. */
 export function tabStats(t: PlanTab, steps: Map<string, PlanStep>, live: LiveInfo | undefined): TabStats {
   let hours = 0;

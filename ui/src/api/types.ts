@@ -2055,6 +2055,9 @@ export interface PlanStep {
   advances?: Record<string, number>;
   /** Not reached: the level that would open it. */
   unlock?: PlanUnlock;
+  /** A goal's own step: the guild task the goal is for, and what that still counted to when this was planned. */
+  task?: string;
+  left?: number;
 }
 
 /** A level that opens a step that can't be done yet: of `skill` (calculator key; `now`: the one you have), for `action`. */
@@ -2357,5 +2360,7 @@ export interface GameQueueState {
     tookOff?: string[];
     /** The queue in the game puts it back on for that fight; an older one, or without all of it in the bank, leaves the fight out. */
     putsBack: boolean;
+    /** Goals it is through with that the game doesn't call done: what they miss. */
+    short?: Record<string, string>;
   };
 }

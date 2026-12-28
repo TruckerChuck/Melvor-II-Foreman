@@ -128,6 +128,14 @@ internal static class NextMath
     public static double Keeps(CalcRowDto r, string? item) => Value(r, "kept") is > 0 and < 1 and var kept
         ? Spends(r).Where(c => item is null || c.Item == item).Sum(c => c.PerHour) * kept / (1 - kept) : 0;
 
+    /// <summary>What an hour of a row adds to a guild task no goal stands for: gold's worth of items, or ingredients kept (null: another kind of task).</summary>
+    public static Func<CalcRowDto, double>? Uncounted(string? type, string? item, Func<string, double> sell) => type switch
+    {
+        "ActionGainItemValue" when item is null => r => r.Items.Where(i => i.Item.Type == "Item" && double.IsFinite(i.PerHour)).Sum(i => i.PerHour * sell(i.Item.Id)),
+        "ArtisanPreserveItem" or "PreserveHerbloreItem" or "PreserveCookingItem" => r => Keeps(r, item),
+        _ => null,
+    };
+
     /// <summary>Tries for that many successes at a chance, with some to spare for bad luck (it's nearly always enough).</summary>
     public static double Tries(double successes, double chance) => successes / chance + 2 * Math.Sqrt(successes * (1 - chance)) / chance;
 
