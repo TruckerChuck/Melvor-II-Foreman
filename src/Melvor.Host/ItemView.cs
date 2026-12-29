@@ -385,6 +385,7 @@ internal sealed class ItemView(Lookups lk, SaveWatcher? save)
             GroupOf = group ? (t, sid) => Skills.GroupOf(t, sid)?.Id : null,
             Personal = calc is null ? null : e => (AccessOf(e).Available,
                 RateOf(e) is { } r && r.Gives.GetValueOrDefault(e.TargetId) is var ph && ph > 0 ? ph : null),
+            CostOf = calc is null ? null : e => RateOf(e) is { Unlocked: true } r ? r.CostOf(e.TargetId) : null,
             OnlyAvailable = onlyAvailable && calc is not null,
         });
         var personal = calc is null ? null : Personalize(root, RateOf, AccessOf);

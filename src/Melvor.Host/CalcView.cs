@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
 using Melvor.Core.Data;
+using Melvor.Core.Index;
 using Melvor.Calc;
 using Melvor.Core.Modifiers;
 using Melvor.Core.Progress;
@@ -50,8 +51,14 @@ public sealed record CalcTableDto(
 
 public sealed record CalcSkillDto(string Key, string Name, string Icon, int Level);
 
-/// <summary>One calculator row as a way to get items: per-hour gains, and what is spent on them, with the save's modifiers (default options).</summary>
-public sealed record RateEntry(string Skill, string RowId, string Name, bool Unlocked, IReadOnlyDictionary<string, double> Gives, IReadOnlyDictionary<string, double> Takes);
+/// <summary>One calculator row as a way to get items: per-hour gains, what is spent on them and how often it is made (crafts, cooks), with the save's modifiers (default options).</summary>
+public sealed record RateEntry(string Skill, string RowId, string Name, bool Unlocked, IReadOnlyDictionary<string, double> Gives, IReadOnlyDictionary<string, double> Takes,
+    double? Crafts = null)
+{
+    /// <summary>What one of the item costs this player, or null when the row doesn't give it.</summary>
+    public PerItemCost? CostOf(string itemId) => Gives.GetValueOrDefault(itemId) is var perHour && perHour > 0
+        ? new(Crafts / perHour, Takes.ToDictionary(t => t.Key, t => t.Value / perHour, StringComparer.Ordinal)) : null;
+}
 
 /// <summary>Skill calculators fed by the synced save's modifiers, as generic tables for the UI.</summary>
 internal sealed class CalcView(Lookups lk, SaveWatcher? save)
@@ -147,7 +154,7 @@ internal sealed class CalcView(Lookups lk, SaveWatcher? save)
                     {
                         var gives = row.Items.GroupBy(i => i.Item.Id).ToDictionary(g => g.Key, g => g.Sum(x => x.PerHour), StringComparer.Ordinal);
                         var takes = row.Costs.GroupBy(i => i.Item.Id).ToDictionary(g => g.Key, g => g.Sum(x => x.PerHour), StringComparer.Ordinal);
-                        var e = new RateEntry(key, row.Id, row.Name, row.Unlocked, gives, takes);
+                        var e = new RateEntry(key, row.Id, row.Name, row.Unlocked, gives, takes, row.Values.GetValueOrDefault("crafts") is > 0 and var crafts ? crafts : null);
                         Add(book, row.Id, e);
                         if (row.Id.IndexOf('/') is var slash && slash > 0) Add(book, row.Id[(slash + 1)..], e);
                         foreach (var item in row.Items.Where(i => i.Item.Type == "Item" && i.PerHour > 0).Select(i => i.Item.Id).Distinct())
@@ -179,6 +186,9 @@ internal sealed class CalcView(Lookups lk, SaveWatcher? save)
 
     /// <summary>The player state the calculators use (null without a save), for what-ifs on it.</summary>
     public PlayerState? State => Load().State;
+
+    /// <summary>Hours an enclosure with animals in it takes to lose 1% (<see cref="Ranching.HoursPerWear"/>), with the save's modifiers.</summary>
+    public double HoursPerWear => Ranching.HoursPerWear(Load().Mods);
 
     /// <summary>Every calculator key with its skill entity.</summary>
     public static IEnumerable<(string Key, string Entity)> SkillKeys => Skills;

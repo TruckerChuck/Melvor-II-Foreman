@@ -31,9 +31,17 @@ public sealed record TreeOptions
     /// available ways, then locked ones; null keeps the data order.
     /// </summary>
     public Func<IndexEdge, (bool? Available, double? PerHour)>? Personal { get; init; }
+    /// <summary>
+    /// What one of the item costs the player along a way: how many actions, and how much of each input (what burns is spent
+    /// for nothing; what is kept or doubled spends less). Null: as the recipe says.
+    /// </summary>
+    public Func<IndexEdge, PerItemCost?>? CostOf { get; init; }
     /// <summary>Leave out ways the player can't do yet (needs <see cref="Personal"/>).</summary>
     public bool OnlyAvailable { get; init; }
 }
+
+/// <summary>What one of an item costs along a way: actions (null: as the recipe says) and inputs by id.</summary>
+public sealed record PerItemCost(double? Actions, IReadOnlyDictionary<string, double> Inputs);
 
 public sealed class TreeNode
 {
@@ -198,6 +206,12 @@ public static class AcquisitionTree
             bool once = OnceOnly.Contains(e.SourceType);
             // Fixed-output actions can't be done a fraction of a time; chance-based ones are expected values.
             double times = once ? 1 : per <= 0 ? 0 : approx ? needed / per : Math.Ceiling(needed / per - 1e-9);
+            var mine = once || per <= 0 ? null : o.CostOf?.Invoke(e);
+            if (mine?.Actions is { } each && Math.Abs(each * per - 1) > 1e-6)
+            {
+                times = needed * each;
+                approx = true;
+            }
             var node = new TreeNode
             {
                 Kind = TreeNodeKind.Action, Key = key, Type = e.SourceType, Id = e.SourceId,
@@ -215,7 +229,8 @@ public static class AcquisitionTree
             foreach (var (type, id, per1, cost) in inputs)
             {
                 // Only per-action costs scale with the number of actions.
-                double q = cost == CostKind.PerAction ? Math.Ceiling(per1 * times - 1e-9) : per1;
+                double q = cost != CostKind.PerAction ? per1
+                    : Math.Ceiling((mine is not null && mine.Inputs.TryGetValue(id, out double spent) ? needed * spent : per1 * times) - 1e-6);
                 node.Children.Add(Item(type, id, q, $"{key}/{n++}", depth + 1, cost));
             }
             return node;

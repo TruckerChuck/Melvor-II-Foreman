@@ -1288,8 +1288,8 @@ internal sealed class PlannerView(Lookups lk, SaveWatcher? save, CalcView calc, 
 
         /// <summary>
         /// The save's pastures' upkeep per hour, by kind: Food (what the animals eat), Treats (the ones given), Maintenance
-        /// (enclosure repairs: 1 % lost per hour with animals in it, repaired at 75 % for ⌈⌊build cost ÷ 1,000⌋ × 25⌉ of each
-        /// build item, at least 1; base rates, modifiers not counted) and Replacements (animals bought again when they die,
+        /// (enclosure repairs: 1 % lost at a time with animals in it, see <see cref="CalcView.HoursPerWear"/>, repaired at 75 % for
+        /// ⌈⌊build cost ÷ 1,000⌋ × 25⌉ of each build item, at least 1) and Replacements (animals bought again when they die,
         /// spread over a life).
         /// </summary>
         public Dictionary<string, Dictionary<string, double>> RanchUpkeepPerHour(IReadOnlyDictionary<string, double> xp)
@@ -1320,7 +1320,7 @@ internal sealed class PlannerView(Lookups lk, SaveWatcher? save, CalcView calc, 
                     foreach (var it in its.EnumerateArray())
                     {
                         double perRepair = Math.Max(1, Math.Ceiling(Math.Floor(Melvor.Calc.ActionCtx.Num(it, "Quantity") / 1000) * 25));
-                        Add("Maintenance", Melvor.Calc.ActionCtx.Str(it, "Item") ?? "", perRepair / 25);
+                        Add("Maintenance", Melvor.Calc.ActionCtx.Str(it, "Item") ?? "", perRepair / (25 * calc.HoursPerWear));
                     }
             }
             return kinds;

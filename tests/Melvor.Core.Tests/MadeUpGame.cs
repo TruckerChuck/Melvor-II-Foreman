@@ -65,8 +65,15 @@ internal sealed class MadeUpGame : IDisposable
         ExperienceGain = trains.Append("Hitpoints").Select(t => new { Component = new { Entity = "MelvorBase:" + t, Component = "Experience" }, ExperiencePerDamage = 0.2 }).ToArray(),
     };
 
+    private static object Upgrade(string id, string stat, double value) => new
+    {
+        Id = id, DisplayName = id,
+        Provides = new { Bonuses = new { Component = new[] { new { Stat = new { StatsType = "MelvorBase:RanchingAction", Name = stat }, LocalContext = new { Component = new { Entity = "MelvorBase:Ranching", Component = "Passive" } }, Value = value } } } },
+    };
+
     public GameData Data { get; } = new();
     public SaveWatcher Save { get; }
+    public ItemView Items { get; }
     public SimView Sim { get; }
     public FoodView Foods { get; }
     public QueueStock Stock { get; }
@@ -113,6 +120,10 @@ internal sealed class MadeUpGame : IDisposable
                 ["CookingRecipe"] = new[] { Make("Fish", "RawFish", 1, 3000), Make("Eel", "RawEel", 1, 3000), Make("Carp", "RawCarp", 1, 3000, 169) },
                 ["ArtisanRecipe"] = new[] { Make("Arrow", "Log", 20, 2000) },
                 ["WoodcuttingRecipe"] = Array.Empty<object>(),
+                // A pen loses 1% an hour; a repair at 75% takes 100 logs.
+                ["RanchingAnimal"] = new[] { new { Id = "Hen", DisplayName = "Hen", BaseExperience = 10, LifespanInterval = 360_000_000, BaseVariantInterval = 0 } },
+                ["RanchingEnclosure"] = new[] { new { Id = "Pen", DisplayName = "Pen", AnimalLimit = 4, Animals = new[] { "MelvorBase:Hen" }, Costs = new { Items = new[] { new { Item = "MelvorBase:Log", Quantity = 4000 } } } } },
+                ["ShopPurchase"] = new[] { Upgrade("SturdyPens", "EnclosureMaintenanceSkipChance", 0.25), Upgrade("SlowRot", "PercentMaintenanceInterval", 0.25) },
                 ["EntityConfig"] = new[] { Skill("Fishing", "RawFish", "RawEel", "RawCarp"), Skill("Cooking", "Fish", "Eel", "Carp"), Skill("Fletching", "Arrow") },
                 // Shell: crush it. Cloth: stab it. Ogre: one hit can kill whatever you wear.
                 ["Enemy"] = new[] { Monster("Shell", 250, 0), Monster("Cloth", 0, 250), Monster("Ogre", 100, 100, 200, 900, 900) },
@@ -131,6 +142,7 @@ internal sealed class MadeUpGame : IDisposable
         var combat = new CombatView(lk, enemies, Save);
         var calc = new CalcView(lk, Save);
         items.Calc = calc;
+        Items = items;
         Foods = new FoodView(lk, Save) { Combat = combat, Calc = calc, Items = items };
         Sim = new SimView(lk, Save, combat, enemies) { Calc = calc, Foods = Foods };
         Plans = new PlannerView(lk, Save, calc, items, Sim, new MasteryView(lk, Save, enemies), combat);
@@ -138,12 +150,13 @@ internal sealed class MadeUpGame : IDisposable
     }
 
     /// <summary>All combat levels 50, a sword on, fish picked.</summary>
-    public static MadeUpSave With(Dictionary<string, int>? bank = null, Dictionary<string, (string, int)>? stored = null, Dictionary<string, (string, int)>? worn = null, Dictionary<string, (string, int, int)>? tasks = null, int fish = 1000, string food = "Fish") => new()
+    public static MadeUpSave With(Dictionary<string, int>? bank = null, Dictionary<string, (string, int)>? stored = null, Dictionary<string, (string, int)>? worn = null, Dictionary<string, (string, int, int)>? tasks = null, int fish = 1000, string food = "Fish",
+        Dictionary<string, int>? bought = null, int hens = 0) => new()
     {
         Levels = new[] { "Attack", "Strength", "Defence", "Hitpoints", "Ranged", "Magic", "Slayer", "Fishing", "Cooking", "Fletching" }.ToDictionary(l => l, _ => 50),
         Bank = new Dictionary<string, int>(bank ?? []) { ["Fish"] = fish },
         Worn = worn ?? new() { ["Weapon"] = ("Sword", 1), ["Torso"] = ("Plate", 1) },
-        Stored = stored ?? [], Food = food, Tasks = tasks ?? [],
+        Stored = stored ?? [], Food = food, Tasks = tasks ?? [], Bought = bought ?? [], Hens = hens,
     };
 
     public void Dispose() { Save.Dispose(); Data.Dispose(); }

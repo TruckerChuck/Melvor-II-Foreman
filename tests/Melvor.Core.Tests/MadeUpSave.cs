@@ -24,6 +24,8 @@ public sealed class MadeUpSave
     /// <summary>Shop purchase → how many.</summary>
     public Dictionary<string, int> Bought { get; init; } = [];
     public List<string> Pets { get; init; } = [];
+    /// <summary>How many hens stand in a pen on the first field.</summary>
+    public int Hens { get; init; }
     /// <summary>Master → its task: monster, length, progress.</summary>
     public Dictionary<string, (string Enemy, int Length, int Progress)> Tasks { get; init; } = [];
 
@@ -99,6 +101,28 @@ public sealed class MadeUpSave
             foreach (var (purchase, quantity) in Bought) { w.Write(quantity); w.Write(Q(purchase)); }
         });
         Of("Skilling")["Pets"] = Bytes(w => { w.Write(Pets.Count); foreach (var pet in Pets) { w.Write(Q(pet)); Region(w, Bytes(r => r.Write(true))); } });
+        if (Hens > 0)
+            Of("Ranching")["Passive"] = Bytes(w =>
+            {
+                static void Queued(BinaryWriter q) { q.Write(false); q.Write(0); q.Write(0); q.Write(0L); q.Write(0); }
+                for (int t = 0; t < 4; t++) { w.Write(false); w.Write(0); w.Write(0); w.Write(0); }
+                for (int t = 0; t < 9; t++) w.Write(false);
+                w.Write(0L); w.Write(1); w.Write(Q("Field"));
+                Region(w, Bytes(l =>
+                {
+                    l.Write(true); l.Write(true); l.Write(Q("Pen"));
+                    Region(l, Bytes(e =>
+                    {
+                        Queued(e); e.Write(1.0); e.Write(Hens);
+                        for (int i = 0; i < Hens; i++)
+                        {
+                            e.Write(Q("Hen"));
+                            Region(e, Bytes(a => { a.Write(false); a.Write(1.0); a.Write(1.0); a.Write(0.9); a.Write(false); a.Write(0); a.Write(""); a.Write(0); a.Write(1000.0); a.Write(0.0); }));
+                        }
+                        e.Write(0); Queued(e); e.Write(0);
+                    }));
+                }));
+            });
         Of("Slayer")["Tasks"] = Bytes(w =>
         {
             w.Write(Tasks.Count);
