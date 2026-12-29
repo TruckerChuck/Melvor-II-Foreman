@@ -62,10 +62,28 @@ export function useMasterSets(masters: string[]): MasterSets {
   };
 }
 
-/** The fight as it will be: in the best set when that's what you picked and the queue in the game can put it on, else in what you wear. */
-export function inSet(master: string, f: QueueFight, m: MasterSets, canDress: boolean): { fight: QueueFight; set?: QueueOutfit } {
+/** A fight and what it is fought in. sets: for a master, by monster. first: the task there is now in a set of its own (set absent: what you wear). */
+export interface Dressed {
+  fight: QueueFight;
+  set?: QueueOutfit;
+  sets?: Record<string, QueueOutfit>;
+  first?: { set?: QueueOutfit; killsPerHour: number };
+}
+
+const sameSet = (a?: QueueOutfit, b?: QueueOutfit) =>
+  a === b || (!!a && !!b && a.stance === b.stance && a.spell === b.spell && a.gear.every((g) => g.id === b.gear.find((x) => x.slot === g.slot)?.id));
+
+/**
+ * A master's tasks as they will be fought. Best is each monster in what it is weak to when the queue in the game can change between two tasks (swap);
+ * else the task there is now in its own set, and after it the best single one. Worn is what you wear.
+ */
+export function inSet(master: string, f: QueueFight, m: MasterSets, can: { dress: boolean; swap: boolean }): Dressed {
   const s = m.sets.get(master);
-  return canDress && s?.best && s.bestSet && m.wear(master) === "best" ? { fight: s.best, set: s.bestSet } : { fight: f };
+  if (!can.dress || !s || m.wear(master) !== "best") return { fight: f };
+  if (can.swap && s.each && s.tasks) return { fight: s.each, sets: Object.fromEntries(s.tasks.flatMap((t) => (t.set ? [[t.enemy.id, t.set] as const] : []))) };
+  const one: Dressed = s.best && s.bestSet ? { fight: s.best, set: s.bestSet } : { fight: f };
+  const now = f.task && s.tasks?.find((t) => t.enemy.id === f.task?.id);
+  return now && one.fight.ok && !sameSet(now.set, one.set) ? { ...one, first: { set: now.set, killsPerHour: now.killsPerHour } } : one;
 }
 
 /** What changes: what goes on, and what comes off for it. */

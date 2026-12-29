@@ -29,4 +29,18 @@ public class CombatCacheTests
         Assert.NotEqual(Sig(Task("MelvorBase:Wyvern", 0)), Sig(Task("MelvorBase:Drake", 0)));
         Assert.NotEqual(Sig(), Sig(Task("MelvorBase:Wyvern", 0)));
     }
+
+    [Fact]
+    public void Other_gear_or_another_spell_is_another_fight()
+    {
+        // An iron and an adamant scimitar give no bonuses, so what is worn has to be in it by itself.
+        static string With(string weapon, string? spell = null) => CombatView.Signature(new CombatRequest(null, null, null, null, null),
+            new CombatView.Resolved(new Dictionary<string, int>(),
+                new CombatLoadout(new Dictionary<string, string> { ["MelvorBase:Weapon"] = weapon }, "MelvorBase:Slash", spell, [], null), [],
+                new ModifierSet(), new ModifierSet(), null, null, null), 0);
+
+        Assert.Equal(With("MelvorBase:IronScimitar"), With("MelvorBase:IronScimitar"));
+        Assert.NotEqual(With("MelvorBase:IronScimitar"), With("MelvorBase:AdamantScimitar"));
+        Assert.NotEqual(With("MelvorBase:WaterStaff", "MelvorBase:WaterStrike"), With("MelvorBase:WaterStaff", "MelvorBase:WaterBolt"));
+    }
 }

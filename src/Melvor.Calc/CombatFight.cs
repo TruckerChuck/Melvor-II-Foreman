@@ -174,7 +174,16 @@ public static class CombatFight
             foreach (var (k, v) in sg.Protection) protection[k] = protection.GetValueOrDefault(k) + v;
             element = sg.Element ?? element;
         }
-        return new CombatantSetup("Player", stance, levels, stats, power, protection, element, damageType, darkness, mods);
+        return new CombatantSetup("Player", stance, WithStance(levels, stDef), stats, power, protection, element, damageType, darkness, mods);
+    }
+
+    /// <summary>Your levels in a stance that adds to them.</summary>
+    private static IReadOnlyDictionary<string, int> WithStance(IReadOnlyDictionary<string, int> levels, CombatMeta.StanceDef? stance)
+    {
+        if (stance is not { LevelBonuses.Count: > 0 }) return levels;
+        var with = new Dictionary<string, int>(levels, StringComparer.Ordinal);
+        foreach (var (level, bonus) in stance.LevelBonuses) with[level] = with.GetValueOrDefault(level, 1) + bonus;
+        return with;
     }
 
     /// <summary>An item's equipment stats (in data order) and weapon damage type / first element, read once per item.</summary>

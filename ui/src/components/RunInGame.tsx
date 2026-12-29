@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { api } from "../api/client";
-import type { FightKind, GameQueueState, PlanGoal, PlanStep, QueueFight, QueueStep, QueueThen } from "../api/types";
+import type { FightKind, GameQueueState, PlanGoal, PlanStep, QueueFight, QueueOutfit, QueueShort, QueueStep, QueueThen } from "../api/types";
 import { useGameData } from "../data/GameDataContext";
-import { COUNTED, fightsIn, fightStep, gameQueue, loadThen, rowKey, saveThen, thenSteps, type Then } from "../data/gameQueue";
+import { dressing, useFightGear } from "../data/fightGear";
+import { COUNTED, fightsIn, fightSteps, gameQueue, loadStockHours, loadThen, rowKey, saveStockHours, saveThen, stocked, thenSteps, type Then } from "../data/gameQueue";
 import { inSet, useMasterSets } from "../data/slayerSets";
 import { useFetch } from "../data/useFetch";
 import { useFreshPlan } from "../data/useFreshPlan";
@@ -11,6 +12,7 @@ import { FoodWarning } from "./FoodWarning";
 import { ItemIcon } from "./ItemIcon";
 import { Select } from "./Select";
 import { SetChoice } from "./SetChoice";
+import { StockFirst } from "./StockFirst";
 
 /** What the whole Planner is called in the game. One name, so that it is known again there whatever is in it. */
 export const ALL = "Everything in my plan";
@@ -23,8 +25,8 @@ const WHY_OFF: Partial<Record<GameQueueState["state"], string>> = {
   updated: "The game was updated, so the queue turned itself off. Turning it on again checks it against the new version first.",
   old: "This version of the app needs a newer queue. Close the game, then update it.",
   other: "Another mod loader is in your game folder. Only one can start the game, so take that one out first.",
-  missing: "The game's files aren't where they should be. Check the game folder under Paths.",
-  unsupported: "The game folder wasn't found. Set it under Paths.",
+  missing: "The game's files aren't where they should be. Check the game folder under Game & save folders.",
+  unsupported: "The game folder wasn't found. Set it under Game & save folders.",
 };
 
 /** "Run in game" for a goal: what the queue will do, and turning the queue on the first time. */
@@ -53,20 +55,20 @@ function GoalDialog({ title, roots, goals, onClose }: { title: string; roots: Pl
 }
 
 function FreshGoal({ title, roots, goals, version, onClose }: { title: string; roots: PlanStep[]; goals: PlanGoal[]; version: string; onClose: () => void }) {
-  const fights = useMemo(() => [...new Set(fightsIn(roots))], [roots]);
-  const key = `queue-check|${fights.join(",")}|${version}`;
-  const checked = useFetch(fights.length ? () => api.queueCheck(fights.map((id) => ({ kind: "enemy", id }))) : null, key);
-  const waiting = fights.length > 0 && !checked.value && !checked.error;
-  const plan = useMemo(() => gameQueue(roots, goals, new Map((checked.value ?? []).map((f) => [f.id, f]))), [roots, goals, checked.value]);
+  const [queue, setQueue] = useState<GameQueueState>();
+  const needs = useMemo(() => fightsIn(roots, goals), [roots, goals]);
+  const { gear, worn, looking, error } = useFightGear(needs, queue && !!queue.canDress, version);
+  const plan = gameQueue(roots, goals, gear);
   return (
-    <QueueDialog title={title} steps={waiting ? [] : plan.steps.map((s) => ({ ...s, goal: title }))} onClose={onClose}>
-      {waiting ? <p className="live-sub">Checking the fights with the gear you're wearing…</p> : null}
-      {!waiting && plan.byHand.length > 0 ? (
+    <QueueDialog title={title} steps={looking ? [] : plan.steps.map((s) => ({ ...s, goal: title }))} worn={worn} onQueue={setQueue} onClose={onClose}>
+      {looking ? <p className="live-sub">Picking the gear for each fight from your bank…</p> : null}
+      {error ? <p className="queue-error">The gear for its fights couldn't be worked out: {error}</p> : null}
+      {!looking && plan.byHand.length > 0 ? (
         <p className="queue-hand">
           <strong>Do these yourself first:</strong> {plan.byHand.join(", ")}.
         </p>
       ) : null}
-      {!waiting && plan.steps.length === 0 ? (
+      {!looking && plan.steps.length === 0 ? (
         <p className="empty-inline">{roots.length === 0 ? "This goal is done already." : "Nothing left in this goal is something the queue can do: farming and shopping stay with you."}</p>
       ) : null}
     </QueueDialog>
@@ -97,19 +99,20 @@ function FightDialog({ kind, id, name, onClose }: { kind: FightKind; id: string;
   const check = useFetch(() => api.queueCheck([{ kind, id }]), `queue-check|${kind}|${id}|${version}`);
   const [queue, setQueue] = useState<GameQueueState>();
   const sets = useMasterSets(kind === "slayer" ? [id] : []);
-  const canDress = !!queue?.canDress;
+  const can = { dress: !!queue?.canDress, swap: !!queue?.canSwap };
   const plain = check.value?.[0];
-  const { fight, set } = plain ? (kind === "slayer" ? inSet(plain.id, plain, sets, canDress) : { fight: plain, set: undefined }) : { fight: undefined, set: undefined };
+  const dressed = plain && (kind === "slayer" ? inSet(plain.id, plain, sets, can) : { fight: plain });
+  const fight = dressed?.fight;
   const [stop, setStop] = useState<"actions" | "level" | "out">("actions");
   const [many, setMany] = useState(kind === "slayer" ? "5" : kind === "dungeon" ? "20" : "100");
   const [level, setLevel] = useState("");
   const what = COUNTED[kind];
   const amount = Math.floor(Number(stop === "level" ? level : many)) || 0;
-  const steps = !fight?.ok || sets.looking || (stop !== "out" && amount <= 0) ? [] : [fightStep(fight, name, stop, amount, set)];
+  const steps = !dressed?.fight.ok || sets.looking || (stop !== "out" && amount <= 0) ? [] : fightSteps(dressed, name, stop, amount);
   return (
     <QueueDialog title={kind === "slayer" ? `Slayer: ${name}` : name} steps={steps} fight onQueue={setQueue} onClose={onClose}>
       {!fight ? <p className="live-sub">{check.error ?? "Checking it with the gear you're wearing…"}</p> : <FightFacts fight={fight} about={ABOUT[kind]} />}
-      {plain && kind === "slayer" ? <SetChoice master={plain.id} name={name} sets={sets} canDress={canDress} /> : null}
+      {plain && kind === "slayer" ? <SetChoice master={plain.id} name={name} sets={sets} can={can} /> : null}
       {fight?.ok ? (
         <div className="queue-row">
           <span>Do</span>
@@ -205,16 +208,19 @@ function known(then: Then, options: QueueThen | undefined): Then {
 }
 
 /** The window. title: what the list is called in the game (heading: in the window, when that differs). listed: children show the steps themselves, so here only what comes when it's done. */
-export function QueueDialog({ title, heading, steps: own, fight = false, listed = false, children, onQueue, onSent, onClose }: {
+export function QueueDialog({ title, heading, steps: own, worn, fight = false, listed = false, children, onQueue, onSent, onClose }: {
   title: string;
   heading?: string;
   steps: QueueStep[];
+  /** What you wear, to say what is put on for each fight. */
+  worn?: QueueOutfit;
   fight?: boolean;
   listed?: boolean;
   children?: ReactNode;
   /** Every time the queue is looked at. */
   onQueue?: (q: GameQueueState) => void;
-  onSent?: () => void;
+  /** first: how many steps were put in front of it. */
+  onSent?: (first: number) => void;
   onClose: () => void;
 }) {
   const { version } = useGameData();
@@ -228,10 +234,20 @@ export function QueueDialog({ title, heading, steps: own, fight = false, listed 
   const then = known(picked, options.value);
   const after = then.startsWith("slayer:") ? then.slice("slayer:".length) : undefined;
   const sets = useMasterSets(after ? [after] : []);
-  const canDress = !!queue?.canDress;
-  const steps = own.length > 0 && !sets.looking ? [...own, ...thenSteps(then, own, options.value, (f) => (f.kind === "slayer" ? inSet(f.id, f, sets, canDress) : { fight: f }))] : [];
+  const can = { dress: !!queue?.canDress, swap: !!queue?.canSwap };
+  const next = own.length > 0 && !sets.looking ? thenSteps(then, own, options.value, (f) => (f.kind === "slayer" ? inSet(f.id, f, sets, can) : { fight: f })) : [];
+  // Food, arrows and runes that run out are made before anything else, also for a fight it goes on with.
+  const [stockHours, setStockHours] = useState(loadStockHours);
+  const fights = [...own, ...next].filter((s) => s.fight).map((s) => ({ ...s, then: undefined }));
+  const asked = JSON.stringify([...own, ...next].map((s) => [s.row, s.stop, s.amount, s.hours, s.set?.gear.map((g) => g.id), s.sets && Object.values(s.sets).map((x) => x.gear.map((g) => g.id))]));
+  const stock = useFetch(fights.length > 0 ? () => api.queueStock(fights, Math.max(0, stockHours)) : null, `queue-stock|${version}|${Math.max(0, stockHours)}|${asked}`);
+  const canStock = (s: QueueShort) => !s.worn || can.swap;
+  const stocking = fights.length > 0 && stock.loading;
+  const { steps, first, byHand } = stocked([...own, ...next], stockHours >= 0 && fights.length > 0 ? stock.value : undefined, canStock, can.swap);
+  const todo = steps.filter((s) => !s.then);
+  const gear = dressing(steps, worn);
   // Whether the food lasts for all of it, said before it's sent.
-  const food = useFetch(own.length > 0 ? () => api.queueFood(own) : null, `queue-food|${version}|${JSON.stringify(own.map((s) => [s.row, s.stop, s.amount, s.hours, s.set?.gear.map((g) => g.id)]))}`);
+  const food = useFetch(own.length > 0 && !stocking ? () => api.queueFood(todo) : null, `queue-food|${version}|${asked}|${stocking ? "" : todo.slice(0, first).map((s) => `${s.row}${s.amount}`).join(",")}`);
   useEffect(() => {
     let gone = false;
     const look = () =>
@@ -263,7 +279,7 @@ export function QueueDialog({ title, heading, steps: own, fight = false, listed 
   const state = queue?.state;
   const on = state === "on" || state === "older";
   const canTurnOn = state === "off" || state === "updated" || state === "old";
-  const hours = own.reduce((h, s) => h + s.hours, 0);
+  const hours = todo.reduce((h, s) => h + s.hours, 0);
   const there = inGame(queue, title);
   // What's in the game already doesn't have to be sent: only to change it.
   const replaces = sent || there === "running" || there === "paused";
@@ -298,20 +314,22 @@ export function QueueDialog({ title, heading, steps: own, fight = false, listed 
           {own.length > 0 ? (
             <ThenPicker then={then} options={options.value} error={options.error} fight={fight} onPick={(t) => (setPicked(t), saveThen(t), setSent(false))} />
           ) : null}
-          {own.length > 0 && after ? <SetChoice master={after} name={options.value?.slayer.find((f) => f.id === after)?.name ?? "this master"} sets={sets} canDress={canDress} /> : null}
+          {own.length > 0 && after ? <SetChoice master={after} name={options.value?.slayer.find((f) => f.id === after)?.name ?? "this master"} sets={sets} can={can} /> : null}
+          {stocking ? <p className="live-sub">Checking whether your food, arrows and runes last…</p> : own.length > 0 ? <StockFirst stock={stock.value} hours={stockHours} can={canStock} byHand={byHand} onHours={(h) => (setStockHours(h), saveStockHours(h), setSent(false))} /> : null}
           {steps.length > 0 ? (
             <ol className={listed ? "queue-steps queue-steps--then" : "queue-steps"}>
-              {(listed ? steps.filter((s) => s.then) : steps).map((s, i) => (
+              {(listed ? steps.filter((s, i) => s.then || i < first) : steps).map((s, i) => (
                 <li key={i} className={s.then ? "queue-then" : undefined}>
                   <span>
                     {s.name} <span className="live-sub">{s.until}</span>
+                    {!listed && gear[i] ? <span className="live-sub queue-gear"> ({gear[i]})</span> : null}
                   </span>
                   {s.hours > 0 ? <span className="route-time">{formatHours(s.hours)}</span> : null}
                 </li>
               ))}
             </ol>
           ) : null}
-          {own.length > 0 && !fight ? <p className="live-sub">About {formatHours(hours)}{own.some((s) => s.fight === "slayer" && s.hours === 0) ? ", and the Slayer tasks" : ""}. If a step runs a little short of materials, it goes back for more.</p> : null}
+          {own.length > 0 && !fight ? <p className="live-sub">About {formatHours(hours)}{own.some((s) => s.fight === "slayer" && s.hours === 0) ? ", and the Slayer tasks" : ""}.{own.some((s) => s.fight) ? " Fights are counted without prayers and potions, so the Planner's own time can be a little off from this." : ""} If a step runs a little short of materials, it goes back for more.</p> : null}
           {own.length > 0 ? <FoodWarning short={food.value} /> : null}
           {state === "older" ? <p className="live-sub">There's a newer queue for your game. This one works too: update it some time when the game is closed.</p> : null}
           {sent ? (
@@ -346,8 +364,8 @@ export function QueueDialog({ title, heading, steps: own, fight = false, listed 
               type="button"
               className={replaces ? "btn" : "btn btn--primary"}
               title={replaces ? "Only needed to change it: sends this list in place of the one in the game" : undefined}
-              disabled={busy || steps.length === 0 || (!options.value && !options.error)}
-              onClick={() => act(() => api.gameQueueSend({ title, steps, keepGoing: true }), () => (setSent(true), onSent?.()))}
+              disabled={busy || stocking || steps.length === 0 || (!options.value && !options.error)}
+              onClick={() => act(() => api.gameQueueSend({ title, steps, keepGoing: true }), () => (setSent(true), onSent?.(first)))}
             >
               {replaces ? "Replace the list" : "Start in game"}
             </button>

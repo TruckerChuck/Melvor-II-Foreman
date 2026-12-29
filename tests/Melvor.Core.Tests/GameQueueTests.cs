@@ -107,7 +107,7 @@ public class GameQueueTests
             ["Master"] = new("slayer", "MelvorBase:Master", "Master", null, true, null, Foes: [Foe("Bee", true), Foe("Dragon", false)]),
             ["Drake"] = new("enemy", "MelvorBase:Drake", "Drake", null, false, "It can kill you", Area: "MelvorBase:Pass"),
         };
-        var view = new QueueView(null, null, folder) { Fight = (kind, id, _) => fights.GetValueOrDefault(id) is { } f && f.Kind == kind ? f : null, Gear = () => [("MelvorBase:Bow", "Bow", false), ("MelvorBase:Arrows", "Arrows", true)] };
+        var view = new QueueView(null, null, folder) { Fight = (kind, id, _, _) => fights.GetValueOrDefault(id) is { } f && f.Kind == kind ? f : null, Gear = () => [("MelvorBase:Bow", "Bow", false), ("MelvorBase:Arrows", "Arrows", true)] };
         QueueStepDto Step(string kind, string row, string stop = "actions", double amount = 3) => new("combat", row, row, stop, amount, Fight: kind, Safe: [new("MelvorBase:Dragon", "Dragon")]);
         Assert.Contains("It can kill you", view.Send(new QueueSendDto("x", [Step("enemy", "Drake")])));
         Assert.NotNull(view.Send(new QueueSendDto("x", [Step("dungeon", "Nowhere")])));
@@ -132,7 +132,7 @@ public class GameQueueTests
         string folder = Temp();
         var view = new QueueView(null, null, folder)
         {
-            Fight = (kind, id, set) => new("slayer", "MelvorBase:Master", "Master", null, true, null, Foes: [Foe("Bee", true)]),
+            Fight = (kind, id, set, _) => new("slayer", "MelvorBase:Master", "Master", null, true, null, Foes: [Foe("Bee", true)]),
             Set = asked => asked ?? new QueueOutfitDto([], null, null),
         };
         var set = new QueueOutfitDto([new QueueWornDto("MelvorBase:Weapon", "MelvorBase:Scimitar")], "MelvorBase:Slash", null);
@@ -150,7 +150,7 @@ public class GameQueueTests
     {
         string folder = Temp();
         List<(string, string, bool)> worn = [("MelvorBase:Sword", "Sword", false), ("MelvorBase:Arrows", "Arrows", true)];
-        var view = new QueueView(null, null, folder) { Fight = (kind, id, _) => new("slayer", "MelvorBase:Master", "Master", null, true, null, Foes: [Foe("Bee", true)]), Gear = () => worn, Set = asked => asked ?? new QueueOutfitDto([], null, null) };
+        var view = new QueueView(null, null, folder) { Fight = (kind, id, _, _) => new("slayer", "MelvorBase:Master", "Master", null, true, null, Foes: [Foe("Bee", true)]), Gear = () => worn, Set = asked => asked ?? new QueueOutfitDto([], null, null) };
         Assert.Null(view.Send(new QueueSendDto("x", [new QueueStepDto("fishing", "MelvorBase:Shrimp", "Shrimp", "actions", 5), new QueueStepDto("combat", "MelvorBase:Master", "Master", "actions", 3, Fight: "slayer")])));
         Assert.Null(view.Get().List!.TookOff);
         // Arrows run out; a sword doesn't.

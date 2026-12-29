@@ -16,11 +16,14 @@ public sealed record QueueFoeDto(ObjectRefDto Enemy, int CombatLevel, bool Ok, s
 /// Whether a fight can be left to the queue: Ok when you live through it with the gear you wear and the food you picked, without prayers and
 /// potions (those run out), else Why not. Rates are per hour (GpPerHour: with what the drops sell for). MaxHit: the hardest hit, EatsAt: the HP
 /// the game eats at. LastsHours: how long until OutOf, the food or the ammo, is gone (null: it isn't used up). Foes: for a master, what it can give,
-/// and Task what it gives now.
+/// and Task what it gives now. Uses: everything it uses up, by the hour.
 /// </summary>
 public sealed record QueueFightDto(string Kind, string Id, string Name, string? Icon, bool Ok, string? Why, double KillsPerHour = 0, double RunsPerHour = 0,
     double XpPerHour = 0, double SlayerXpPerHour = 0, double GpPerHour = 0, int MaxHit = 0, int EatsAt = 0, double? LastsHours = null, ObjectRefDto? OutOf = null, double FoodPerHour = 0,
-    IReadOnlyList<QueueFoeDto>? Foes = null, string? Area = null, ObjectRefDto? Task = null, int TaskLeft = 0);
+    IReadOnlyList<QueueFoeDto>? Foes = null, string? Area = null, ObjectRefDto? Task = null, int TaskLeft = 0, IReadOnlyList<QueueUseDto>? Uses = null);
+
+/// <summary>Something a fight uses up (food, arrows, runes), an hour, and how many there are for it.</summary>
+public sealed record QueueUseDto(ObjectRefDto Item, double PerHour, double Have);
 
 /// <summary>What a plan can go on with when it's done: what makes the most gold over Hours, the masters you unlocked, and the dungeons you live through.</summary>
 public sealed record QueueThenDto(double Hours, IReadOnlyList<AwayRowDto> Money, IReadOnlyList<QueueFightDto> Slayer, IReadOnlyList<QueueFightDto> Dungeons);
@@ -71,12 +74,15 @@ internal sealed partial class SimView
     public IReadOnlyList<QueueFightDto> QueueFights(IReadOnlyList<QueueFightRefDto> asked) => asked.Take(200).Select(f => QueueFight(f.Kind, f.Id, null)).OfType<QueueFightDto>().ToList();
 
     /// <summary>Null: there is no such fight.</summary>
-    public QueueFightDto? QueueFight(string kind, string id, QueueOutfitDto? set)
+    public QueueFightDto? QueueFight(string kind, string id, QueueOutfitDto? set) => QueueFight(kind, id, set, null);
+
+    /// <summary>sets: for a master, what each of its monsters is fought in (one that isn't in it: set).</summary>
+    public QueueFightDto? QueueFight(string kind, string id, QueueOutfitDto? set, IReadOnlyDictionary<string, QueueOutfitDto>? sets)
     {
         id = GameData.Qualify("MelvorBase", id);
         return kind switch
         {
-            "slayer" => SlayerMix().FirstOrDefault(m => m.Master.Id == id) is { Master: not null } mix ? QueueMaster(mix, set) : null,
+            "slayer" => SlayerMix().FirstOrDefault(m => m.Master.Id == id) is { Master: not null } mix ? QueueMaster(mix, set, sets) : null,
             "dungeon" => Data.Get("Dungeon", id) is { } d ? QueueOne(kind, d, d, Unlocked(State, d), set) : null,
             "enemy" => Data.Get("Enemy", id) is { } e && FightArea(State, id) is { } area ? QueueOne(kind, e, area, Unlocked(State, area) && Meets(e), set) : null,
             _ => null,
@@ -86,36 +92,42 @@ internal sealed partial class SimView
     private bool Meets(GameObject enemy) =>
         State is not { } state || !enemy.Json.TryGetProperty("Requirements", out var rq) || rq.ValueKind != System.Text.Json.JsonValueKind.Array || state.AllMet(rq) != false;
 
-    private QueueFightDto QueueOne(string kind, GameObject target, GameObject area, bool open, QueueOutfitDto? set = null)
+    private QueueFightDto QueueOne(string kind, GameObject target, GameObject area, bool open, QueueOutfitDto? set = null, bool onTask = false)
     {
-        var with = Bare(false, set);
+        var with = Bare(onTask, set);
         int eats = combat.EatsAt(with);
-        var fight = open ? Tried(target, area, false, with) : null;
+        var fight = open ? Tried(target, area, onTask, with) : null;
         string? why = !open ? "You haven't unlocked it" : Danger(fight, with, eats);
         string? icon = kind == "dungeon" ? DungeonEnemies(target).LastOrDefault()?.Icon ?? target.Icon : target.Icon;
         var dto = new QueueFightDto(kind, target.Id, target.DisplayName ?? target.Id, icon, why is null, why, EatsAt: eats, Area: kind == "enemy" ? area.Id : null);
         return fight is null ? dto : Rates(dto, [(fight, 1)], with, set is not null);
     }
 
-    private QueueFightDto QueueMaster((SlayerMaster Master, List<(GameObject Enemy, GameObject Area, string? Locked)> Enemies, List<string> Blocked) mix, QueueOutfitDto? set)
+    private QueueFightDto QueueMaster((SlayerMaster Master, List<(GameObject Enemy, GameObject Area, string? Locked)> Enemies, List<string> Blocked) mix, QueueOutfitDto? set,
+        IReadOnlyDictionary<string, QueueOutfitDto>? sets = null)
     {
         var with = Bare(true, set);
         int eats = combat.EatsAt(with);
+        // Each monster in its own set, where it has one.
+        var own = mix.Enemies.Select(e => sets?.GetValueOrDefault(e.Enemy.Id) is { } its ? Bare(true, its) : with).ToList();
         var tried = new CombatView.LiveFight?[mix.Enemies.Count];
-        Parallel.For(0, tried.Length, i => { if (mix.Enemies[i].Locked is null) tried[i] = Tried(mix.Enemies[i].Enemy, mix.Enemies[i].Area, true, with); });
-        var foes = mix.Enemies.Select((e, i) => new QueueFoeDto(lk.Ref("Enemy", e.Enemy.Id) with { Icon = e.Enemy.Icon }, enemies.CombatLevel(e.Enemy),
-            (e.Locked ?? Danger(tried[i], with, eats)) is null, e.Locked is { } l ? char.ToUpperInvariant(l[0]) + l[1..] : Danger(tried[i], with, eats))).ToList();
+        Parallel.For(0, tried.Length, i => { if (mix.Enemies[i].Locked is null) tried[i] = Tried(mix.Enemies[i].Enemy, mix.Enemies[i].Area, true, own[i]); });
+        var foes = mix.Enemies.Select((e, i) =>
+        {
+            string? why = e.Locked is { } l ? char.ToUpperInvariant(l[0]) + l[1..] : Danger(tried[i], own[i], combat.EatsAt(own[i]));
+            return new QueueFoeDto(lk.Ref("Enemy", e.Enemy.Id) with { Icon = e.Enemy.Icon }, enemies.CombatLevel(e.Enemy), why is null, why);
+        }).ToList();
         var task = (save?.Current?.ReadSlayerTasks() ?? []).FirstOrDefault(t => GameData.Qualify("MelvorBase", t.MasterId) == mix.Master.Id && t.EnemyId is not null);
         string? now = task?.EnemyId is { } id ? GameData.Qualify("MelvorBase", id) : null;
         var foe = foes.FirstOrDefault(f => f.Enemy.Id == now);
         string? why = with.Food is null ? "Pick a food for fights in the game first"
-            : !foes.Any(f => f.Ok) ? "Everything it can give you could kill you with what you're wearing"
+            : !foes.Any(f => f.Ok) ? $"Everything it can give you could kill you with {(sets is { Count: > 0 } ? "what you have" : "what you're wearing")}"
             : foe is { Ok: false } ? $"Your task is {foe.Enemy.Name}. {foe.Why}" : null;
         var dto = new QueueFightDto("slayer", mix.Master.Id, lk.Ref("SlayerMaster", mix.Master.Id).Name ?? mix.Master.Id, mix.Master.Icon, why is null, why, EatsAt: eats, Foes: foes,
             Task: now is null ? null : lk.Ref("Enemy", now), TaskLeft: task is null ? 0 : Math.Max(0, task.Length - task.Progress));
         // As many kills of each in the long run, so the time goes to the slow ones.
         var part = foes.Select((f, i) => (Foe: f, Fight: tried[i])).Where(x => x.Foe.Ok).Select(x => (x.Fight!, 1 / Math.Max(1e-6, x.Fight!.Row.Values.GetValueOrDefault("kills") ?? 0))).ToList();
-        return part.Count == 0 ? dto : Rates(dto, part, with, set is not null);
+        return part.Count == 0 ? dto : Rates(dto, part, with, set is not null || sets is { Count: > 0 });
     }
 
     /// <summary>The rates over fights that each take their share of the time, and what runs out first: food from the bank, ammo as worn.</summary>
@@ -141,6 +153,7 @@ internal sealed partial class SimView
             MaxHit = (int)parts.Max(p => Value(p.Fight, "maxhit")),
             FoodPerHour = with.Food is null ? 0 : Of(f => f.FoodPerHour),
             LastsHours = first.Item is null ? null : first.Have / first.PerHour, OutOf = first.Item is null ? null : lk.Ref("Item", first.Item),
+            Uses = used.Where(u => u.PerHour > 0).Select(u => new QueueUseDto(lk.Ref("Item", u.Item), u.PerHour, u.Have)).ToList(),
         };
     }
 

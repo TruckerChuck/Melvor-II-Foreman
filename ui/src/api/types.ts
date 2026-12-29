@@ -2263,6 +2263,8 @@ export interface QueueStep {
   /** Hunting: only with the animal's bait, and with this trap (absent: trapless where it's unlocked). */
   bait?: boolean;
   trap?: string;
+  /** For a master: what each of its monsters is fought in, by its id (one that isn't in it: set). */
+  sets?: Record<string, QueueOutfit>;
 }
 
 export type FightKind = "enemy" | "dungeon" | "slayer";
@@ -2307,6 +2309,59 @@ export interface QueueFight {
   foes?: { enemy: ObjectRef; combatLevel: number; ok: boolean; why?: string }[];
   task?: ObjectRef;
   taskLeft: number;
+  /** What it uses up an hour. */
+  uses?: { item: ObjectRef; perHour: number; have: number }[];
+}
+
+/** Something a list's fights run out of; make: how many more, lasts: hours of those fights it all does for then. worn: on you, where the bank's don't go by themselves. */
+export interface QueueShort {
+  item: ObjectRef;
+  food: boolean;
+  have: number;
+  need: number;
+  make: number;
+  lasts: number;
+  for: string[];
+  cannot?: string;
+  worn: boolean;
+  other?: { item: ObjectRef; count: number; hours: number; fromBank: boolean };
+}
+
+/** POST /api/queue/stock: what to make before a list, as goals worked out. noFood: no food is picked for fights in the game. */
+export interface QueueStock {
+  short: QueueShort[];
+  goals: PlanGoal[];
+  steps: PlanStep[];
+  noFood: boolean;
+}
+
+/**
+ * One fight of POST /api/queue/gear: a monster, and what it has to be fought with to count. style, stance: only those; minHit: only hits of at least
+ * that much; trains: it is for this skill's XP; kills: about how many, for whether arrows and runes last.
+ */
+export interface FightNeed {
+  id: string;
+  style?: string;
+  stance?: string;
+  minHit?: number;
+  trains?: string;
+  kills?: number;
+}
+
+/**
+ * POST /api/queue/gear: a monster in what you wear (fits: that counts for what was asked), and in the best set from your bank (absent: yours is about
+ * as good, or nothing else is safe). rate: the kills or the skill's XP an hour; net: with the time to make the food, arrows and runes counted in.
+ */
+export interface QueueGear {
+  id: string;
+  worn: QueueFight;
+  fits: boolean;
+  wornRate: number;
+  wornNet: number;
+  best?: QueueFight;
+  bestSet?: QueueOutfit;
+  bestRate: number;
+  bestNet: number;
 }
 
 /** What to wear in a fight: every slot you can use (no id: nothing in it), the attack style and the spell. */
@@ -2331,6 +2386,10 @@ export interface QueueSets {
   bestNet: number;
   food?: ObjectRef;
   foodHours: number;
+  /** Another set for each monster it gives, by what that one is weak to, and all of them in those; absent: one set does as well. */
+  each?: QueueFight;
+  eachNet: number;
+  tasks?: { enemy: ObjectRef; set?: QueueOutfit; killsPerHour: number; wornKillsPerHour: number }[];
 }
 
 /** GET /api/queue/then?hours=: what to go on with when a plan is done. */
@@ -2352,6 +2411,8 @@ export interface GameQueueState {
   doing?: { state: "idle" | "running" | "paused" | "done"; title: string; text: string; at: number; count: number; share: number; character?: string; taken: boolean; then?: string; ended?: (string | null)[]; written: string };
   /** The queue in the game can put a set on. */
   canDress: boolean;
+  /** And another one for each Slayer task, and it fills up the arrows you wear. */
+  canSwap: boolean;
   /** The queue sent last. */
   list?: {
     title: string;

@@ -9,9 +9,14 @@ namespace Melvor.Host;
 /// <summary>
 /// What to wear for a master's tasks: the set you have on (Worn) and the best single one you own (Best; null: yours is about as good), each with its
 /// fight over everything the master gives, without prayers or potions. Net: kills an hour with the time it takes to make the food you eat counted in
-/// (FoodHours: hours for one, from scratch).
+/// (FoodHours: hours for one, from scratch). Each: another set for each monster it gives, by what that one is weak to (null: one set does as well),
+/// with the fight over all of them in those, EachNet, and Tasks, what each is fought in.
 /// </summary>
-public sealed record QueueSetsDto(QueueFightDto Worn, QueueOutfitDto WornSet, double WornNet, QueueFightDto? Best, QueueOutfitDto? BestSet, double BestNet, ObjectRefDto? Food, double FoodHours);
+public sealed record QueueSetsDto(QueueFightDto Worn, QueueOutfitDto WornSet, double WornNet, QueueFightDto? Best, QueueOutfitDto? BestSet, double BestNet, ObjectRefDto? Food, double FoodHours,
+    QueueFightDto? Each = null, double EachNet = 0, IReadOnlyList<QueueTaskSetDto>? Tasks = null);
+
+/// <summary>What one monster of a master is fought in (Set null: what you wear), its kills an hour in that, and in what you wear.</summary>
+public sealed record QueueTaskSetDto(ObjectRefDto Enemy, QueueOutfitDto? Set, double KillsPerHour, double WornKillsPerHour);
 
 internal sealed partial class SimView
 {
@@ -36,6 +41,9 @@ internal sealed partial class SimView
     private QueueOutfitDto Outfit(IReadOnlyDictionary<string, string> equipment, string? stance, string? spell)
     {
         var state = State;
+        // A style the weapon doesn't have can't be picked in the game: the one the fight is worked out in instead.
+        if (stance is not null && !CombatFight.Stances(Data, new CombatLoadout(equipment, null, null, [], null)).Contains(stance))
+            stance = combat.Resolve(new CombatRequest(equipment.ToDictionary(StringComparer.Ordinal), stance, spell, [], null)).Loadout.StanceId;
         return new QueueOutfitDto(Data.OfType("EquipmentSlot").Where(s => state is null || lk.SlotLocked(s, state) is null).Select(s =>
         {
             string? id = equipment.GetValueOrDefault(s.Id);
@@ -64,8 +72,7 @@ internal sealed partial class SimView
         if (mix.Master is null) return null;
         var with = Bare(true);
         var have = CanWear();
-        string key = string.Join("|", JsonSerializer.Serialize(with.Levels), with.Food, with.Loadout.StanceId, with.Loadout.SpellId, string.Join(",", with.Loadout.Equipment.OrderBy(kv => kv.Key).Select(kv => kv.Value)),
-            string.Join(",", mix.Enemies.Select(e => e.Enemy.Id + e.Locked)), string.Join(",", have.Keys.Where(IsGear).Order(StringComparer.Ordinal)));
+        string key = Known(with, have) + "|" + string.Join(",", mix.Enemies.Select(e => e.Enemy.Id + e.Locked));
         lock (_setsGate) if (_sets.TryGetValue(masterId, out var known) && known.Key == key) return known.Sets;
 
         var food = with.Food is null ? null : Foods?.Get().Rows.FirstOrDefault(f => f.Item.Id == with.Food);
@@ -85,25 +92,40 @@ internal sealed partial class SimView
                 if (fight.LastsHours is { } lasts && fight.OutOf?.Id != with.Food && lasts < Math.Min(SetHours, worn.LastsHours ?? SetHours)) continue;
                 if (Net(fight) > bestNet) (best, bestSet, bestNet) = (fight, set, Net(fight));
             }
-        // Only what makes a difference: a slot goes back to what you have on when that's about as good (an empty glove slot never is a gain).
         if (bestSet is not null)
         {
-            var mine = with.Loadout.Equipment;
-            foreach (var slot in bestSet.Gear.Where(g => g.Id != mine.GetValueOrDefault(g.Slot) && mine.ContainsKey(g.Slot)).Select(g => g.Slot).ToList())
-            {
-                var gear = bestSet!.Gear.Where(g => g.Id is not null).ToDictionary(g => g.Slot, g => g.Id!, StringComparer.Ordinal);
-                gear[slot] = mine[slot];
-                if (gear.Values.GroupBy(id => id).Any(g => have.GetValueOrDefault(g.Key) < g.Count()) || Blocked(gear)) continue;
-                var kept = Outfit(gear, bestSet.Stance, bestSet.Spell);
-                var fight = QueueMaster(mix, kept);
-                if (!fight.Ok || fight.Foes!.Count(f => !f.Ok) > best!.Foes!.Count(f => !f.Ok) || Net(fight) < bestNet * Same) continue;
-                (best, bestSet, bestNet) = (fight, kept, Math.Max(bestNet, Net(fight)));
-            }
+            (bestSet, best, bestNet) = OnlyWhatHelps(bestSet, best!, bestNet, with.Loadout.Equipment, have, kept =>
+                QueueMaster(mix, kept) is { Ok: true } f && f.Foes!.Count(x => !x.Ok) <= best!.Foes!.Count(x => !x.Ok) ? (f, Net(f)) : null);
             if (Net(best!) < wornNet * WorthIt) (best, bestSet) = (null, null); else bestNet = Net(best!);
         }
-        var sets = new QueueSetsDto(worn, WornOutfit(), wornNet, best, bestSet, best is null ? wornNet : bestNet, with.Food is null ? null : Item(with.Food), foodHours);
+        double one = best is null ? wornNet : bestNet;
+        // And each monster in what beats that one best. A swap takes no time in the game, so any that helps does.
+        var its = with.Food is null ? [] : mix.Enemies.Where(e => e.Locked is null).Select(e => GearFor(new QueueGearAskDto(e.Enemy.Id, Kills: 100), mix.Master.Id)).OfType<QueueGearDto>().ToList();
+        var own = its.Where(g => g.BestSet is not null).ToDictionary(g => g.Id, g => g.BestSet!, StringComparer.Ordinal);
+        var each = own.Count == 0 ? null : QueueMaster(mix, null, own);
+        bool better = each is { Ok: true } && (Net(each) >= one * WorthIt || each.Foes!.Count(f => f.Ok) > (best ?? worn).Foes!.Count(f => f.Ok) || !(best ?? worn).Ok);
+        var sets = new QueueSetsDto(worn, WornOutfit(), wornNet, best, bestSet, one, with.Food is null ? null : Item(with.Food), foodHours,
+            better ? each : null, better ? Net(each!) : one, !better ? null : its.Select(g => new QueueTaskSetDto(lk.Ref("Enemy", g.Id) with { Icon = Data.Get("Enemy", g.Id)?.Icon }, g.BestSet, g.Best?.KillsPerHour ?? g.Worn.KillsPerHour, g.Worn.KillsPerHour)).ToList());
         lock (_setsGate) _sets[masterId] = (key, sets);
         return sets;
+    }
+
+    /// <summary>
+    /// A set with only what makes a difference: a slot goes back to what you have on when that's about as good (an empty glove slot never is a gain).
+    /// </summary>
+    private (QueueOutfitDto Set, QueueFightDto Fight, double Net) OnlyWhatHelps(QueueOutfitDto set, QueueFightDto fight, double net, IReadOnlyDictionary<string, string> mine,
+        IReadOnlyDictionary<string, long> have, Func<QueueOutfitDto, (QueueFightDto Fight, double Net)?> works)
+    {
+        foreach (var slot in set.Gear.Where(g => g.Id != mine.GetValueOrDefault(g.Slot) && mine.ContainsKey(g.Slot)).Select(g => g.Slot).ToList())
+        {
+            var gear = set.Gear.Where(g => g.Id is not null).ToDictionary(g => g.Slot, g => g.Id!, StringComparer.Ordinal);
+            gear[slot] = mine[slot];
+            if (gear.Values.GroupBy(id => id).Any(g => have.GetValueOrDefault(g.Key) < g.Count()) || Blocked(gear)) continue;
+            var kept = Outfit(gear, set.Stance, set.Spell);
+            if (works(kept) is not { } now || now.Net < net * Same) continue;
+            (set, fight, net) = (kept, now.Fight, Math.Max(net, now.Net));
+        }
+        return (set, fight, net);
     }
 
     /// <summary>Something in the set needs a slot that something else is in (a two-handed sword and a shield).</summary>
@@ -112,29 +134,32 @@ internal sealed partial class SimView
 
     private bool IsGear(string id) => Data.Get("Item", id) is { } i && i.Json.TryGetProperty("Capabilities", out var c) && c.ValueKind == JsonValueKind.Object && c.TryGetProperty("MelvorBase:Equipment", out _);
 
+    private IEnumerable<QueueOutfitDto> SetsFor((SlayerMaster Master, List<(GameObject Enemy, GameObject Area, string? Locked)> Enemies, List<string> Blocked) mix, Dictionary<string, long> have, double? hpPerHour) =>
+        SetsFor(mix.Enemies.Where(e => e.Locked is null).Select(e => (e.Enemy, e.Area)).ToList(), have, new TrainingObjective([TrainingObjective.Slayer]) { HealedPerHour = hpPerHour }, mix.Master.Id);
+
     /// <summary>
-    /// The best few of each style over the whole mix, by Slayer XP an hour with the food counted in. The toolbelt stays as it is, and there are no
-    /// prayers, potions or imbuements: they run out, and the queue doesn't pick them.
+    /// The best few of each style over the fights (one kill of each in turn), by the objective's XP an hour with the food counted in. The toolbelt
+    /// stays as it is, and there are no prayers, potions or imbuements: they run out, and the queue doesn't pick them. masterId: they are its tasks.
+    /// style, stance: only those. bigHitAt: by the hits of at least that much instead.
     /// </summary>
-    private IEnumerable<QueueOutfitDto> SetsFor((SlayerMaster Master, List<(GameObject Enemy, GameObject Area, string? Locked)> Enemies, List<string> Blocked) mix, Dictionary<string, long> have, double? hpPerHour)
+    private List<QueueOutfitDto> SetsFor(IReadOnlyList<(GameObject Enemy, GameObject Area)> fights, Dictionary<string, long> have, TrainingObjective objective, string? masterId = null,
+        string? style = null, string? stance = null, int? bigHitAt = null)
     {
-        var fights = mix.Enemies.Where(e => e.Locked is null).ToList();
         if (fights.Count == 0) return [];
         var pins = LockedSlotPins();
-        var belt = Bare(true).Toolbelt;
+        var belt = Bare(masterId is not null).Toolbelt;
         foreach (var (slot, _) in ToolbeltSlots(CombatFight.Entity)) pins[CombatOptimizer.ToolbeltPrefix + slot] = belt.GetValueOrDefault(slot);
         var input = PrepareOptimizer(new OptimizeRequest("", null, "owned", false, pins, null, null, null, "none", "none"), fights[0].Enemy, fights[0].Area).Input;
         input = input with { Copies = have, Slots = input.Slots.Select(s => s.SlotId.StartsWith(CombatOptimizer.ToolbeltPrefix, StringComparison.Ordinal) ? s : s with { Pool = s.Pool.Where(have.ContainsKey).ToList() }).ToList() };
         var pool = PreparedOptimizerPool.Build(input);
-        var fight = PreparedFight.Build(Data, fights[0].Enemy, fights[0].Area, fights.Select(f => new MixFight(f.Enemy, f.Area)).ToList());
-        var targets = fights.ToDictionary(f => f.Enemy.Id, _ => (IReadOnlyList<string>)[mix.Master.Id], StringComparer.Ordinal);
-        var objective = new TrainingObjective([TrainingObjective.Slayer]) { HealedPerHour = hpPerHour };
+        var fight = PreparedFight.Build(Data, fights[0].Enemy, fights[0].Area, fights.Count == 1 ? null : fights.Select(f => new MixFight(f.Enemy, f.Area)).ToList());
+        var targets = fights.ToDictionary(f => f.Enemy.Id, _ => (IReadOnlyList<string>)(masterId is null ? [] : [masterId]), StringComparer.Ordinal);
         var found = new List<QueueOutfitDto>();
-        foreach (var style in new[] { "MelvorBase:Melee", "MelvorBase:Ranged", "MelvorBase:Magic" })
+        foreach (var one in new[] { "MelvorBase:Melee", "MelvorBase:Ranged", "MelvorBase:Magic" }.Where(x => style is null || x == style))
             try
             {
-                var r = CombatOptimizer.Find(pool, fight, new OptimizerSearchOptions(input.Pinned, input.Start, Style: style, SlayerTargets: targets, Objective: objective,
-                    StartStance: input.StartStance, StartSpell: input.StartSpell, FinalKills: 600, FinalTop: 4));
+                var r = CombatOptimizer.Find(pool, fight, new OptimizerSearchOptions(input.Pinned, input.Start, Stance: stance, Style: one, SlayerTargets: masterId is null ? null : targets,
+                    Objective: bigHitAt is null ? objective : null, BigHitAt: bigHitAt, StartStance: input.StartStance, StartSpell: input.StartSpell, FinalKills: 600, FinalTop: 4));
                 found.AddRange(r.Best.Take(2).Select(b => Outfit(b.Equipment, b.Stance, IsMagic(b.Stance) ? b.Spell : null)));
             }
             catch (Exception e) when (e is not OutOfMemoryException) { }

@@ -31,7 +31,8 @@ public sealed record RanchingResult(
 /// + treats + petting (0.04) + pack bonuses. Care option: Basic = fed and maintained; Full = also every
 /// treat, petted and the largest pack bonus. An animal is a Child (its variant's bonuses) for the
 /// base-variant interval, then a weighted adult variant, until its lifespan ends; rates average over a life.
-/// Not modelled: sickness (0.025% per hour), breeding, enclosure maintenance costs.
+/// Not modelled: sickness (0.025% per hour), breeding. What an enclosure's repairs take is the Planner's
+/// (<see cref="HoursPerWear"/>).
 /// </summary>
 public static class Ranching
 {
@@ -41,6 +42,17 @@ public static class Ranching
 
     public static IReadOnlyList<RanchingResult> All(GameData data, ModifierSet mods, int level, RanchingCare care) =>
         data.OfType("RanchingAnimal").Select(a => Calculate(data, a, mods, level, care)).OrderBy(r => r.LevelRequired).ThenBy(r => r.Name).ToList();
+
+    /// <summary>
+    /// Hours an enclosure with animals in it takes to lose 1%, on average: the maintenance timer (1 h, lengthened by
+    /// PercentMaintenanceInterval) over the share of times that EnclosureMaintenanceSkipChance does not skip. Infinite: it never wears.
+    /// </summary>
+    public static double HoursPerWear(ModifierSet mods)
+    {
+        var a = new ActionCtx(mods, Entity, StatsType, "Passive");
+        double interval = Math.Floor((HourMs + a.Q("FlatMaintenanceInterval").Total) * (1 + a.Q("PercentMaintenanceInterval").Total));
+        return interval / HourMs / (1 - Math.Clamp(a.Q("EnclosureMaintenanceSkipChance").Total, 0, 1));
+    }
 
     private sealed record Phase(double Weight, double Happiness, double Xp, Dictionary<string, double> Products, double Doubling);
 

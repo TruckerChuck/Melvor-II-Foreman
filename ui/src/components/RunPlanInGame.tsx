@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { api } from "../api/client";
-import type { GameQueueState, PlanStep, QueueStep } from "../api/types";
+import type { GameQueueState, PlanStep, QueueOutfit, QueueStep } from "../api/types";
 import { useGameData } from "../data/GameDataContext";
+import { dressing, useFightGear } from "../data/fightGear";
 import { COUNTED, fightsIn, gameQueues, type QueuePart } from "../data/gameQueue";
 import { moveTab, usePlan, type PlanTab } from "../data/planStore";
 import { again, arrange, extrasOf, extraStep, leftOf, loadList, loadSent, moved, saveList, saveSent, type Extra, type ListEntry } from "../data/queueList";
@@ -62,12 +63,11 @@ function PlanDialog({ tabs, steps: planned, name, stale, onClose }: Props & { on
 
   const shared = (plan.result?.steps ?? []).filter((s) => s.goalId.startsWith(SHARED));
   const roots = [...shared, ...active.flatMap((t) => tabRoots(t, planned))];
-  const fights = [...new Set(fightsIn(roots))];
-  const checked = useFetch(fights.length && !working ? () => api.queueCheck(fights.map((id) => ({ kind: "enemy", id }))) : null, `queue-check|${fights.join(",")}|${version}`);
-  const checking = fights.length > 0 && !checked.value && !checked.error;
+  const goals = active.flatMap((t) => t.goals);
+  const gear = useFightGear(working ? [] : fightsIn(roots, goals), queue && !!queue.canDress, version);
   const sets = useMasterSets(list.flatMap((e) => ("extra" in e && e.extra.kind === "slayer" ? [e.extra.id] : [])));
-  const canDress = !!queue?.canDress;
-  const ready = !working && !checking && !!options.value && !!queue;
+  const can = { dress: !!queue?.canDress, swap: !!queue?.canSwap };
+  const ready = !working && !gear.looking && !!options.value && !!queue;
 
   const work = (): Line[] => {
     if (!ready) return [];
@@ -80,14 +80,14 @@ function PlanDialog({ tabs, steps: planned, name, stale, onClose }: Props & { on
         parts.push({ part: { roots: tabRoots(tab, planned), goals: tab.goals }, line: (s, byHand) => ({ key: tab.id, title: name(tab), steps: s, hours: hours(s), tab, byHand }) });
       } else {
         const left = leftOf(e.extra, sent, doing);
-        const { step, why, note } = extraStep(left, options.value!, (f) => (f.kind === "slayer" ? inSet(f.id, f, sets, canDress) : { fight: f }));
+        const { steps, why, note } = extraStep(left, options.value!, (f) => (f.kind === "slayer" ? inSet(f.id, f, sets, can) : { fight: f }));
         parts.push({
-          part: { steps: step ? [step] : [] },
+          part: { steps },
           line: (s) => ({ key: e.extra.key, title: e.extra.kind === "slayer" ? `Slayer: ${e.extra.name}` : e.extra.name, steps: s, hours: hours(s), extra: e.extra, left, why, note }),
         });
       }
     }
-    const queues = gameQueues(parts.map((p) => p.part), new Map((checked.value ?? []).map((f) => [f.id, f])));
+    const queues = gameQueues(parts.map((p) => p.part), gear.gear);
     return parts.map((p, i) => {
       const l = p.line(queues[i].steps, queues[i].byHand);
       return "extra" in l ? l : { ...l, steps: l.steps.map((s) => ({ ...s, goal: l.title })) };
@@ -109,11 +109,11 @@ function PlanDialog({ tabs, steps: planned, name, stale, onClose }: Props & { on
   const change = (x: Extra, to: Partial<Extra>) => keep(list.map((e) => ("extra" in e && e.extra.key === x.key ? { extra: { ...x, ...to } } : e)));
 
   /** What the game did of the extras stays done, and where each is in this list is kept to see that again. */
-  const remember = () => {
+  const remember = (first: number) => {
     const now: ReturnType<typeof loadSent> = {};
-    let step = 0;
+    let step = first;
     for (const l of lines) {
-      if ("extra" in l && l.steps.length > 0) now[l.extra.key] = { at: step, amount: l.left.amount };
+      if ("extra" in l && l.steps.length > 0) now[l.extra.key] = { at: step, amount: l.left.amount, parts: l.steps.length > 1 ? l.steps.map((s) => (s.stop === "actions" ? s.amount : 0)) : undefined };
       step += l.steps.length;
     }
     saveSent(now);
@@ -126,10 +126,10 @@ function PlanDialog({ tabs, steps: planned, name, stale, onClose }: Props & { on
   return (
     <QueueDialog title={ALL} heading="your whole plan" steps={sets.looking ? [] : all} listed onQueue={setQueue} onSent={remember} onClose={onClose}>
       {!ready ? (
-        error || checked.error || options.error ? (
-          <p className="queue-error">Your plan couldn't be worked out from your save: {error ?? checked.error ?? options.error}</p>
+        error || gear.error || options.error ? (
+          <p className="queue-error">Your plan couldn't be worked out from your save: {error ?? gear.error ?? options.error}</p>
         ) : (
-          <p className="live-sub">{working ? "Working your goals out from what you have now…" : checking ? "Checking the fights with the gear you're wearing…" : "Looking at what else you could do…"}</p>
+          <p className="live-sub">{working ? "Working your goals out from what you have now…" : gear.looking ? "Picking the gear for each fight from your bank…" : "Looking at what else you could do…"}</p>
         )
       ) : (
         <>
@@ -166,11 +166,11 @@ function PlanDialog({ tabs, steps: planned, name, stale, onClose }: Props & { on
                       <Amount key={times} x={l.extra} onChange={(to) => change(l.extra, to)} />
                     )
                   ) : null}
-                  {"extra" in l && l.extra.kind === "slayer" && !l.left.done ? <SetChoice master={l.extra.id} name={l.extra.name} sets={sets} canDress={canDress} /> : null}
+                  {"extra" in l && l.extra.kind === "slayer" && !l.left.done ? <SetChoice master={l.extra.id} name={l.extra.name} sets={sets} can={can} /> : null}
                   {"extra" in l && !l.left.done && l.left.amount !== l.extra.amount ? <span className="live-sub">Part of it is done: {l.steps[0]?.until} left.</span> : null}
                   {"extra" in l && (l.why ?? l.note) ? <span className={l.why ? "queue-list-why" : "live-sub"}>{l.why ? `Left out: ${l.why.charAt(0).toLowerCase()}${l.why.slice(1)}.` : `${l.note}.`}</span> : null}
                   {"byHand" in l && l.byHand.length > 0 ? <span className="queue-list-why">Do these yourself first: {l.byHand.join(", ")}.</span> : null}
-                  {!("extra" in l) ? l.steps.length > 0 ? <Steps steps={l.steps} /> : <span className="live-sub">Nothing left here that the queue can do.</span> : null}
+                  {!("extra" in l) ? l.steps.length > 0 ? <Steps steps={l.steps} worn={gear.worn} /> : <span className="live-sub">Nothing left here that the queue can do.</span> : null}
                 </div>
                 <span className="route-time">{l.hours > 0 ? formatHours(l.hours) : ""}</span>
                 {"extra" in l ? (
@@ -199,14 +199,15 @@ function PlanDialog({ tabs, steps: planned, name, stale, onClose }: Props & { on
   );
 }
 
-function Steps({ steps }: { steps: QueueStep[] }) {
+function Steps({ steps, worn }: { steps: QueueStep[]; worn?: QueueOutfit }) {
+  const gear = dressing(steps, worn);
   return (
     <details className="queue-list-steps">
       <summary>{steps.length === 1 ? `${steps[0].name} ${steps[0].until ?? ""}` : `${steps.length} steps, first ${steps[0].name}`}</summary>
       <ol>
         {steps.map((s, i) => (
           <li key={i}>
-            {s.name} <span className="live-sub">{s.until}</span>
+            {s.name} <span className="live-sub">{s.until}{gear[i] ? ` (${gear[i]})` : ""}</span>
           </li>
         ))}
       </ol>

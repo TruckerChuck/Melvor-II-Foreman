@@ -183,17 +183,7 @@ internal sealed class PlannerView(Lookups lk, SaveWatcher? save, CalcView calc, 
         var left = req.Goals.Select(g => Left(g, guild)).ToList();
         var tasks = left.Where(x => x.Task is not null).DistinctBy(x => x.Goal.Id).ToDictionary(x => x.Goal.Id, x => (x.Task!, x.Count), StringComparer.Ordinal);
         var (goals, open) = MadeFirst(left.Select(x => ToGoal(x.Goal)).ToList(), state);
-        var bank = save.Bank.ToDictionary(kv => kv.Key, kv => (double)kv.Value, StringComparer.Ordinal);
-        // Skilling consumables already on a toolbelt (potions) are owned stock too: rows spend them before more are made.
-        var belts = save.Current.ReadToolbelts();
-        foreach (var (key, entity) in CalcView.SkillKeys)
-            foreach (var (_, (item, qty)) in belts.GetValueOrDefault(entity) ?? [])
-                if (qty > 0 && Consumable(item)) bank[item] = bank.GetValueOrDefault(item) + qty;
-        // So are fight supplies outside the bank: potions on the combat toolbelt, worn ammo.
-        foreach (var (_, (item, qty)) in belts.GetValueOrDefault(Melvor.Calc.CombatFight.Entity) ?? [])
-            if (qty > 0 && Consumable(item)) bank[item] = bank.GetValueOrDefault(item) + qty;
-        foreach (var sl in save.Current.ReadEquipment()?.Slots ?? [])
-            if (sl.ItemId is { } worn && !sl.IsOccupied && sl.Quantity > 0 && Ammo(worn)) bank[worn] = bank.GetValueOrDefault(worn) + sl.Quantity;
+        var (bank, belts) = Stock();
         var job = _job.Start(new JobStatusDto<PlanResultDto>("", "starting", 0, goals.Count, 0, 0, false, null, null), (job, cancel, report) =>
         {
             var bestFor = req.Goals.SelectMany(g => g.BestLoadout ?? []).ToHashSet(StringComparer.Ordinal);
@@ -223,6 +213,40 @@ internal sealed class PlannerView(Lookups lk, SaveWatcher? save, CalcView calc, 
             return new JobStatusDto<PlanResultDto>(job.Id, "done", goals.Count, goals.Count, 1, 0, true, null, dto);
         });
         return Status(job.Id)!;
+    }
+
+    /// <summary>What there is to use: the bank, the potions on the toolbelts and the ammo you wear; and the toolbelts.</summary>
+    private (Dictionary<string, double> Bank, IReadOnlyDictionary<string, Dictionary<string, (string Item, int Quantity)>> Belts) Stock()
+    {
+        var bank = save!.Bank.ToDictionary(kv => kv.Key, kv => (double)kv.Value, StringComparer.Ordinal);
+        // Skilling consumables already on a toolbelt (potions) are owned stock too: rows spend them before more are made.
+        var belts = save.Current!.ReadToolbelts();
+        foreach (var (key, entity) in CalcView.SkillKeys)
+            foreach (var (_, (item, qty)) in belts.GetValueOrDefault(entity) ?? [])
+                if (qty > 0 && Consumable(item)) bank[item] = bank.GetValueOrDefault(item) + qty;
+        // So are fight supplies outside the bank: potions on the combat toolbelt, worn ammo.
+        foreach (var (_, (item, qty)) in belts.GetValueOrDefault(Melvor.Calc.CombatFight.Entity) ?? [])
+            if (qty > 0 && Consumable(item)) bank[item] = bank.GetValueOrDefault(item) + qty;
+        foreach (var sl in save.Current!.ReadEquipment()?.Slots ?? [])
+            if (sl.ItemId is { } worn && !sl.IsOccupied && sl.Quantity > 0 && Ammo(worn)) bank[worn] = bank.GetValueOrDefault(worn) + sl.Quantity;
+        return (bank, belts);
+    }
+
+    /// <summary>
+    /// The steps to these items from what there is now, at once and beside the plan: for what a fight uses up (<see cref="GameQueue.QueueStock"/>). None of
+    /// it is fought for.
+    /// </summary>
+    public IReadOnlyList<PlanStepDto> Make(IReadOnlyList<PlanGoalDto> asked)
+    {
+        if (save?.Current is null || calc.State is not { } state) return [];
+        var (bank, belts) = Stock();
+        var goals = asked.Select(ToGoal).ToList();
+        var loadout = PlanLoadoutDto.Default;
+        var rates = new Rates(lk, calc, items, sim, combat, new Dictionary<string, HashSet<string>>(), state, _combatCache, CombatSignature(state) + "|" + loadout.Key, new HashSet<string>(StringComparer.Ordinal), _loadoutCache,
+            false, belts, Setup(null), bank, loadout) { Way = Route };
+        var lists = new PlanLists(new HashSet<string>(StringComparer.Ordinal), DefaultLists().Blacklist.Select(i => i.Id).ToHashSet(StringComparer.Ordinal));
+        var result = new Planner(rates, state.Xp, bank, CancellationToken.None, lists, false, false, save.Current.ReadAgilityTechniques()).Run(goals, null);
+        return Dto(result, rates, goals, state, id => id).Steps;
     }
 
     /// <summary>The pickaxes whose damaged form only drops from geodes (Smithing repairs it): both forms are blacklisted by default.</summary>
@@ -266,12 +290,12 @@ internal sealed class PlannerView(Lookups lk, SaveWatcher? save, CalcView calc, 
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, (OptimizeCandidateDto Loadout, Melvor.Calc.RunSummary Run)?> _loadoutCache =
         new(StringComparer.Ordinal);
 
-    /// <summary>What the training search depends on: combat skill levels, worn items, slots still locked, items ever found (new gear).</summary>
+    /// <summary>What the training search depends on: combat skill levels, worn items, slots still locked, the gear you own and the food you picked.</summary>
     private string CombatSignature(PlayerState state) =>
         string.Join(",", SimView.TrainableSkills.Select(s => state.Level(s).ToString(CultureInfo.InvariantCulture)))
         + "|" + string.Join(",", state.WornItems.Order(StringComparer.Ordinal))
         + "|" + string.Join(",", sim.LockedSlotPins().Keys.Order(StringComparer.Ordinal))
-        + "|" + (save?.Current is null ? 0 : save.Found.Count).ToString(CultureInfo.InvariantCulture);
+        + "|" + sim.GearKey();
 
     private IReadOnlyDictionary<string, HashSet<string>>? _droppedBy;
 
@@ -1264,8 +1288,8 @@ internal sealed class PlannerView(Lookups lk, SaveWatcher? save, CalcView calc, 
 
         /// <summary>
         /// The save's pastures' upkeep per hour, by kind: Food (what the animals eat), Treats (the ones given), Maintenance
-        /// (enclosure repairs: 1 % lost per hour with animals in it, repaired at 75 % for ⌈⌊build cost ÷ 1,000⌋ × 25⌉ of each
-        /// build item, at least 1; base rates, modifiers not counted) and Replacements (animals bought again when they die,
+        /// (enclosure repairs: 1 % lost at a time with animals in it, see <see cref="CalcView.HoursPerWear"/>, repaired at 75 % for
+        /// ⌈⌊build cost ÷ 1,000⌋ × 25⌉ of each build item, at least 1) and Replacements (animals bought again when they die,
         /// spread over a life).
         /// </summary>
         public Dictionary<string, Dictionary<string, double>> RanchUpkeepPerHour(IReadOnlyDictionary<string, double> xp)
@@ -1296,7 +1320,7 @@ internal sealed class PlannerView(Lookups lk, SaveWatcher? save, CalcView calc, 
                     foreach (var it in its.EnumerateArray())
                     {
                         double perRepair = Math.Max(1, Math.Ceiling(Math.Floor(Melvor.Calc.ActionCtx.Num(it, "Quantity") / 1000) * 25));
-                        Add("Maintenance", Melvor.Calc.ActionCtx.Str(it, "Item") ?? "", perRepair / 25);
+                        Add("Maintenance", Melvor.Calc.ActionCtx.Str(it, "Item") ?? "", perRepair / (25 * calc.HoursPerWear));
                     }
             }
             return kinds;

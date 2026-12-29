@@ -17,7 +17,8 @@ internal sealed class CombatMeta
 
     public sealed record StatDef(string Id, string DisplayName, bool IsPercent, bool AllowNegative);
     public sealed record LevelRatio(string LevelId, double Ratio);
-    public sealed record StanceDef(string Id, string StyleId, string AccuracyStat, string EvasionStat, IReadOnlyList<(string SkillId, double XpPerDamage)> XpGains);
+    public sealed record StanceDef(string Id, string StyleId, string AccuracyStat, string EvasionStat, IReadOnlyList<(string SkillId, double XpPerDamage)> XpGains,
+        IReadOnlyDictionary<string, int> LevelBonuses);
     public sealed record StyleDef(
         string Id, bool UsesSpells, LevelRatio[] AccuracyLevels, LevelRatio[] EvasionLevels,
         string AttackIntervalStat, string MaxHitpointsLevel, string MaxWardStat, string ArmourStat, string LifestealStat,
@@ -34,6 +35,35 @@ internal sealed class CombatMeta
     public Dictionary<(string PlayerElement, string EnemyElement), ModifierSet> ElementalBonuses { get; }
     public SetBonusDef[] SetBonuses { get; }
     public HashSet<string> AllSetItems { get; }
+
+    /// <summary>
+    /// The levels a stance adds while you fight in it (Block, Long-Range and Focused: 3 Defence), from whichever way the data says it: a
+    /// FlatCombatLevel modifier, or a level with its bonus.
+    /// </summary>
+    private Dictionary<string, int> StanceLevels(JsonElement stance)
+    {
+        var found = new Dictionary<string, int>(StringComparer.Ordinal);
+        void Add(string? level, double value)
+        {
+            if (level is not null && value != 0 && CombatLevelIds.Contains(level)) found[level] = found.GetValueOrDefault(level) + (int)value;
+        }
+        void Visit(JsonElement e)
+        {
+            if (e.ValueKind == JsonValueKind.Array) { foreach (var x in e.EnumerateArray()) Visit(x); return; }
+            if (e.ValueKind != JsonValueKind.Object) return;
+            if (e.TryGetProperty("Stat", out var stat))
+            {
+                if (stat.ValueKind == JsonValueKind.Object && ActionCtx.Str(stat, "Name") == "FlatCombatLevel" && e.TryGetProperty("LocalContext", out var ctx) && ctx.ValueKind == JsonValueKind.Object)
+                    Add(ActionCtx.Str(ctx, "CombatLevel"), ActionCtx.Num(e, "Value"));
+                return;
+            }
+            string? level = ActionCtx.Str(e, "CombatLevel") ?? ActionCtx.Str(e, "Level") ?? ActionCtx.Str(e, "Key");
+            if (level is not null) { Add(level, new[] { "Value", "Bonus", "Levels", "Amount" }.Select(k => ActionCtx.Num(e, k)).FirstOrDefault(v => v != 0)); return; }
+            foreach (var p in e.EnumerateObject()) if (p.Name != "ExperienceGain") Visit(p.Value);
+        }
+        Visit(stance);
+        return found;
+    }
 
     private CombatMeta(GameData data)
     {
@@ -90,7 +120,7 @@ internal sealed class CombatMeta
                 ActionCtx.Str(j, "CombatStyle") ?? "MelvorBase:Melee",
                 ActionCtx.Str(j, "AccuracyStat") ?? "",
                 ActionCtx.Str(j, "EvasionStat") ?? "",
-                gains);
+                gains, StanceLevels(j));
             stanceList.Add(def);
             Stances[so.Id] = def;
         }

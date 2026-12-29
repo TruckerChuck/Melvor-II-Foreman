@@ -385,6 +385,7 @@ internal sealed class ItemView(Lookups lk, SaveWatcher? save)
             GroupOf = group ? (t, sid) => Skills.GroupOf(t, sid)?.Id : null,
             Personal = calc is null ? null : e => (AccessOf(e).Available,
                 RateOf(e) is { } r && r.Gives.GetValueOrDefault(e.TargetId) is var ph && ph > 0 ? ph : null),
+            CostOf = calc is null ? null : e => RateOf(e) is { Unlocked: true } r ? r.CostOf(e.TargetId) : null,
             OnlyAvailable = onlyAvailable && calc is not null,
         });
         var personal = calc is null ? null : Personalize(root, RateOf, AccessOf);
@@ -566,7 +567,8 @@ internal sealed class ItemView(Lookups lk, SaveWatcher? save)
                 foreach (var input in view.Index.InputsOf(e.SourceType, e.SourceId))
                 {
                     if (input.TargetType != "Item" || input.Cost != CostKind.PerAction) continue;
-                    double qty = (input.Quantity ?? input.MinQuantity ?? 1) / per;
+                    // As the calculator has it: what burns is spent for nothing, what is kept or doubled spends less.
+                    double qty = rate.Takes.TryGetValue(input.TargetId!, out double spent) && spent >= 0 ? spent / perHour : (input.Quantity ?? input.MinQuantity ?? 1) / per;
                     if (Hours(input.TargetId!) is not { } inputHours) { unknown = true; break; }
                     total += qty * inputHours;
                     inputs[input.TargetId!] = inputs.GetValueOrDefault(input.TargetId!) + qty;
