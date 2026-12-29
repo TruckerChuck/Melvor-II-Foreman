@@ -58,6 +58,14 @@ internal sealed class FoodView(Lookups lk, SaveWatcher? save = null)
         return new FoodListDto(rows, Sources(set, usedBy, presets, prefs, toggled));
     }
 
+    /// <summary>Hours to make one of an item from scratch, the way the food list gets it (null: there's no way to).</summary>
+    internal double? UnitHours(string itemId)
+    {
+        if (Items is null) return null;
+        var pastures = Calc is null ? null : RanchPastures.GivesPerHour(Calc, save?.Current, Calc.State);
+        return Items.UnitWays(FoodSources.Resolve(lk, null), pastures).Hours.GetValueOrDefault(itemId) is { } h && double.IsFinite(h) && h >= 0 ? h : null;
+    }
+
     /// <summary>Skills whose ways From bank's crafting only leaves out: what is planted and grown, or ranched.</summary>
     private static readonly IReadOnlySet<string> GrownSkills = new HashSet<string>(StringComparer.Ordinal)
         { "MelvorBase:Farming", "MelvorBase:Ranching" };

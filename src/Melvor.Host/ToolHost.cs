@@ -143,6 +143,8 @@ public static class ToolHost
         // Whether fights can be left to the queue with what you wear, and what to go on with when a plan is done (best gold over ?hours=).
         api.MapPost("/queue/check", (List<QueueFightRefDto> req) => sim.QueueFights(req));
         // What to wear for a Slayer master's tasks: what you have on against the best single set you own.
+        // What to wear for each of a plan's fights.
+        api.MapPost("/queue/gear", (List<QueueGearAskDto> req) => sim.QueueGears(req));
         api.MapGet("/queue/sets", (string master) => sim.QueueSets(master) is { } s ? Results.Ok(s) : Results.NotFound());
         // Whether there's food enough for a list before it's sent, and for what is left of the one in the game.
         var eaten = new GameQueue.QueueFood(calc, sim, watcher, lookups);
