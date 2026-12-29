@@ -50,8 +50,8 @@ public sealed record CalcTableDto(
 
 public sealed record CalcSkillDto(string Key, string Name, string Icon, int Level);
 
-/// <summary>One calculator row as a way to get items: per-hour gains with the save's modifiers (default options).</summary>
-public sealed record RateEntry(string Skill, string RowId, string Name, bool Unlocked, IReadOnlyDictionary<string, double> Gives);
+/// <summary>One calculator row as a way to get items: per-hour gains, and what is spent on them, with the save's modifiers (default options).</summary>
+public sealed record RateEntry(string Skill, string RowId, string Name, bool Unlocked, IReadOnlyDictionary<string, double> Gives, IReadOnlyDictionary<string, double> Takes);
 
 /// <summary>Skill calculators fed by the synced save's modifiers, as generic tables for the UI.</summary>
 internal sealed class CalcView(Lookups lk, SaveWatcher? save)
@@ -146,7 +146,8 @@ internal sealed class CalcView(Lookups lk, SaveWatcher? save)
                     foreach (var row in t.Rows)
                     {
                         var gives = row.Items.GroupBy(i => i.Item.Id).ToDictionary(g => g.Key, g => g.Sum(x => x.PerHour), StringComparer.Ordinal);
-                        var e = new RateEntry(key, row.Id, row.Name, row.Unlocked, gives);
+                        var takes = row.Costs.GroupBy(i => i.Item.Id).ToDictionary(g => g.Key, g => g.Sum(x => x.PerHour), StringComparer.Ordinal);
+                        var e = new RateEntry(key, row.Id, row.Name, row.Unlocked, gives, takes);
                         Add(book, row.Id, e);
                         if (row.Id.IndexOf('/') is var slash && slash > 0) Add(book, row.Id[(slash + 1)..], e);
                         foreach (var item in row.Items.Where(i => i.Item.Type == "Item" && i.PerHour > 0).Select(i => i.Item.Id).Distinct())

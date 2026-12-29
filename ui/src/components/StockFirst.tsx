@@ -27,7 +27,9 @@ export function StockFirst({ stock, hours, can, byHand, onHours }: { stock?: Que
             <li key={s.item.id}>
               {s.item.name}: you have {n(s.have)} and the fights use about {n(s.need)}. The queue makes {n(s.make)} more first, enough for {formatHours(s.lasts)} of them.
               {s.other
-                ? ` ${s.other.fromBank ? `Your bank has what it takes to cook ${n(s.other.count)} ${s.other.item.name} instead` : `${s.other.item.name} is quicker to catch and cook`} (about ${formatHours(s.other.hours)}): pick it for fights in the game to use that.`
+                ? s.other.fromBank && s.other.hours <= 0
+                  ? ` You already have ${n(s.other.count)} ${s.other.item.name}, which heal as much: pick it for fights in the game to use that.`
+                  : ` ${s.other.fromBank ? `Your bank has or can cook ${n(s.other.count)} ${s.other.item.name} instead` : `${s.other.item.name} is quicker to catch and cook`} (about ${formatHours(s.other.hours)}): pick it for fights in the game to use that.`
                 : ""}
             </li>
           ))}

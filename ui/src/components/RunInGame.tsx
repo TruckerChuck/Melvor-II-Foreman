@@ -329,7 +329,7 @@ export function QueueDialog({ title, heading, steps: own, worn, fight = false, l
               ))}
             </ol>
           ) : null}
-          {own.length > 0 && !fight ? <p className="live-sub">About {formatHours(hours)}{own.some((s) => s.fight === "slayer" && s.hours === 0) ? ", and the Slayer tasks" : ""}. If a step runs a little short of materials, it goes back for more.</p> : null}
+          {own.length > 0 && !fight ? <p className="live-sub">About {formatHours(hours)}{own.some((s) => s.fight === "slayer" && s.hours === 0) ? ", and the Slayer tasks" : ""}.{own.some((s) => s.fight) ? " Fights are counted without prayers and potions, so the Planner's own time can be a little off from this." : ""} If a step runs a little short of materials, it goes back for more.</p> : null}
           {own.length > 0 ? <FoodWarning short={food.value} /> : null}
           {state === "older" ? <p className="live-sub">There's a newer queue for your game. This one works too: update it some time when the game is closed.</p> : null}
           {sent ? (

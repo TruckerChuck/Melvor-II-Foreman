@@ -44,9 +44,9 @@ internal sealed class MadeUpGame : IDisposable
 
     private static object Food(string id, int heals) => new { Id = id, DisplayName = id, Capabilities = new Dictionary<string, object> { ["MelvorBase:Food"] = new { BaseHealing = heals } } };
     private static object Catch(string id, int ms) => new { Id = id, DisplayName = id, BaseMinInterval = ms, BaseMaxInterval = ms, FishChance = 1.0, BaseExperience = 10, Level = 1, RandomProducts = new[] { new { Item = "MelvorBase:" + id, Weight = 1, MinQuantity = 1, MaxQuantity = 1 } } };
-    private static object Make(string id, string from, int makes, int ms) => new
+    private static object Make(string id, string from, int makes, int ms, int difficulty = 1) => new
     {
-        Id = id, DisplayName = id, BaseInterval = ms, BaseExperience = 10, Level = 1, Steps = 1, Difficulty = 1,
+        Id = id, DisplayName = id, BaseInterval = ms, BaseExperience = 10, Level = 1, Steps = 1, Difficulty = difficulty,
         Products = new[] { new { Item = "MelvorBase:" + id, Quantity = makes, Chance = 1.0 } }, Ingredients = new { Items = new[] { new { Item = "MelvorBase:" + from, Quantity = 1 } } },
     };
     private static object Skill(string id, params string[] recipes) => new { Id = id, Recipes = recipes.Select(r => new { Id = "MelvorBase:" + r }).ToArray() };
@@ -105,15 +105,15 @@ internal sealed class MadeUpGame : IDisposable
                     Gear("Shield", "Offhand", [Stat("StabDefence", 40)], protection: 60),
                     Gear("Plate", "Torso", [Stat("StabDefence", 60)], protection: 120),
                     Gear("Shirt", "Torso", [Stat("StabDefence", 5)], protection: 5),
-                    Food("Fish", 100), Food("Eel", 200), Food("Bread", 100),
-                    new { Id = "RawFish", DisplayName = "RawFish" }, new { Id = "RawEel", DisplayName = "RawEel" }, new { Id = "Log", DisplayName = "Log" },
+                    Food("Fish", 100), Food("Eel", 200), Food("Bread", 100), Food("Carp", 120),
+                    new { Id = "RawFish", DisplayName = "RawFish" }, new { Id = "RawEel", DisplayName = "RawEel" }, new { Id = "RawCarp", DisplayName = "RawCarp" }, new { Id = "Log", DisplayName = "Log" },
                 },
-                // An eel heals twice as much as a fish and takes four times as long to catch. Nobody bakes bread.
-                ["FishingRecipe"] = new[] { Catch("RawFish", 4000), Catch("RawEel", 16000) },
-                ["CookingRecipe"] = new[] { Make("Fish", "RawFish", 1, 3000), Make("Eel", "RawEel", 1, 3000) },
+                // An eel heals twice as much as a fish and takes four times as long to catch. Half the carp burn at level 50. Nobody bakes bread.
+                ["FishingRecipe"] = new[] { Catch("RawFish", 4000), Catch("RawEel", 16000), Catch("RawCarp", 4000) },
+                ["CookingRecipe"] = new[] { Make("Fish", "RawFish", 1, 3000), Make("Eel", "RawEel", 1, 3000), Make("Carp", "RawCarp", 1, 3000, 169) },
                 ["ArtisanRecipe"] = new[] { Make("Arrow", "Log", 20, 2000) },
                 ["WoodcuttingRecipe"] = Array.Empty<object>(),
-                ["EntityConfig"] = new[] { Skill("Fishing", "RawFish", "RawEel"), Skill("Cooking", "Fish", "Eel"), Skill("Fletching", "Arrow") },
+                ["EntityConfig"] = new[] { Skill("Fishing", "RawFish", "RawEel", "RawCarp"), Skill("Cooking", "Fish", "Eel", "Carp"), Skill("Fletching", "Arrow") },
                 // Shell: crush it. Cloth: stab it. Ogre: one hit can kill whatever you wear.
                 ["Enemy"] = new[] { Monster("Shell", 250, 0), Monster("Cloth", 0, 250), Monster("Ogre", 100, 100, 200, 900, 900) },
                 ["CombatArea"] = new object[]

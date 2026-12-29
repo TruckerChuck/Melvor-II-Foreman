@@ -17,6 +17,13 @@ public sealed class MadeUpSave
     public Dictionary<string, string> Stances { get; init; } = [];
     public string? Food { get; init; }
     public string? Spell { get; init; }
+    /// <summary>Prayer slot → the prayer on in it.</summary>
+    public Dictionary<string, string> Prayers { get; init; } = [];
+    /// <summary>Skill → toolbelt slot → item, and how many (potions).</summary>
+    public Dictionary<string, Dictionary<string, (string Item, int Quantity)>> Toolbelts { get; init; } = [];
+    /// <summary>Shop purchase → how many.</summary>
+    public Dictionary<string, int> Bought { get; init; } = [];
+    public List<string> Pets { get; init; } = [];
     /// <summary>Master → its task: monster, length, progress.</summary>
     public Dictionary<string, (string Enemy, int Length, int Progress)> Tasks { get; init; } = [];
 
@@ -42,12 +49,18 @@ public sealed class MadeUpSave
 
     public SaveFile Read() => SaveFile.Parse(Raw());
 
+    public void WriteTo(string path)
+    {
+        using var file = File.Create(path);
+        using var brotli = new BrotliStream(file, CompressionLevel.Fastest);
+        brotli.Write(Raw());
+    }
+
     /// <summary>In a file of its own, read by a watcher that a test can hand to the views.</summary>
     public SaveWatcher Watch()
     {
         string path = Path.Combine(Path.GetTempPath(), $"made-up-{Guid.NewGuid():N}.sav");
-        using (var file = File.Create(path))
-        using (var brotli = new BrotliStream(file, CompressionLevel.Fastest)) brotli.Write(Raw());
+        WriteTo(path);
         var watch = new SaveWatcher(() => path, TimeSpan.FromHours(1));
         for (int i = 0; i < 200 && watch.Current is null && watch.Error is null; i++) { watch.Poll(); Thread.Sleep(5); }
         File.Delete(path);
@@ -76,6 +89,16 @@ public sealed class MadeUpSave
         Of("Combat")["Player"] = Bytes(w => { w.Write(Stances.Count); foreach (var (type, stance) in Stances) { w.Write(Q(type)); w.Write(Q(stance)); } });
         Of("Combat")["Food"] = Bytes(w => Maybe(w, Food));
         Of("Combat")["MagicSpells"] = Bytes(w => { Maybe(w, Spell); Maybe(w, null); Maybe(w, null); });
+        Of("Combat")["Prayer"] = Bytes(w => { w.Write(Prayers.Count); foreach (var (slot, prayer) in Prayers) { w.Write(Q(slot)); Region(w, Bytes(r => Maybe(r, prayer))); } });
+        foreach (var (skill, slots) in Toolbelts)
+            Of(skill)["Toolbelt"] = Bytes(w => { w.Write(slots.Count); foreach (var (slot, (item, quantity)) in slots) { w.Write(Q(slot)); Region(w, Bytes(r => { r.Write(quantity); Maybe(r, item); })); } });
+        Of("Shop")["Shop"] = Bytes(w =>
+        {
+            w.Write(false); w.Write(false); w.Write(false); w.Write(0); w.Write(0);
+            w.Write(Bought.Count);
+            foreach (var (purchase, quantity) in Bought) { w.Write(quantity); w.Write(Q(purchase)); }
+        });
+        Of("Skilling")["Pets"] = Bytes(w => { w.Write(Pets.Count); foreach (var pet in Pets) { w.Write(Q(pet)); Region(w, Bytes(r => r.Write(true))); } });
         Of("Slayer")["Tasks"] = Bytes(w =>
         {
             w.Write(Tasks.Count);

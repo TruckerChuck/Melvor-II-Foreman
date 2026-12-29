@@ -566,7 +566,8 @@ internal sealed class ItemView(Lookups lk, SaveWatcher? save)
                 foreach (var input in view.Index.InputsOf(e.SourceType, e.SourceId))
                 {
                     if (input.TargetType != "Item" || input.Cost != CostKind.PerAction) continue;
-                    double qty = (input.Quantity ?? input.MinQuantity ?? 1) / per;
+                    // As the calculator has it: what burns is spent for nothing, what is kept or doubled spends less.
+                    double qty = rate.Takes.TryGetValue(input.TargetId!, out double spent) && spent >= 0 ? spent / perHour : (input.Quantity ?? input.MinQuantity ?? 1) / per;
                     if (Hours(input.TargetId!) is not { } inputHours) { unknown = true; break; }
                     total += qty * inputHours;
                     inputs[input.TargetId!] = inputs.GetValueOrDefault(input.TargetId!) + qty;
