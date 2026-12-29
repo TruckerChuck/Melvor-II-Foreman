@@ -34,6 +34,16 @@ public class QueueGearTests
     }
 
     [Fact]
+    public void With_nothing_on_the_set_comes_from_the_bank()
+    {
+        using var game = new MadeUpGame(MadeUpGame.With(new() { ["Sword"] = 1, ["Mallet"] = 1, ["Plate"] = 1 }, worn: []));
+        Assert.Equal("Mallet", In(Ask(game, new(Shell)).BestSet, "Weapon"));
+        var cloth = Ask(game, new(Cloth)).BestSet;
+        Assert.Equal("Sword", In(cloth, "Weapon"));
+        Assert.Equal("Plate", In(cloth, "Torso"));
+    }
+
+    [Fact]
     public void A_task_that_names_a_style_or_stance_is_fought_in_it()
     {
         using var game = new MadeUpGame(MadeUpGame.With(new() { ["Mallet"] = 1, ["Bow"] = 1, ["Arrow"] = 12000 }));
