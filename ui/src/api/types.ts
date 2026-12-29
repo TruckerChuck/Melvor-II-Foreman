@@ -2309,6 +2309,35 @@ export interface QueueFight {
   taskLeft: number;
 }
 
+/**
+ * One fight of POST /api/queue/gear: a monster, and what it has to be fought with to count. style, stance: only those; minHit: only hits of at least
+ * that much; trains: it is for this skill's XP; kills: about how many, for whether arrows and runes last.
+ */
+export interface FightNeed {
+  id: string;
+  style?: string;
+  stance?: string;
+  minHit?: number;
+  trains?: string;
+  kills?: number;
+}
+
+/**
+ * POST /api/queue/gear: a monster in what you wear (fits: that counts for what was asked), and in the best set from your bank (absent: yours is about
+ * as good, or nothing else is safe). rate: the kills or the skill's XP an hour; net: with the time to make the food, arrows and runes counted in.
+ */
+export interface QueueGear {
+  id: string;
+  worn: QueueFight;
+  fits: boolean;
+  wornRate: number;
+  wornNet: number;
+  best?: QueueFight;
+  bestSet?: QueueOutfit;
+  bestRate: number;
+  bestNet: number;
+}
+
 /** What to wear in a fight: every slot you can use (no id: nothing in it), the attack style and the spell. */
 export interface QueueOutfit {
   gear: { slot: string; id?: string; name: string; stack: boolean; icon?: IconPath }[];
@@ -2331,6 +2360,10 @@ export interface QueueSets {
   bestNet: number;
   food?: ObjectRef;
   foodHours: number;
+  /** Another set for each monster it gives, by what that one is weak to, and all of them in those; absent: one set does as well. */
+  each?: QueueFight;
+  eachNet: number;
+  tasks?: { enemy: ObjectRef; set?: QueueOutfit; killsPerHour: number; wornKillsPerHour: number }[];
 }
 
 /** GET /api/queue/then?hours=: what to go on with when a plan is done. */

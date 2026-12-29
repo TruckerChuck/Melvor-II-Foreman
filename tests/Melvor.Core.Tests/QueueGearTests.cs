@@ -10,7 +10,7 @@ public class QueueGearTests
     private const string Shell = "MelvorBase:Shell", Cloth = "MelvorBase:Cloth";
 
     private static string? In(QueueOutfitDto? set, string slot) => set?.Gear.FirstOrDefault(g => g.Slot == "MelvorBase:" + slot)?.Id?["MelvorBase:".Length..];
-    private static QueueGearDto Ask(MadeUpGame game, QueueGearAskDto ask) => Assert.Single(game.Sim.QueueGears([ask]));
+    private static QueueGearDto Ask(MadeUpGame game, QueueGearAskDto ask) => Assert.Single(game.Sim.QueueGears([ask]).Fights);
 
     [Fact]
     public void A_fight_is_fought_in_what_the_monster_is_weak_to()

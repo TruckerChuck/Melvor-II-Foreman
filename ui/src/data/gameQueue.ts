@@ -1,5 +1,6 @@
-import type { FightKind, PlanGoal, PlanStep, QueueFight, QueueOutfit, QueueStep, QueueThen } from "../api/types";
-import { flattenSteps, phases, type FlatRow } from "../screens/plannerFlat";
+import type { FightKind, FightNeed, PlanGoal, PlanStep, QueueFight, QueueOutfit, QueueStep, QueueThen } from "../api/types";
+import { flattenSteps, phases, sameFight, type FlatRow } from "../screens/plannerFlat";
+import { needKey, needOf, type Geared } from "./fightGear";
 
 /** Made or gathered for a later step: this much more, because the plan counts averages and a craft that is one bar short stops. */
 const SPARE = 1.05;
@@ -27,17 +28,27 @@ const count = (n: number) => Math.ceil(n - 1e-6).toLocaleString("en-US");
 /** A computed goal, or steps of your own, as one part of a queue. */
 export type QueuePart = { roots: PlanStep[]; goals: PlanGoal[] } | { steps: QueueStep[] };
 
-/** One goal as a queue. */
-export function gameQueue(roots: PlanStep[], goals: PlanGoal[], checked?: ReadonlyMap<string, QueueFight>): GameQueue {
-  return gameQueues([{ roots, goals }], checked)[0];
+/** One goal as a queue. gear: what its fights (see fightsIn) are fought in. */
+export function gameQueue(roots: PlanStep[], goals: PlanGoal[], gear?: ReadonlyMap<string, Geared>): GameQueue {
+  return gameQueues([{ roots, goals }], gear)[0];
 }
 
 /**
  * Parts to do one after the other as one queue, each with its own steps; needs counts through all of them, because a goal uses what the ones before
  * it make.
  */
-export function gameQueues(parts: QueuePart[], checked: ReadonlyMap<string, QueueFight> = new Map()): GameQueue[] {
-  const drafts = parts.map((p) => ("steps" in p ? p.steps.map((s): Draft => ({ ...s, uses: new Set() })) : draftsOf(p.roots, p.goals, checked)));
+export function gameQueues(parts: QueuePart[], gear: ReadonlyMap<string, Geared> = new Map()): GameQueue[] {
+  // One fight can be for goals of several parts, and keeps to what each of them asks.
+  const every = parts.flatMap((p) => ("goals" in p ? p.goals : []));
+  // It is fought once, with the first of them.
+  const fought: PlanStep[] = [];
+  const own = parts.map((p) => {
+    if ("steps" in p) return [];
+    const flat = flattenSteps(p.roots).map((r) => (r.kind === "fight" ? { ...r, steps: r.steps.filter((s) => !fought.some((x) => sameFight(x, s))) } : r));
+    fought.push(...flat.filter((r) => r.kind === "fight").flatMap((r) => r.steps));
+    return flat;
+  });
+  const drafts = parts.map((p, k) => ("steps" in p ? p.steps.map((s): Draft => ({ ...s, uses: new Set() })) : draftsOf(p.roots, own[k], p.goals, every, gear)));
   const steps = drafts.flat();
   // What training makes on the way is counted on later: it goes on until there's enough of it, even when the XP is there sooner.
   steps.forEach((s, i) => {
@@ -52,30 +63,36 @@ export function gameQueues(parts: QueuePart[], checked: ReadonlyMap<string, Queu
       const before = real.slice(0, at++);
       return { ...bare(s), item: s.stop === "xp" && !s.product ? undefined : s.item, needs: before.flatMap((m, i) => (m.item && s.uses.has(m.item) ? [i] : [])) };
     }),
-    byHand: "steps" in p ? [] : [...byHand(p.roots, checked), ...p.goals.flatMap((g) => (g.kind === "note" && g.text && !g.text.startsWith("Task already") ? [g.text] : []))],
+    byHand: "steps" in p ? [] : [...byHand(p.roots, own[k], every, gear), ...p.goals.flatMap((g) => (g.kind === "note" && g.text && !g.text.startsWith("Task already") ? [g.text] : []))],
   }));
 }
 
 /**
  * The rows of a goal's Steps page, in that order. A stretch that trains ends at its XP, one that gets an item when the bank has gained that many,
- * anything else after its number of actions. Farming and shopping stay with the player, and so does a fight that checked (by enemy) doesn't call safe.
+ * anything else after its number of actions. Farming and shopping stay with the player, and so does a fight that nothing in the bank is safe for.
  */
-function draftsOf(roots: PlanStep[], goals: PlanGoal[], checked: ReadonlyMap<string, QueueFight>): Draft[] {
+function draftsOf(roots: PlanStep[], rows: FlatRow[], goals: PlanGoal[], every: PlanGoal[], gear: ReadonlyMap<string, Geared>): Draft[] {
   const kinds = new Map(goals.map((g) => [g.id, g.kind]));
   const byId = new Map(goals.map((g) => [g.id, g]));
+  const asks = new Map(every.map((g) => [g.id, g]));
   const steps: Draft[] = [];
   /** The XP each skill starts this goal with. */
   const from = new Map<string, number>();
   const top = new Set(roots);
-  for (const phase of phases(flattenSteps(roots)))
+  for (const phase of phases(rows))
     for (const r of phase.rows) {
-      const fight = fightOf(r);
-      if (fight && checked.get(fight.id)?.ok) {
-        const [item] = r.mains.values();
-        const base = { skill: "combat", fight: "enemy" as const, row: fight.id, name: fight.name, hours: r.hours, uses: new Set<string>() };
-        const n = item ? (r.produced.get(item.id)?.quantity ?? 0) : 0;
-        if (n > 0 && r.mains.size === 1) steps.push({ ...base, stop: "gain", item: item.id, amount: Math.ceil(n * SPARE - 1e-6), until: `get ${count(n * SPARE)} ${item.name}` });
-        else steps.push({ ...base, stop: "actions", amount: Math.ceil(r.kills - 1e-6), until: `${count(r.kills)} kills`, ...forTasks(r, top, byId, r.kills) });
+      for (const f of fightsOf(r, asks)) {
+        const g = gear.get(needKey(f.need));
+        if (!g || g.why) continue;
+        const base = { skill: "combat", fight: "enemy" as const, row: f.need.id, name: f.name, set: g.set, uses: new Set<string>() };
+        if (f.trains) {
+          steps.push({ ...base, stop: "level", trains: f.trains.skill, amount: f.trains.level, hours: g.rate > 0 ? f.trains.xp / g.rate : 0, until: `until ${f.trains.name} level ${f.trains.level}` });
+          continue;
+        }
+        // In the gear it is really fought in, which isn't always the one the plan counted with.
+        const hours = f.need.minHit === undefined && g.fight.killsPerHour > 0 ? f.kills / g.fight.killsPerHour : f.hours;
+        if (f.item) steps.push({ ...base, hours, stop: "gain", item: f.item.id, amount: Math.ceil(f.item.quantity * SPARE - 1e-6), until: `get ${count(f.item.quantity * SPARE)} ${f.item.name}` });
+        else steps.push({ ...base, hours, stop: "actions", amount: Math.ceil(f.kills - 1e-6), until: `${count(f.kills)} kills`, ...forTasks({ ...r, steps: f.steps }, top, byId, f.kills) });
       }
       if (r.kind !== "action") continue;
       const own = r.steps.some((s) => top.has(s));
@@ -190,14 +207,61 @@ function marks(steps: Draft[], from: ReadonlyMap<string, number>): Draft[] {
   return steps;
 }
 
-/** A row that fights in the gear you wear (not in a loadout searched for it, which the queue can't put on). */
-function fightOf(r: FlatRow): { id: string; name: string } | undefined {
-  return r.kind === "fight" && r.enemy && r.steps.every((s) => !s.loadout) ? { id: r.enemy.id, name: r.enemy.name ?? r.title } : undefined;
+/** Fights of a row that can be done in one go, dressed for the same thing: for kills, for an item, or for a skill's XP. */
+interface PlanFight {
+  need: FightNeed;
+  name: string;
+  steps: PlanStep[];
+  kills: number;
+  hours: number;
+  item?: { id: string; name?: string; quantity: number };
+  trains?: { skill: string; name: string; level: number; xp: number };
 }
 
-/** The monsters a goal fights, to be checked before they can be left to the queue. */
-export function fightsIn(roots: PlanStep[]): string[] {
-  return flattenSteps(roots).flatMap((r) => fightOf(r)?.id ?? []);
+function fightsOf(r: FlatRow, goals: ReadonlyMap<string, PlanGoal>): PlanFight[] {
+  if (r.kind === "train")
+    return r.steps.flatMap((s) => {
+      const g = goals.get(s.goalId);
+      const spot = s.combat?.enemy;
+      const wanted = new Set(g?.skills ?? []);
+      if (!spot || !g?.target) return [];
+      // One skill at a time, the lowest first: a style trains one, or shares between them.
+      return s.skills
+        .filter((k) => wanted.has(k.skill.id) && k.toLevel > k.fromLevel)
+        .sort((a, b) => a.fromLevel - b.fromLevel)
+        .map((k) => ({ need: { id: spot.id, trains: k.skill.id }, name: spot.name ?? r.title, steps: [s], kills: 0, hours: 0, trains: { skill: k.skill.id, name: k.skill.name ?? "", level: g.target!, xp: k.xpGained } }));
+    });
+  if (r.kind !== "fight" || !r.enemy) return [];
+  const out = new Map<string, PlanFight>();
+  for (const s of r.steps) {
+    const need = needOf(s, goals);
+    const key = needKey(need);
+    const f = out.get(key) ?? { need, name: r.enemy.name ?? r.title, steps: [], kills: 0, hours: 0 };
+    out.set(key, f);
+    if (!f.steps.some((x) => sameFight(x, s))) f.kills += s.kills || 0;
+    f.steps.push(s);
+    f.hours += Math.max(0, s.totalHours - s.children.reduce((h, c) => h + c.totalHours, 0));
+  }
+  for (const f of out.values()) {
+    const items = new Map(f.steps.flatMap((s) => (s.item ? [[s.item.id, s.item] as const] : [])));
+    const [item] = items.values();
+    const n = item && items.size === 1 ? f.steps.reduce((q, s) => q + (s.produced.find((p) => p.item.id === item.id)?.quantity ?? 0), 0) : 0;
+    if (n > 0) f.item = { id: item.id, name: item.name, quantity: n };
+    f.need.kills = f.kills;
+  }
+  return [...out.values()];
+}
+
+/** The fights of some goals, to be dressed for before they can be left to the queue. */
+export function fightsIn(roots: PlanStep[], goals: PlanGoal[]): FightNeed[] {
+  const byId = new Map(goals.map((g) => [g.id, g]));
+  const needs = new Map<string, FightNeed>();
+  for (const r of flattenSteps(roots))
+    for (const { need } of fightsOf(r, byId)) {
+      const same = needs.get(needKey(need));
+      needs.set(needKey(need), same ? { ...same, kills: (same.kills ?? 0) + (need.kills ?? 0) } : need);
+    }
+  return [...needs.values()];
 }
 
 // ---------- fights ----------
@@ -285,22 +349,28 @@ function both(a: Draft["product"], b: Draft["product"]): Draft["product"] {
 }
 
 /** What the plan counts on that isn't an action the queue can start. */
-function byHand(roots: PlanStep[], checked: ReadonlyMap<string, QueueFight>): string[] {
+function byHand(roots: PlanStep[], rows: FlatRow[], goals: PlanGoal[], gear: ReadonlyMap<string, Geared>): string[] {
   const out = new Map<string, { verb: string; name: string; quantity: number; why?: string }>();
   const add = (verb: string, name: string, quantity: number, why?: string) => {
     const key = `${verb} ${name}`;
     out.set(key, { verb, name, quantity: (out.get(key)?.quantity ?? 0) + quantity, why });
   };
+  const byId = new Map(goals.map((g) => [g.id, g]));
+  for (const r of rows)
+    for (const f of fightsOf(r, byId)) {
+      const g = gear.get(needKey(f.need));
+      if (g && !g.why) continue;
+      if (f.trains) add(`Train ${f.trains.name} on`, f.name, 0, g?.why);
+      else add("Fight", f.name, f.kills, g?.why);
+    }
   const visit = (s: PlanStep) => {
     s.children.forEach(visit);
     const name = s.item?.name ?? s.title;
     const from = s.source?.slice(0, s.source.indexOf(":"));
     const n = s.quantity ?? 0;
-    const check = s.enemy && !s.loadout ? checked.get(s.enemy.id) : undefined;
-    if (s.enemy) {
-      if (!check?.ok) add("Fight", s.enemy.name ?? name, s.kills, s.loadout ? "in other gear" : check?.why);
-    } else if (s.combat) add("Train on", s.combat.enemy.name ?? name, 0);
-    else if (s.segments.some((g) => g.skill === "farming" || g.skill === "ranching")) add("Farm", name, n);
+    if (s.enemy || s.combat) {
+      // With the fights above.
+    } else if (s.segments.some((g) => g.skill === "farming" || g.skill === "ranching")) add("Farm", name, n);
     else if (s.segments.length === 0 && s.item && n > 0 && from && from !== "row") add(from === "shop" ? "Buy" : from === "passive" ? "Harvest" : "Get", name, n >= MANY && !roots.includes(s) ? n * SPARE : n);
     for (const m of s.missing) add("Get", m.item.name ?? m.item.id, m.quantity >= MANY ? m.quantity * SPARE : m.quantity);
   };

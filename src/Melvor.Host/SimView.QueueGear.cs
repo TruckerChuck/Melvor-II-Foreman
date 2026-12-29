@@ -17,12 +17,15 @@ public sealed record QueueGearAskDto(string Id, string? Style = null, string? St
 /// </summary>
 public sealed record QueueGearDto(string Id, QueueFightDto Worn, bool Fits, double WornRate, double WornNet, QueueFightDto? Best = null, QueueOutfitDto? BestSet = null, double BestRate = 0, double BestNet = 0);
 
+/// <summary>The gear for a plan's fights, and what you wear now.</summary>
+public sealed record QueueGearsDto(QueueOutfitDto Worn, IReadOnlyList<QueueGearDto> Fights);
+
 internal sealed partial class SimView
 {
     private readonly Dictionary<string, (string Key, QueueGearDto Gear)> _gear = new(StringComparer.Ordinal);
 
     /// <summary>The gear for each of a plan's fights.</summary>
-    public IReadOnlyList<QueueGearDto> QueueGears(IReadOnlyList<QueueGearAskDto> asked) => asked.Take(100).Select(a => GearFor(a, null)).OfType<QueueGearDto>().ToList();
+    public QueueGearsDto QueueGears(IReadOnlyList<QueueGearAskDto> asked) => new(WornOutfit(), asked.Take(100).Select(a => GearFor(a, null)).OfType<QueueGearDto>().ToList());
 
     /// <summary>
     /// The gear for one monster (null: there is no such fight). masterId: as this master's task. Kept until your levels, food or gear change.

@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { api } from "../api/client";
-import type { FightKind, GameQueueState, PlanGoal, PlanStep, QueueFight, QueueStep, QueueThen } from "../api/types";
+import type { FightKind, GameQueueState, PlanGoal, PlanStep, QueueFight, QueueOutfit, QueueStep, QueueThen } from "../api/types";
 import { useGameData } from "../data/GameDataContext";
+import { dressing, useFightGear } from "../data/fightGear";
 import { COUNTED, fightsIn, fightStep, gameQueue, loadThen, rowKey, saveThen, thenSteps, type Then } from "../data/gameQueue";
 import { inSet, useMasterSets } from "../data/slayerSets";
 import { useFetch } from "../data/useFetch";
@@ -23,8 +24,8 @@ const WHY_OFF: Partial<Record<GameQueueState["state"], string>> = {
   updated: "The game was updated, so the queue turned itself off. Turning it on again checks it against the new version first.",
   old: "This version of the app needs a newer queue. Close the game, then update it.",
   other: "Another mod loader is in your game folder. Only one can start the game, so take that one out first.",
-  missing: "The game's files aren't where they should be. Check the game folder under Paths.",
-  unsupported: "The game folder wasn't found. Set it under Paths.",
+  missing: "The game's files aren't where they should be. Check the game folder under Game & save folders.",
+  unsupported: "The game folder wasn't found. Set it under Game & save folders.",
 };
 
 /** "Run in game" for a goal: what the queue will do, and turning the queue on the first time. */
@@ -53,20 +54,20 @@ function GoalDialog({ title, roots, goals, onClose }: { title: string; roots: Pl
 }
 
 function FreshGoal({ title, roots, goals, version, onClose }: { title: string; roots: PlanStep[]; goals: PlanGoal[]; version: string; onClose: () => void }) {
-  const fights = useMemo(() => [...new Set(fightsIn(roots))], [roots]);
-  const key = `queue-check|${fights.join(",")}|${version}`;
-  const checked = useFetch(fights.length ? () => api.queueCheck(fights.map((id) => ({ kind: "enemy", id }))) : null, key);
-  const waiting = fights.length > 0 && !checked.value && !checked.error;
-  const plan = useMemo(() => gameQueue(roots, goals, new Map((checked.value ?? []).map((f) => [f.id, f]))), [roots, goals, checked.value]);
+  const [queue, setQueue] = useState<GameQueueState>();
+  const needs = useMemo(() => fightsIn(roots, goals), [roots, goals]);
+  const { gear, worn, looking, error } = useFightGear(needs, queue && !!queue.canDress, version);
+  const plan = gameQueue(roots, goals, gear);
   return (
-    <QueueDialog title={title} steps={waiting ? [] : plan.steps.map((s) => ({ ...s, goal: title }))} onClose={onClose}>
-      {waiting ? <p className="live-sub">Checking the fights with the gear you're wearing…</p> : null}
-      {!waiting && plan.byHand.length > 0 ? (
+    <QueueDialog title={title} steps={looking ? [] : plan.steps.map((s) => ({ ...s, goal: title }))} worn={worn} onQueue={setQueue} onClose={onClose}>
+      {looking ? <p className="live-sub">Picking the gear for each fight from your bank…</p> : null}
+      {error ? <p className="queue-error">The gear for its fights couldn't be worked out: {error}</p> : null}
+      {!looking && plan.byHand.length > 0 ? (
         <p className="queue-hand">
           <strong>Do these yourself first:</strong> {plan.byHand.join(", ")}.
         </p>
       ) : null}
-      {!waiting && plan.steps.length === 0 ? (
+      {!looking && plan.steps.length === 0 ? (
         <p className="empty-inline">{roots.length === 0 ? "This goal is done already." : "Nothing left in this goal is something the queue can do: farming and shopping stay with you."}</p>
       ) : null}
     </QueueDialog>
@@ -205,10 +206,12 @@ function known(then: Then, options: QueueThen | undefined): Then {
 }
 
 /** The window. title: what the list is called in the game (heading: in the window, when that differs). listed: children show the steps themselves, so here only what comes when it's done. */
-export function QueueDialog({ title, heading, steps: own, fight = false, listed = false, children, onQueue, onSent, onClose }: {
+export function QueueDialog({ title, heading, steps: own, worn, fight = false, listed = false, children, onQueue, onSent, onClose }: {
   title: string;
   heading?: string;
   steps: QueueStep[];
+  /** What you wear, to say what is put on for each fight. */
+  worn?: QueueOutfit;
   fight?: boolean;
   listed?: boolean;
   children?: ReactNode;
@@ -230,6 +233,7 @@ export function QueueDialog({ title, heading, steps: own, fight = false, listed 
   const sets = useMasterSets(after ? [after] : []);
   const canDress = !!queue?.canDress;
   const steps = own.length > 0 && !sets.looking ? [...own, ...thenSteps(then, own, options.value, (f) => (f.kind === "slayer" ? inSet(f.id, f, sets, canDress) : { fight: f }))] : [];
+  const gear = dressing(steps, worn);
   // Whether the food lasts for all of it, said before it's sent.
   const food = useFetch(own.length > 0 ? () => api.queueFood(own) : null, `queue-food|${version}|${JSON.stringify(own.map((s) => [s.row, s.stop, s.amount, s.hours, s.set?.gear.map((g) => g.id)]))}`);
   useEffect(() => {
@@ -305,6 +309,7 @@ export function QueueDialog({ title, heading, steps: own, fight = false, listed 
                 <li key={i} className={s.then ? "queue-then" : undefined}>
                   <span>
                     {s.name} <span className="live-sub">{s.until}</span>
+                    {!listed && gear[i] ? <span className="live-sub queue-gear"> ({gear[i]})</span> : null}
                   </span>
                   {s.hours > 0 ? <span className="route-time">{formatHours(s.hours)}</span> : null}
                 </li>

@@ -107,6 +107,11 @@ function ownKind(s: PlanStep): {
   return null;
 }
 
+/** One fight for several goals, planned once: each of their steps has it, with what it brings each. */
+export function sameFight(a: PlanStep, b: PlanStep): boolean {
+  return !!a.advances && !!b.advances && a.enemy?.id === b.enemy?.id && Object.keys(a.advances).length > 1 && JSON.stringify(a.advances) === JSON.stringify(b.advances);
+}
+
 /** Hours the step takes itself: its segments, else its total minus its children's. */
 function ownHours(s: PlanStep): number {
   if (s.segments.length) return s.segments.reduce((h, g) => h + g.hours, 0);
@@ -208,7 +213,8 @@ export function flattenSteps(roots: PlanStep[]): FlatRow[] {
       r.actions += g.actions;
       r.rowNames.add(g.row.name);
     }
-    if (k.kind === "fight") r.kills += s.kills || 0;
+    // A fight that several goals share is listed in each of them, and fought once.
+    if (k.kind === "fight" && !r.steps.some((x) => x !== s && sameFight(x, s))) r.kills += s.kills || 0;
     for (const sk of s.skills) {
       const l = r.levels.get(sk.skill.id);
       r.levels.set(
