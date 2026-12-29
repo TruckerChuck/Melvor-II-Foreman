@@ -288,7 +288,9 @@ internal sealed class CombatView(Lookups lk, EnemyView enemies, SaveWatcher? sav
 
     /// <summary>Everything a fight depends on, for reusing the last result across save re-reads.</summary>
     internal static string Signature(CombatRequest req, Resolved r, int? foundCount) =>
-        string.Join("|", JsonSerializer.Serialize(req), JsonSerializer.Serialize(r.Levels), r.Food, r.Imbuement, r.Loadout.StanceId,
+        string.Join("|", JsonSerializer.Serialize(req), JsonSerializer.Serialize(r.Levels), r.Food, r.Imbuement, r.Loadout.StanceId, r.Loadout.SpellId,
+            // Most gear only has stats and gives no bonus, so the bonuses below don't tell an iron sword from an adamant one.
+            string.Join(";", r.Loadout.Equipment.OrderBy(kv => kv.Key, StringComparer.Ordinal).Select(kv => $"{kv.Key}={kv.Value}")), string.Join(",", r.Loadout.Prayers),
             string.Join(";", r.Mods.Entries.Select(e => $"{e.Source.Kind}:{e.Source.Name}:{e.Name}:{e.Value}")),
             string.Join(";", r.Mods.CombatEffects.Select(e => $"{e.Source.Name}:{e.Key}:{e.Chance}")),
             string.Join(";", r.Toolbelt.Select(kv => $"{kv.Key}={kv.Value}")),
