@@ -101,6 +101,8 @@ try {
     assert.equal(all.first, 1);
     assert.deepEqual(all.steps.map((s) => [s.row, s.stop, s.amount]), [["Fish", "gain", 800], ["Wolf", "actions", 50], ["Wolf", "actions", 50]]);
     assert.deepEqual(all.steps[2].needs, [1]);
+    // And back to it for more, where the game can.
+    assert.deepEqual(stocked(q.steps, stock, (s) => !s.worn, true).steps[1].needs, [0]);
   }
 
   // A Slayer master: each monster in its own set where the game can change between tasks; else the task there is now, and then the best single set.

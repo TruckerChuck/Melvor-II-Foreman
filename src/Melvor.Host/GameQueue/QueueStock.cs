@@ -36,7 +36,7 @@ internal sealed class QueueStock(SimView sim, FoodView foods, SaveWatcher? save,
     internal static (double Need, double Make, double Lasts)? Lack(IReadOnlyList<Use> uses, double hours)
     {
         double time = uses.Sum(u => u.Hours), need = uses.Sum(u => u.PerHour * u.Hours), have = uses.Max(u => u.Have);
-        if (time <= 0 || need * 1.02 <= have) return null;
+        if (time <= 0 || need * Spare <= have) return null;
         // Running out anyway: enough for hours of it at once, so the next list has some too.
         double each = need / time, want = Math.Max(need * Spare, each * hours);
         return (need, Math.Ceiling(want - have - 1e-6), want / each);

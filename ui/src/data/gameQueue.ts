@@ -260,13 +260,21 @@ function fightsOf(r: FlatRow, goals: ReadonlyMap<string, PlanGoal>): PlanFight[]
   return [...out.values()];
 }
 
-/** What a list's fights need made first, as steps in front of it. can: the ones that are any use there. */
-export function stocked(own: QueueStep[], stock: QueueStock | undefined, can: (s: QueueShort) => boolean): { steps: QueueStep[]; first: number; byHand: string[] } {
+/**
+ * What a list's fights need made first, as steps in front of it. can: the ones that are any use there. back: a fight that runs out all the same goes
+ * back to them for more (the queue in the game has to know how).
+ */
+export function stocked(own: QueueStep[], stock: QueueStock | undefined, can: (s: QueueShort) => boolean, back = false): { steps: QueueStep[]; first: number; byHand: string[] } {
   const ids = new Set((stock?.short ?? []).filter((s) => !s.cannot && can(s)).map((s) => `stock:${s.item.id}`));
   if (!stock || ids.size === 0) return { steps: own, first: 0, byHand: [] };
   const made = gameQueue(stock.steps.filter((s) => ids.has(s.goalId)), stock.goals.filter((g) => ids.has(g.id)));
   const first = made.steps.length;
-  return { steps: [...made.steps, ...own.map((s) => (s.needs?.length ? { ...s, needs: s.needs.map((n) => n + first) } : s))], first, byHand: made.byHand };
+  const more = (s: QueueStep) => (back && s.fight ? made.steps.flatMap((m, i) => (m.item && ids.has(`stock:${m.item}`) && stock.short.some((x) => x.item.id === m.item && x.for.includes(s.name)) ? [i] : [])) : []);
+  const after = own.map((s) => {
+    const needs = [...more(s), ...(s.needs ?? []).map((n) => n + first)];
+    return needs.length ? { ...s, needs } : s;
+  });
+  return { steps: [...made.steps, ...after], first, byHand: made.byHand };
 }
 
 const HOURS = "melvor-calc.queueStock";

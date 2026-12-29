@@ -25,7 +25,7 @@ export function StockFirst({ stock, hours, can, byHand, onHours }: { stock?: Que
         <ul className="queue-foes">
           {made.map((s) => (
             <li key={s.item.id}>
-              {s.item.name}: you have {n(s.have)} and the fights use about {n(s.need)}. It makes {n(s.make)} more first, enough for {formatHours(s.lasts)} of them.
+              {s.item.name}: you have {n(s.have)} and the fights use about {n(s.need)}. The queue makes {n(s.make)} more first, enough for {formatHours(s.lasts)} of them.
               {s.other
                 ? ` ${s.other.fromBank ? `Your bank has what it takes to cook ${n(s.other.count)} ${s.other.item.name} instead` : `${s.other.item.name} is quicker to catch and cook`} (about ${formatHours(s.other.hours)}): pick it for fights in the game to use that.`
                 : ""}

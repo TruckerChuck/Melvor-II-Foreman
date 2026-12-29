@@ -235,14 +235,16 @@ export function QueueDialog({ title, heading, steps: own, worn, fight = false, l
   const after = then.startsWith("slayer:") ? then.slice("slayer:".length) : undefined;
   const sets = useMasterSets(after ? [after] : []);
   const can = { dress: !!queue?.canDress, swap: !!queue?.canSwap };
-  // Food, arrows and runes that run out are made before anything else.
+  const next = own.length > 0 && !sets.looking ? thenSteps(then, own, options.value, (f) => (f.kind === "slayer" ? inSet(f.id, f, sets, can) : { fight: f })) : [];
+  // Food, arrows and runes that run out are made before anything else, also for a fight it goes on with.
   const [stockHours, setStockHours] = useState(loadStockHours);
-  const asked = JSON.stringify(own.map((s) => [s.row, s.stop, s.amount, s.hours, s.set?.gear.map((g) => g.id)]));
-  const stock = useFetch(own.some((s) => s.fight) ? () => api.queueStock(own, Math.max(0, stockHours)) : null, `queue-stock|${version}|${Math.max(0, stockHours)}|${asked}`);
-  const canStock = (s: QueueShort) => !s.worn || !!queue?.canSwap;
-  const stocking = own.some((s) => s.fight) && stock.loading;
-  const { steps: todo, first, byHand } = stocked(own, stockHours >= 0 && own.some((s) => s.fight) ? stock.value : undefined, canStock);
-  const steps = own.length > 0 && !sets.looking ? [...todo, ...thenSteps(then, own, options.value, (f) => (f.kind === "slayer" ? inSet(f.id, f, sets, can) : { fight: f }))] : [];
+  const fights = [...own, ...next].filter((s) => s.fight).map((s) => ({ ...s, then: undefined }));
+  const asked = JSON.stringify([...own, ...next].map((s) => [s.row, s.stop, s.amount, s.hours, s.set?.gear.map((g) => g.id), s.sets && Object.values(s.sets).map((x) => x.gear.map((g) => g.id))]));
+  const stock = useFetch(fights.length > 0 ? () => api.queueStock(fights, Math.max(0, stockHours)) : null, `queue-stock|${version}|${Math.max(0, stockHours)}|${asked}`);
+  const canStock = (s: QueueShort) => !s.worn || can.swap;
+  const stocking = fights.length > 0 && stock.loading;
+  const { steps, first, byHand } = stocked([...own, ...next], stockHours >= 0 && fights.length > 0 ? stock.value : undefined, canStock, can.swap);
+  const todo = steps.filter((s) => !s.then);
   const gear = dressing(steps, worn);
   // Whether the food lasts for all of it, said before it's sent.
   const food = useFetch(own.length > 0 && !stocking ? () => api.queueFood(todo) : null, `queue-food|${version}|${asked}|${stocking ? "" : todo.slice(0, first).map((s) => `${s.row}${s.amount}`).join(",")}`);
