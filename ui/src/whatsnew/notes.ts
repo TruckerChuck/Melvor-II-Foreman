@@ -21,10 +21,30 @@ export interface WhatsNew {
 }
 
 export const WHATS_NEW: WhatsNew = {
-  version: "1.9.5",
-  title: "Melvor II Foreman 1.9.5",
-  intro: "The Planner asks the game which guild tasks and ranks are done.",
+  version: "1.10.0",
+  title: "Melvor II Foreman 1.10.0",
+  intro: "Run in game changes your gear for each fight.",
   sections: [
+    {
+      heading: "New in 1.10.0",
+      items: [
+        "Every fight in a plan gets the best safe set from your bank, by what the monster is weak to. A guild task that names a style or stance gets a set for it. Before, most of those fights were left to you.",
+        "Combat levels in a plan run in the game too, each in a set that trains them.",
+        "Slayer: the task you have now gets its own set. The tasks after it share the best single set you own.",
+        "Food, arrows and runes that would run out are made before the fights, 8 hours' worth unless you pick another amount. Food you have or can cook comes first, then it goes fishing.",
+        "It can only use gear that's in your bank or that you have on. Gear in a saved outfit has to go back to the bank first.",
+      ],
+    },
+    {
+      heading: "Fixed in 1.10.0",
+      items: [
+        "Changing your gear, your food or what's in your bank no longer leaves old fight numbers behind, also in the check for whether a fight could kill you.",
+        "Block, Long-Range and Focused count the 3 Defence levels they give.",
+        "The Food and Item pages count the food you burn. Cod, for one, takes twice as long as the Item page said if you burn half of it.",
+        "A fight that counts for two goals is planned once.",
+        "Pasture repairs in the Planner count your chance to skip wear.",
+      ],
+    },
     {
       heading: "Fixed in 1.9.5",
       tone: "hotfix",
