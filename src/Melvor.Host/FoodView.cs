@@ -62,9 +62,15 @@ internal sealed class FoodView(Lookups lk, SaveWatcher? save = null)
     internal double? UnitHours(string itemId)
     {
         if (Items is null) return null;
-        var pastures = Calc is null ? null : RanchPastures.GivesPerHour(Calc, save?.Current, Calc.State);
-        return Items.UnitWays(FoodSources.Resolve(lk, null), pastures).Hours.GetValueOrDefault(itemId) is { } h && double.IsFinite(h) && h >= 0 ? h : null;
+        var now = save?.Current;
+        // Asked for every set that's tried: looked up once for a save.
+        if (_unitHours is not { } known || !ReferenceEquals(known.Save, now))
+            _unitHours = known = new(now, Items.UnitWays(FoodSources.Resolve(lk, null), Calc is null ? null : RanchPastures.GivesPerHour(Calc, now, Calc.State)).Hours);
+        return known.Hours.GetValueOrDefault(itemId) is { } h && double.IsFinite(h) && h >= 0 ? h : null;
     }
+
+    private sealed record PerUnit(Core.Saves.SaveFile? Save, IReadOnlyDictionary<string, double?> Hours);
+    private PerUnit? _unitHours;
 
     /// <summary>Skills whose ways From bank's crafting only leaves out: what is planted and grown, or ranched.</summary>
     private static readonly IReadOnlySet<string> GrownSkills = new HashSet<string>(StringComparer.Ordinal)

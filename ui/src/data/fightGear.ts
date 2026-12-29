@@ -58,12 +58,18 @@ export function dressing(steps: QueueStep[], worn: QueueOutfit | undefined): (st
   let now = worn;
   return steps.map((s) => {
     if (!s.fight || !worn || !now) return undefined;
+    if (s.sets) {
+      now = { gear: [] };
+      return "in what each monster is weak to";
+    }
     const next = s.set ?? worn;
     const { on, off } = changes(now, next);
     const style = next.stance !== now.stance ? next.stanceName : undefined;
     const spell = next.spell !== now.spell ? next.spellName : undefined;
     const back = !s.set && now !== worn;
+    const mixed = now.gear.length === 0;
     now = next;
+    if (mixed && !s.set) return "back in what you're wearing now";
     if (on.length === 0 && off.length === 0 && !style && !spell) return undefined;
     if (back) return "back in what you're wearing now";
     const names = on.length ? `puts on ${on.join(", ")}` : off.length ? `takes off ${off.join(", ")}` : "";

@@ -10,11 +10,11 @@ const dir = mkdtempSync(join(tmpdir(), "check-queue-"));
 try {
   const out = join(dir, "queue.mjs");
   await build({
-    stdin: { contents: 'export * from "./src/data/gameQueue"; export * from "./src/data/fightGear"; export * from "./src/screens/plannerFlat";', resolveDir: process.cwd(), loader: "ts" },
+    stdin: { contents: 'export * from "./src/data/gameQueue"; export * from "./src/data/fightGear"; export * from "./src/screens/plannerFlat"; export * from "./src/data/slayerSets"; export * from "./src/data/queueList";', resolveDir: process.cwd(), loader: "ts" },
     bundle: true, format: "esm", platform: "node", outfile: out, logLevel: "error", jsx: "automatic",
     banner: { js: 'import { createRequire } from "node:module"; const require = createRequire(import.meta.url);' },
   });
-  const { gameQueue, gameQueues, fightsIn, geared, needKey, dressing, flattenSteps } = await import(pathToFileURL(out).href);
+  const { gameQueue, gameQueues, fightsIn, geared, needKey, dressing, flattenSteps, stocked, fightSteps, inSet, leftOf } = await import(pathToFileURL(out).href);
 
   const step = (x) => ({ title: "", hours: 1, totalHours: 1, reached: true, kills: 0, droppedBy: [], sources: [], segments: [], skills: [], consumed: [], produced: [], missing: [], fromBank: [], notes: [], children: [], ...x });
   const outfit = (weapon, stance) => ({ gear: [{ slot: "Weapon", id: weapon, name: weapon, stack: false }], stance, stanceName: stance });
@@ -87,6 +87,37 @@ try {
     const worn = outfit("Scimitar", "Slash");
     const s = (set) => ({ skill: "combat", fight: "enemy", row: "x", name: "x", stop: "actions", amount: 1, hours: 0, set });
     assert.deepEqual(dressing([s(), s(outfit("Sword", "Stab")), s(outfit("Sword", "Stab")), s()], worn), [undefined, "puts on Sword, style Stab", undefined, "back in what you're wearing now"]);
+  }
+  // What the plan got for its own loadout isn't made: the queue fights in something else, and that is stocked up for. Before everything, and counted on.
+  {
+    const cook = (goalId, n) => step({ goalId, title: "Fish", item: { id: "Fish", name: "Fish" }, quantity: n, source: "row:cooking/Fish", segments: [{ skill: "cooking", row: { id: "Fish", name: "Fish" }, fromLevel: 50, toLevel: 50, hours: 1, actions: n, makes: [{ item: { id: "Fish", name: "Fish" }, quantity: n }], uses: [] }], produced: [{ item: { id: "Fish", name: "Fish" }, quantity: n }] });
+    const roots = [step({ goalId: "1", enemy: { id: "Wolf", name: "Wolf" }, kills: 50, children: [cook("1", 5000)], missing: [{ item: { id: "Potion", name: "Potion" }, quantity: 5 }] })];
+    const q = plan(roots, [{ id: "1", kind: "kill" }], (n) => answer(n.id));
+    assert.deepEqual(q.steps.map((s) => s.row), ["Wolf"]);
+    assert.deepEqual(q.byHand, []);
+    const short = (id, x) => ({ item: { id, name: id }, food: true, have: 0, need: 100, make: 800, lasts: 8, for: ["Wolf"], worn: false, ...x });
+    const stock = { short: [short("Fish"), short("Arrow", { worn: true })], goals: [{ id: "stock:Fish", kind: "item", item: "Fish", quantity: 800 }, { id: "stock:Arrow", kind: "item", item: "Arrow", quantity: 800 }], steps: [cook("stock:Fish", 800), cook("stock:Arrow", 800)], noFood: false };
+    const all = stocked([...q.steps, { ...q.steps[0], needs: [0] }], stock, (s) => !s.worn);
+    assert.equal(all.first, 1);
+    assert.deepEqual(all.steps.map((s) => [s.row, s.stop, s.amount]), [["Fish", "gain", 800], ["Wolf", "actions", 50], ["Wolf", "actions", 50]]);
+    assert.deepEqual(all.steps[2].needs, [1]);
+  }
+
+  // A Slayer master: each monster in its own set where the game can change between tasks; else the task there is now, and then the best single set.
+  {
+    const base = { kind: "slayer", id: "Ann", name: "Ann", ok: true, killsPerHour: 100, runsPerHour: 0, task: { id: "Shell", name: "Shell" }, taskLeft: 30 };
+    const found = { worn: base, wornSet: outfit("Sword", "Stab"), best: { ...base, killsPerHour: 110 }, bestSet: outfit("Axe", "Slash"), each: { ...base, killsPerHour: 150 }, tasks: [{ enemy: { id: "Shell", name: "Shell" }, set: outfit("Mallet", "Crush"), killsPerHour: 120, wornKillsPerHour: 40 }, { enemy: { id: "Cloth", name: "Cloth" }, killsPerHour: 200, wornKillsPerHour: 200 }] };
+    const m = (wear) => ({ sets: new Map([["Ann", found]]), looking: false, wear: () => wear, setWear: () => {} });
+    const swap = fightSteps(inSet("Ann", base, m("best"), { dress: true, swap: true }), "Ann", "actions", 5);
+    assert.deepEqual(swap.map((s) => [s.amount, Object.keys(s.sets)]), [[5, ["Shell"]]]);
+    const one = fightSteps(inSet("Ann", base, m("best"), { dress: true, swap: false }), "Ann", "actions", 5);
+    assert.deepEqual(one.map((s) => [s.amount, s.set.gear[0].id, s.hours]), [[1, "Mallet", 0.25], [4, "Axe", 0]]);
+    assert.deepEqual(fightSteps(inSet("Ann", base, m("worn"), { dress: true, swap: true }), "Ann", "out", 0).map((s) => [s.stop, s.set, s.sets]), [["out", undefined, undefined]]);
+    // Two steps for one line of the list: done when both are.
+    const x = { key: "k", kind: "slayer", id: "Ann", name: "Ann", stop: "actions", amount: 5 };
+    const sent = { k: { at: 2, amount: 5, parts: [1, 4] } };
+    const at = (n, share) => leftOf(x, sent, { taken: true, state: "running", at: n, share });
+    assert.deepEqual([at(1, 0.9), at(2, 0.5), at(3, 0), at(3, 0.5), at(4, 0)].map((l) => (l.done ? "done" : l.amount)), [5, 5, 4, 2, "done"]);
   }
   console.log("check-queue: ok");
 } finally {

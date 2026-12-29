@@ -1,6 +1,7 @@
-import type { FightKind, GameQueueState, QueueFight, QueueOutfit, QueueStep, QueueThen } from "../api/types";
+import type { FightKind, GameQueueState, QueueFight, QueueStep, QueueThen } from "../api/types";
 import { formatHours } from "../lib/format";
-import { fightStep, rowKey } from "./gameQueue";
+import { fightSteps, rowKey } from "./gameQueue";
+import type { Dressed } from "./slayerSets";
 
 /**
  * Something put between the goals: a master's tasks, a dungeon, or something that makes money ("skill", with its calculator's key). stop: after amount
@@ -63,8 +64,8 @@ export function moved(list: ListEntry[], index: number, by: -1 | 1): ListEntry[]
   return out;
 }
 
-/** Where in the list sent last each extra was, and how much of it. Goals are worked out again from your save; for these only the game knows. */
-export type SentExtras = Record<string, { at: number; amount: number }>;
+/** Where in the list sent last each extra was, and how much of it; parts: how much each of its steps was for, when it had several. Goals are worked out again from your save; for these only the game knows. */
+export type SentExtras = Record<string, { at: number; amount: number; parts?: number[] }>;
 
 const SENT_KEY = "melvor-calc.queueListSent";
 
@@ -88,9 +89,12 @@ export function saveSent(sent: SentExtras): void {
 export function leftOf(x: Extra, sent: SentExtras, doing: GameQueueState["doing"]): Extra {
   const was = sent[x.key];
   if (x.done || !was || !doing?.taken) return x;
-  if (doing.at > was.at || doing.then || doing.state === "done") return { ...x, done: true };
-  if (doing.at < was.at || doing.share <= 0 || (x.stop !== "actions" && x.stop !== "hours")) return x;
-  const left = x.amount - doing.share * was.amount;
+  const parts = was.parts ?? [was.amount];
+  const on = doing.at - was.at;
+  if (on >= parts.length || doing.then || doing.state === "done") return { ...x, done: true };
+  const through = on < 0 ? 0 : parts.slice(0, on).reduce((n, p) => n + p, 0) + doing.share * parts[on];
+  if (through <= 0 || (x.stop !== "actions" && x.stop !== "hours")) return x;
+  const left = x.amount - through;
   if (left <= 0.01) return { ...x, done: true };
   return { ...x, amount: x.stop === "hours" ? Math.max(0.1, Math.round(left * 10) / 10) : Math.max(1, Math.ceil(left - 1e-6)) };
 }
@@ -119,27 +123,29 @@ export function extrasOf(options: QueueThen): { value: string; label: string; ma
   ];
 }
 
-/** An extra as a step, with what the game says about it now; or why it can't be done. */
-export function extraStep(x: Extra, options: QueueThen, wearing: (f: QueueFight) => { fight: QueueFight; set?: QueueOutfit }): { step?: QueueStep; why?: string; note?: string } {
-  if (x.done) return {};
+/** An extra as its steps, with what the game says about it now; or why it can't be done. */
+export function extraStep(x: Extra, options: QueueThen, wearing: (f: QueueFight) => Dressed): { steps: QueueStep[]; why?: string; note?: string } {
+  const steps: QueueStep[] = [];
+  if (x.done) return { steps };
   if (x.kind === "skill") {
     const row = options.money.find((m) => m.id === x.id && m.skillKey === x.skill);
-    if (!row) return { why: "You can't do this one now, or it isn't among the best for money any more" };
-    if (!(x.amount > 0) || !(row.actionsPerHour > 0)) return { why: "Say for how long" };
+    if (!row) return { steps, why: "You can't do this one now, or it isn't among the best for money any more" };
+    if (!(x.amount > 0) || !(row.actionsPerHour > 0)) return { steps, why: "Say for how long" };
     const hours = row.runsOut ? Math.min(x.amount, row.hours) : x.amount;
     return {
-      step: { skill: row.skillKey, row: row.id, name: row.name, stop: "actions", amount: Math.max(1, Math.round(hours * row.actionsPerHour)), hours, until: `about ${formatHours(hours)}` },
+      steps: [{ skill: row.skillKey, row: row.id, name: row.name, stop: "actions", amount: Math.max(1, Math.round(hours * row.actionsPerHour)), hours, until: `about ${formatHours(hours)}` }],
       note: row.runsOut && x.amount > row.hours ? `You have materials for ${formatHours(row.hours)}` : undefined,
     };
   }
   const there = (x.kind === "slayer" ? options.slayer : options.dungeons).find((o) => o.id === x.id);
-  const { fight: f, set } = there ? wearing(there) : {};
-  if (!f) return { why: x.kind === "dungeon" ? "It isn't safe with what you're wearing now" : "This master isn't open to you now" };
-  if (!f.ok) return { why: f.why ?? "It could kill you" };
-  if (x.stop !== "out" && !(x.amount >= 1)) return { why: x.stop === "level" ? "Say which Slayer level" : "Say how many" };
+  const dressed = there && wearing(there);
+  const f = dressed?.fight;
+  if (!f) return { steps, why: x.kind === "dungeon" ? "It isn't safe with what you're wearing now" : "This master isn't open to you now" };
+  if (!f.ok) return { steps, why: f.why ?? "It could kill you" };
+  if (x.stop !== "out" && !(x.amount >= 1)) return { steps, why: x.stop === "level" ? "Say which Slayer level" : "Say how many" };
   const stop = x.stop === "hours" ? "actions" : x.stop;
   return {
-    step: fightStep(f, f.name, stop, Math.floor(x.amount), set),
+    steps: fightSteps(dressed, f.name, stop, Math.floor(x.amount)),
     note: f.lastsHours !== undefined ? `You have ${f.outOf?.name ?? "food and ammo"} for about ${formatHours(f.lastsHours)}` : undefined,
   };
 }

@@ -16,11 +16,14 @@ public sealed record QueueFoeDto(ObjectRefDto Enemy, int CombatLevel, bool Ok, s
 /// Whether a fight can be left to the queue: Ok when you live through it with the gear you wear and the food you picked, without prayers and
 /// potions (those run out), else Why not. Rates are per hour (GpPerHour: with what the drops sell for). MaxHit: the hardest hit, EatsAt: the HP
 /// the game eats at. LastsHours: how long until OutOf, the food or the ammo, is gone (null: it isn't used up). Foes: for a master, what it can give,
-/// and Task what it gives now.
+/// and Task what it gives now. Uses: everything it uses up, by the hour.
 /// </summary>
 public sealed record QueueFightDto(string Kind, string Id, string Name, string? Icon, bool Ok, string? Why, double KillsPerHour = 0, double RunsPerHour = 0,
     double XpPerHour = 0, double SlayerXpPerHour = 0, double GpPerHour = 0, int MaxHit = 0, int EatsAt = 0, double? LastsHours = null, ObjectRefDto? OutOf = null, double FoodPerHour = 0,
-    IReadOnlyList<QueueFoeDto>? Foes = null, string? Area = null, ObjectRefDto? Task = null, int TaskLeft = 0);
+    IReadOnlyList<QueueFoeDto>? Foes = null, string? Area = null, ObjectRefDto? Task = null, int TaskLeft = 0, IReadOnlyList<QueueUseDto>? Uses = null);
+
+/// <summary>Something a fight uses up (food, arrows, runes), an hour, and how many there are for it.</summary>
+public sealed record QueueUseDto(ObjectRefDto Item, double PerHour, double Have);
 
 /// <summary>What a plan can go on with when it's done: what makes the most gold over Hours, the masters you unlocked, and the dungeons you live through.</summary>
 public sealed record QueueThenDto(double Hours, IReadOnlyList<AwayRowDto> Money, IReadOnlyList<QueueFightDto> Slayer, IReadOnlyList<QueueFightDto> Dungeons);
@@ -150,6 +153,7 @@ internal sealed partial class SimView
             MaxHit = (int)parts.Max(p => Value(p.Fight, "maxhit")),
             FoodPerHour = with.Food is null ? 0 : Of(f => f.FoodPerHour),
             LastsHours = first.Item is null ? null : first.Have / first.PerHour, OutOf = first.Item is null ? null : lk.Ref("Item", first.Item),
+            Uses = used.Where(u => u.PerHour > 0).Select(u => new QueueUseDto(lk.Ref("Item", u.Item), u.PerHour, u.Have)).ToList(),
         };
     }
 

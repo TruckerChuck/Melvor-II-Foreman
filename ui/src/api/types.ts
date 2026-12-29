@@ -2263,6 +2263,8 @@ export interface QueueStep {
   /** Hunting: only with the animal's bait, and with this trap (absent: trapless where it's unlocked). */
   bait?: boolean;
   trap?: string;
+  /** For a master: what each of its monsters is fought in, by its id (one that isn't in it: set). */
+  sets?: Record<string, QueueOutfit>;
 }
 
 export type FightKind = "enemy" | "dungeon" | "slayer";
@@ -2307,6 +2309,30 @@ export interface QueueFight {
   foes?: { enemy: ObjectRef; combatLevel: number; ok: boolean; why?: string }[];
   task?: ObjectRef;
   taskLeft: number;
+  /** What it uses up an hour. */
+  uses?: { item: ObjectRef; perHour: number; have: number }[];
+}
+
+/** Something a list's fights run out of; make: how many more, lasts: hours of those fights it all does for then. worn: on you, where the bank's don't go by themselves. */
+export interface QueueShort {
+  item: ObjectRef;
+  food: boolean;
+  have: number;
+  need: number;
+  make: number;
+  lasts: number;
+  for: string[];
+  cannot?: string;
+  worn: boolean;
+  other?: { item: ObjectRef; count: number; hours: number; fromBank: boolean };
+}
+
+/** POST /api/queue/stock: what to make before a list, as goals worked out. noFood: no food is picked for fights in the game. */
+export interface QueueStock {
+  short: QueueShort[];
+  goals: PlanGoal[];
+  steps: PlanStep[];
+  noFood: boolean;
 }
 
 /**
@@ -2385,6 +2411,8 @@ export interface GameQueueState {
   doing?: { state: "idle" | "running" | "paused" | "done"; title: string; text: string; at: number; count: number; share: number; character?: string; taken: boolean; then?: string; ended?: (string | null)[]; written: string };
   /** The queue in the game can put a set on. */
   canDress: boolean;
+  /** And another one for each Slayer task, and it fills up the arrows you wear. */
+  canSwap: boolean;
   /** The queue sent last. */
   list?: {
     title: string;

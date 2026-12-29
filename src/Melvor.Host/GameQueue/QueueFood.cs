@@ -88,7 +88,7 @@ internal sealed class QueueFood(CalcView calc, SimView sim, SaveWatcher? save, L
             Meal? eats = null;
             if (s.Fight is { } kind)
             {
-                if (Picked(Combat) is { } food && sim.QueueFight(kind, s.Row, s.Set) is { FoodPerHour: > 0 } f)
+                if (Picked(Combat) is { } food && sim.QueueFight(kind, s.Row, s.Set, s.Sets) is { FoodPerHour: > 0 } f)
                     eats = new Meal("Fights", s.Name, food, f.FoodPerHour, sim.QueueHours(s, f) * part, s.Stop == "actions" && kind == "slayer" ? 0.6 / Math.Sqrt(Math.Max(1, s.Amount)) : 0.05, s.Stop == "out");
             }
             else if (key is "thieving" or "agility" && Rows(key, null).GetValueOrDefault(s.Row) is { } row && row.Values.GetValueOrDefault("damage") is > 0)
@@ -121,7 +121,7 @@ internal sealed class QueueFood(CalcView calc, SimView sim, SaveWatcher? save, L
                     double luck = 1 + Luck(s.Step.Stop, s.Step.Amount);
                     if (s.Step.Fight is { } kind)
                     {
-                        if (now is null || sim.QueueFight(kind, s.Step.Row, s.Step.Set) is not { } fight) continue;
+                        if (now is null || sim.QueueFight(kind, s.Step.Row, s.Step.Set, s.Step.Sets) is not { } fight) continue;
                         need += fight.FoodPerHour * sim.QueueHours(s.Step, fight) * s.Part * luck * Heal(now) / Heal(id);
                     }
                     else if (Rows(s.Key!, id).GetValueOrDefault(s.Step.Row) is { } row && row.Values.GetValueOrDefault("food") is { } perHour)

@@ -2,6 +2,7 @@ using System.Text.Json;
 using Melvor.Core.Data;
 using Melvor.Core.Index;
 using Melvor.Host;
+using Melvor.Host.GameQueue;
 
 namespace Melvor.Core.Tests;
 
@@ -41,6 +42,15 @@ internal sealed class MadeUpGame : IDisposable
         Drops = new { FixedItems = Array.Empty<object>() },
     };
 
+    private static object Food(string id, int heals) => new { Id = id, DisplayName = id, Capabilities = new Dictionary<string, object> { ["MelvorBase:Food"] = new { BaseHealing = heals } } };
+    private static object Catch(string id, int ms) => new { Id = id, DisplayName = id, BaseMinInterval = ms, BaseMaxInterval = ms, FishChance = 1.0, BaseExperience = 10, Level = 1, RandomProducts = new[] { new { Item = "MelvorBase:" + id, Weight = 1, MinQuantity = 1, MaxQuantity = 1 } } };
+    private static object Make(string id, string from, int makes, int ms) => new
+    {
+        Id = id, DisplayName = id, BaseInterval = ms, BaseExperience = 10, Level = 1, Steps = 1, Difficulty = 1,
+        Products = new[] { new { Item = "MelvorBase:" + id, Quantity = makes, Chance = 1.0 } }, Ingredients = new { Items = new[] { new { Item = "MelvorBase:" + from, Quantity = 1 } } },
+    };
+    private static object Skill(string id, params string[] recipes) => new { Id = id, Recipes = recipes.Select(r => new { Id = "MelvorBase:" + r }).ToArray() };
+
     private static object Style(string id, string strength, string level) => new
     {
         Id = id, UsesSpells = false,
@@ -58,6 +68,8 @@ internal sealed class MadeUpGame : IDisposable
     public GameData Data { get; } = new();
     public SaveWatcher Save { get; }
     public SimView Sim { get; }
+    public FoodView Foods { get; }
+    public QueueStock Stock { get; }
 
     public MadeUpGame(MadeUpSave save)
     {
@@ -91,8 +103,15 @@ internal sealed class MadeUpGame : IDisposable
                     Gear("Shield", "Offhand", [Stat("StabDefence", 40)], protection: 60),
                     Gear("Plate", "Torso", [Stat("StabDefence", 60)], protection: 120),
                     Gear("Shirt", "Torso", [Stat("StabDefence", 5)], protection: 5),
-                    new { Id = "Fish", DisplayName = "Fish", Capabilities = new Dictionary<string, object> { ["MelvorBase:Food"] = new { BaseHealing = 100 } } },
+                    Food("Fish", 100), Food("Eel", 200), Food("Bread", 100),
+                    new { Id = "RawFish", DisplayName = "RawFish" }, new { Id = "RawEel", DisplayName = "RawEel" }, new { Id = "Log", DisplayName = "Log" },
                 },
+                // An eel heals twice as much as a fish and takes four times as long to catch. Nobody bakes bread.
+                ["FishingRecipe"] = new[] { Catch("RawFish", 4000), Catch("RawEel", 16000) },
+                ["CookingRecipe"] = new[] { Make("Fish", "RawFish", 1, 3000), Make("Eel", "RawEel", 1, 3000) },
+                ["ArtisanRecipe"] = new[] { Make("Arrow", "Log", 20, 2000) },
+                ["WoodcuttingRecipe"] = Array.Empty<object>(),
+                ["EntityConfig"] = new[] { Skill("Fishing", "RawFish", "RawEel"), Skill("Cooking", "Fish", "Eel"), Skill("Fletching", "Arrow") },
                 // Shell: crush it. Cloth: stab it. Ogre: one hit can kill whatever you wear.
                 ["Enemy"] = new[] { Monster("Shell", 250, 0), Monster("Cloth", 0, 250), Monster("Ogre", 100, 100, 200, 900, 900) },
                 ["CombatArea"] = new object[]
@@ -107,14 +126,19 @@ internal sealed class MadeUpGame : IDisposable
         var lk = new Lookups(Data, ReverseIndex.Build(Data));
         var items = new ItemView(lk, Save);
         var enemies = new EnemyView(lk, items, Save);
-        Sim = new SimView(lk, Save, new CombatView(lk, enemies, Save), enemies) { Calc = new CalcView(lk, Save) };
+        var combat = new CombatView(lk, enemies, Save);
+        var calc = new CalcView(lk, Save);
+        items.Calc = calc;
+        Foods = new FoodView(lk, Save) { Combat = combat, Calc = calc, Items = items };
+        Sim = new SimView(lk, Save, combat, enemies) { Calc = calc, Foods = Foods };
+        Stock = new QueueStock(Sim, Foods, Save, lk) { Plan = new PlannerView(lk, Save, calc, items, Sim, new MasteryView(lk, Save, enemies), combat).Make };
     }
 
     /// <summary>All combat levels 50, a sword on, fish picked.</summary>
-    public static MadeUpSave With(Dictionary<string, int>? bank = null, Dictionary<string, (string, int)>? stored = null, Dictionary<string, (string, int)>? worn = null, Dictionary<string, (string, int, int)>? tasks = null) => new()
+    public static MadeUpSave With(Dictionary<string, int>? bank = null, Dictionary<string, (string, int)>? stored = null, Dictionary<string, (string, int)>? worn = null, Dictionary<string, (string, int, int)>? tasks = null, int fish = 1000) => new()
     {
-        Levels = new[] { "Attack", "Strength", "Defence", "Hitpoints", "Ranged", "Magic", "Slayer" }.ToDictionary(l => l, _ => 50),
-        Bank = new Dictionary<string, int>(bank ?? []) { ["Fish"] = 1000 },
+        Levels = new[] { "Attack", "Strength", "Defence", "Hitpoints", "Ranged", "Magic", "Slayer", "Fishing", "Cooking", "Fletching" }.ToDictionary(l => l, _ => 50),
+        Bank = new Dictionary<string, int>(bank ?? []) { ["Fish"] = fish },
         Worn = worn ?? new() { ["Weapon"] = ("Sword", 1), ["Torso"] = ("Plate", 1) },
         Stored = stored ?? [], Food = "Fish", Tasks = tasks ?? [],
     };

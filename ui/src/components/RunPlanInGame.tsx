@@ -66,7 +66,7 @@ function PlanDialog({ tabs, steps: planned, name, stale, onClose }: Props & { on
   const goals = active.flatMap((t) => t.goals);
   const gear = useFightGear(working ? [] : fightsIn(roots, goals), queue && !!queue.canDress, version);
   const sets = useMasterSets(list.flatMap((e) => ("extra" in e && e.extra.kind === "slayer" ? [e.extra.id] : [])));
-  const canDress = !!queue?.canDress;
+  const can = { dress: !!queue?.canDress, swap: !!queue?.canSwap };
   const ready = !working && !gear.looking && !!options.value && !!queue;
 
   const work = (): Line[] => {
@@ -80,9 +80,9 @@ function PlanDialog({ tabs, steps: planned, name, stale, onClose }: Props & { on
         parts.push({ part: { roots: tabRoots(tab, planned), goals: tab.goals }, line: (s, byHand) => ({ key: tab.id, title: name(tab), steps: s, hours: hours(s), tab, byHand }) });
       } else {
         const left = leftOf(e.extra, sent, doing);
-        const { step, why, note } = extraStep(left, options.value!, (f) => (f.kind === "slayer" ? inSet(f.id, f, sets, canDress) : { fight: f }));
+        const { steps, why, note } = extraStep(left, options.value!, (f) => (f.kind === "slayer" ? inSet(f.id, f, sets, can) : { fight: f }));
         parts.push({
-          part: { steps: step ? [step] : [] },
+          part: { steps },
           line: (s) => ({ key: e.extra.key, title: e.extra.kind === "slayer" ? `Slayer: ${e.extra.name}` : e.extra.name, steps: s, hours: hours(s), extra: e.extra, left, why, note }),
         });
       }
@@ -109,11 +109,11 @@ function PlanDialog({ tabs, steps: planned, name, stale, onClose }: Props & { on
   const change = (x: Extra, to: Partial<Extra>) => keep(list.map((e) => ("extra" in e && e.extra.key === x.key ? { extra: { ...x, ...to } } : e)));
 
   /** What the game did of the extras stays done, and where each is in this list is kept to see that again. */
-  const remember = () => {
+  const remember = (first: number) => {
     const now: ReturnType<typeof loadSent> = {};
-    let step = 0;
+    let step = first;
     for (const l of lines) {
-      if ("extra" in l && l.steps.length > 0) now[l.extra.key] = { at: step, amount: l.left.amount };
+      if ("extra" in l && l.steps.length > 0) now[l.extra.key] = { at: step, amount: l.left.amount, parts: l.steps.length > 1 ? l.steps.map((s) => (s.stop === "actions" ? s.amount : 0)) : undefined };
       step += l.steps.length;
     }
     saveSent(now);
@@ -166,7 +166,7 @@ function PlanDialog({ tabs, steps: planned, name, stale, onClose }: Props & { on
                       <Amount key={times} x={l.extra} onChange={(to) => change(l.extra, to)} />
                     )
                   ) : null}
-                  {"extra" in l && l.extra.kind === "slayer" && !l.left.done ? <SetChoice master={l.extra.id} name={l.extra.name} sets={sets} canDress={canDress} /> : null}
+                  {"extra" in l && l.extra.kind === "slayer" && !l.left.done ? <SetChoice master={l.extra.id} name={l.extra.name} sets={sets} can={can} /> : null}
                   {"extra" in l && !l.left.done && l.left.amount !== l.extra.amount ? <span className="live-sub">Part of it is done: {l.steps[0]?.until} left.</span> : null}
                   {"extra" in l && (l.why ?? l.note) ? <span className={l.why ? "queue-list-why" : "live-sub"}>{l.why ? `Left out: ${l.why.charAt(0).toLowerCase()}${l.why.slice(1)}.` : `${l.note}.`}</span> : null}
                   {"byHand" in l && l.byHand.length > 0 ? <span className="queue-list-why">Do these yourself first: {l.byHand.join(", ")}.</span> : null}
