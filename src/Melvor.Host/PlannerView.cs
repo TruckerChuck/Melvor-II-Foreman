@@ -290,12 +290,12 @@ internal sealed class PlannerView(Lookups lk, SaveWatcher? save, CalcView calc, 
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, (OptimizeCandidateDto Loadout, Melvor.Calc.RunSummary Run)?> _loadoutCache =
         new(StringComparer.Ordinal);
 
-    /// <summary>What the training search depends on: combat skill levels, worn items, slots still locked, items ever found (new gear).</summary>
+    /// <summary>What the training search depends on: combat skill levels, worn items, slots still locked, the gear you own and the food you picked.</summary>
     private string CombatSignature(PlayerState state) =>
         string.Join(",", SimView.TrainableSkills.Select(s => state.Level(s).ToString(CultureInfo.InvariantCulture)))
         + "|" + string.Join(",", state.WornItems.Order(StringComparer.Ordinal))
         + "|" + string.Join(",", sim.LockedSlotPins().Keys.Order(StringComparer.Ordinal))
-        + "|" + (save?.Current is null ? 0 : save.Found.Count).ToString(CultureInfo.InvariantCulture);
+        + "|" + sim.GearKey();
 
     private IReadOnlyDictionary<string, HashSet<string>>? _droppedBy;
 

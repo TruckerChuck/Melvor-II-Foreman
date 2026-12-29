@@ -70,6 +70,7 @@ internal sealed class MadeUpGame : IDisposable
     public SimView Sim { get; }
     public FoodView Foods { get; }
     public QueueStock Stock { get; }
+    public PlannerView Plans { get; }
 
     public MadeUpGame(MadeUpSave save)
     {
@@ -100,6 +101,7 @@ internal sealed class MadeUpGame : IDisposable
                     Gear("Mallet", "Weapon", [Stat("AttackInterval", 3000), Stat("CrushAttack", 60), Stat("MeleeStrength", 40)], 300, weapon: "Mallet", twoHands: true),
                     Gear("Bow", "Weapon", [Stat("AttackInterval", 3000), Stat("AccurateAttack", 60), Stat("RangedStrength", 40)], 300, weapon: "Bow", needsAmmo: "Arrows", twoHands: true),
                     Gear("Arrow", "Ammo", [Stat("RangedStrength", 10)], ammo: "Arrows"),
+                    Gear("Dart", "Ammo", [Stat("RangedStrength", 5)], ammo: "Arrows"),
                     Gear("Shield", "Offhand", [Stat("StabDefence", 40)], protection: 60),
                     Gear("Plate", "Torso", [Stat("StabDefence", 60)], protection: 120),
                     Gear("Shirt", "Torso", [Stat("StabDefence", 5)], protection: 5),
@@ -131,16 +133,17 @@ internal sealed class MadeUpGame : IDisposable
         items.Calc = calc;
         Foods = new FoodView(lk, Save) { Combat = combat, Calc = calc, Items = items };
         Sim = new SimView(lk, Save, combat, enemies) { Calc = calc, Foods = Foods };
-        Stock = new QueueStock(Sim, Foods, Save, lk) { Plan = new PlannerView(lk, Save, calc, items, Sim, new MasteryView(lk, Save, enemies), combat).Make };
+        Plans = new PlannerView(lk, Save, calc, items, Sim, new MasteryView(lk, Save, enemies), combat);
+        Stock = new QueueStock(Sim, Foods, Save, lk) { Plan = Plans.Make };
     }
 
     /// <summary>All combat levels 50, a sword on, fish picked.</summary>
-    public static MadeUpSave With(Dictionary<string, int>? bank = null, Dictionary<string, (string, int)>? stored = null, Dictionary<string, (string, int)>? worn = null, Dictionary<string, (string, int, int)>? tasks = null, int fish = 1000) => new()
+    public static MadeUpSave With(Dictionary<string, int>? bank = null, Dictionary<string, (string, int)>? stored = null, Dictionary<string, (string, int)>? worn = null, Dictionary<string, (string, int, int)>? tasks = null, int fish = 1000, string food = "Fish") => new()
     {
         Levels = new[] { "Attack", "Strength", "Defence", "Hitpoints", "Ranged", "Magic", "Slayer", "Fishing", "Cooking", "Fletching" }.ToDictionary(l => l, _ => 50),
         Bank = new Dictionary<string, int>(bank ?? []) { ["Fish"] = fish },
         Worn = worn ?? new() { ["Weapon"] = ("Sword", 1), ["Torso"] = ("Plate", 1) },
-        Stored = stored ?? [], Food = "Fish", Tasks = tasks ?? [],
+        Stored = stored ?? [], Food = food, Tasks = tasks ?? [],
     };
 
     public void Dispose() { Save.Dispose(); Data.Dispose(); }

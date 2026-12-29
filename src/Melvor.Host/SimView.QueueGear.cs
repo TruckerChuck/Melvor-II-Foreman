@@ -1,5 +1,6 @@
 using Melvor.Calc;
 using Melvor.Core.Data;
+using Melvor.Core.Saves;
 using Melvor.Host.GameQueue;
 
 namespace Melvor.Host;
@@ -56,8 +57,21 @@ internal sealed partial class SimView
             (QueueFightDto Fight, double Net)? Works(QueueOutfitDto set) =>
                 Counts(ask, Bare(onTask, set), enemy, area) && Fight(set) is { Ok: true } f && Lasts(f, enemy, area, onTask, set, ask.Kills) ? (f, Net(f, set)) : null;
             (QueueOutfitDto Set, QueueFightDto Fight, double Net)? best = null;
-            foreach (var set in SetsFor([(enemy, area)], have, objective, masterId, ask.Style ?? (ask.Stance is { } s ? ActionCtx.Str(Data.Get("AttackStance", s)?.Json ?? default, "CombatStyle") : null), ask.Stance, ask.MinHit))
-                if (Works(set) is { } found && found.Net > (best?.Net ?? wornNet * WorthIt)) best = (set, found.Fight, found.Net);
+            string? style = ask.Style ?? (ask.Stance is { } s ? ActionCtx.Str(Data.Get("AttackStance", s)?.Json ?? default, "CombatStyle") : null);
+            // The best arrows can be the ones you have a handful of: without those too, for the ones that last.
+            var left = new Dictionary<string, long>(have, StringComparer.Ordinal);
+            for (int round = 0; round < 3; round++)
+            {
+                var few = new HashSet<string>(StringComparer.Ordinal);
+                foreach (var set in SetsFor([(enemy, area)], left, objective, masterId, round == 0 ? style : "MelvorBase:Ranged", ask.Stance, ask.MinHit))
+                {
+                    if (Works(set) is { } found && found.Net > (best?.Net ?? wornNet * WorthIt)) best = (set, found.Fight, found.Net);
+                    if (set.Gear.FirstOrDefault(g => g.Stack) is { Id: { } ammo } && Fight(set) is { Ok: true } f && f.Uses?.FirstOrDefault(u => u.Item.Id == ammo) is { } use
+                        && use.Have < use.PerHour * Hours(f, ask.Kills)) few.Add(ammo);
+                }
+                if (few.Count == 0) break;
+                foreach (string ammo in few) left.Remove(ammo);
+            }
             if (best is { } b)
             {
                 // Hits of at least so much: what the search found, because the kills don't say how often it does.
@@ -105,10 +119,24 @@ internal sealed partial class SimView
     private double MakingHours(QueueFightDto f, GameObject enemy, GameObject area, bool onTask, QueueOutfitDto? set) =>
         Uses(f, enemy, area, onTask, set).Sum(u => u.PerHour * (Foods?.UnitHours(u.Item) ?? 0));
 
+    /// <summary>
+    /// The gear there is (bank, worn, saved outfits; two of a ring count) and the food that's picked, for what's searched with it to be kept until that
+    /// changes. Not how many arrows, or every fight would be a change.
+    /// </summary>
+    internal string GearKey()
+    {
+        var have = CanWear();
+        foreach (var slot in (save?.Current?.ReadEquipment()?.Loadouts.Values ?? []).SelectMany(l => l))
+            if (slot.ItemId is not null && !slot.IsOccupied) have[slot.ItemId] = have.GetValueOrDefault(slot.ItemId) + 1;
+        return save?.Current?.ReadSelectedFood(CombatFight.Entity) + ":" + string.Join(",", have.Where(kv => IsGear(kv.Key)).OrderBy(kv => kv.Key, StringComparer.Ordinal).Select(kv => $"{kv.Key}{(kv.Value > 1 && !IsAmmo(kv.Key) ? "*2" : "")}"));
+    }
+
+    private static double Hours(QueueFightDto f, double kills) => Math.Min(SetHours, kills > 0 && f.KillsPerHour > 0 ? kills / f.KillsPerHour : SetHours);
+
     /// <summary>What it uses up and you can't make is there for all of it, or for a night.</summary>
     private bool Lasts(QueueFightDto f, GameObject enemy, GameObject area, bool onTask, QueueOutfitDto? set, double kills)
     {
-        double hours = Math.Min(SetHours, kills > 0 && f.KillsPerHour > 0 ? kills / f.KillsPerHour : SetHours);
+        double hours = Hours(f, kills);
         var have = CanWear();
         return Uses(f, enemy, area, onTask, set).All(u => u.Item == Bare(onTask, set).Food || Foods?.UnitHours(u.Item) is not null || have.GetValueOrDefault(u.Item) >= u.PerHour * hours);
     }

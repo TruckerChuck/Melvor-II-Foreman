@@ -50,6 +50,13 @@ public class QueueGearTests
     }
 
     [Fact]
+    public void Arrows_that_last_go_before_a_handful_of_better_ones()
+    {
+        using var game = new MadeUpGame(MadeUpGame.With(new() { ["Bow"] = 1, ["Arrow"] = 20, ["Dart"] = 12000 }));
+        Assert.Equal("Dart", In(Ask(game, new(Cloth, Style: "MelvorBase:Ranged", Kills: 500)).BestSet, "Ammo"));
+    }
+
+    [Fact]
     public void Arrows_that_would_run_out_and_that_you_cannot_make_are_no_set()
     {
         using var game = new MadeUpGame(MadeUpGame.With(new() { ["Bow"] = 1, ["Arrow"] = 20 }));
@@ -92,5 +99,21 @@ public class QueueGearTests
         // The game can't pick Crush with a sword, and would leave the whole fight out for it.
         var asked = new QueueOutfitDto([new("MelvorBase:Weapon", "MelvorBase:Sword"), new("MelvorBase:Torso", "MelvorBase:Plate")], "MelvorBase:Crush", null);
         Assert.Equal("MelvorBase:Stab", game.Sim.QueueOutfit(asked)!.Stance);
+    }
+
+    // The Planner keeps the loadouts it searched: they were kept after you sold the sword they were for, or picked another food.
+    [Fact]
+    public void The_planner_searches_again_when_your_gear_or_food_changes()
+    {
+        static string Key(Dictionary<string, int> bank, string food = "Fish")
+        {
+            using var game = new MadeUpGame(MadeUpGame.With(bank, food: food));
+            return game.Plans.Inputs([], true).Signature;
+        }
+        string with = Key(new() { ["Mallet"] = 1, ["Arrow"] = 500 });
+        Assert.NotEqual(with, Key(new() { ["Arrow"] = 500 }));
+        Assert.NotEqual(with, Key(new() { ["Mallet"] = 1, ["Arrow"] = 500 }, "Eel"));
+        // Not for a few arrows shot, or for something that isn't gear.
+        Assert.Equal(with, Key(new() { ["Mallet"] = 1, ["Arrow"] = 400, ["Log"] = 7 }));
     }
 }
