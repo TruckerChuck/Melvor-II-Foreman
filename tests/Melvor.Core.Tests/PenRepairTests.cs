@@ -4,6 +4,7 @@ using Xunit;
 namespace Melvor.Core.Tests;
 
 /// <summary>What the pens' repairs take over a plan, with what the player has against wear.</summary>
+[Collection(MadeUpGameGroup.Name)]
 public class PenRepairTests
 {
     private static double LogsPerHour(params string[] bought)

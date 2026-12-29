@@ -5,6 +5,7 @@ using Xunit;
 namespace Melvor.Core.Tests;
 
 /// <summary>What the queue puts on for a plan's fights and for each Slayer task, by what the monster is weak to.</summary>
+[Collection(MadeUpGameGroup.Name)]
 public class QueueGearTests
 {
     private const string Shell = "MelvorBase:Shell", Cloth = "MelvorBase:Cloth";

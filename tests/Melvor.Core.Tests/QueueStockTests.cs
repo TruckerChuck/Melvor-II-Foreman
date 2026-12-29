@@ -4,6 +4,7 @@ using Xunit;
 namespace Melvor.Core.Tests;
 
 /// <summary>What is made before a list's fights begin: food, arrows and runes for hours, from the bank first.</summary>
+[Collection(MadeUpGameGroup.Name)]
 public class QueueStockTests
 {
     private static QueueStepDto Fight(string enemy, double kills, QueueOutfitDto? set = null) => new("combat", "MelvorBase:" + enemy, enemy, "actions", kills, Fight: "enemy", Set: set);

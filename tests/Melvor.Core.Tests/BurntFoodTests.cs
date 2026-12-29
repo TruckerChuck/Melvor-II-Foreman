@@ -3,6 +3,7 @@ using Xunit;
 namespace Melvor.Core.Tests;
 
 /// <summary>What burns has to be caught too: the time from nothing, and what a bank's worth makes.</summary>
+[Collection(MadeUpGameGroup.Name)]
 public class BurntFoodTests
 {
     [Fact]
