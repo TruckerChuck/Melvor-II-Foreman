@@ -35,7 +35,7 @@ export function SetChoice({ master, name, sets, can }: { master: string; name: s
         ) : null}
       </span>
     );
-  if (!s.best || !s.bestSet) return <span className="live-sub">{s.tasks && can.dress ? `No single set is better than what you wear for all of ${name}'s tasks. The task you have now gets its own.` : `What you're wearing is about the best you own for ${name}'s tasks.`}</span>;
+  if (!s.best || !s.bestSet) return <span className="live-sub">{s.tasks && can.dress ? `No single set is better than what you wear for all of ${name}'s tasks. If another one is better for the task you have now, that goes on for it.` : `What you're wearing is about the best you own for ${name}'s tasks.`}</span>;
   const { on, off } = changes(s.wornSet, s.bestSet);
   const style = [s.bestSet.stanceName && s.bestSet.stance !== s.wornSet.stance ? `style ${s.bestSet.stanceName}` : "", s.bestSet.spellName && s.bestSet.spell !== s.wornSet.spell ? `spell ${s.bestSet.spellName}` : ""].filter(Boolean);
   const what = `${list(on)}${off.length ? ` instead of ${list(off)}` : ""}${style.length ? `${on.length ? ", " : ""}${style.join(", ")}` : ""}`;
