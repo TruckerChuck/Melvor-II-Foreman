@@ -21,10 +21,19 @@ export interface WhatsNew {
 }
 
 export const WHATS_NEW: WhatsNew = {
-  version: "1.10.0",
-  title: "Melvor II Foreman 1.10.0",
+  version: "1.10.1",
+  title: "Melvor II Foreman 1.10.1",
   intro: "Run in game changes your gear for each fight.",
   sections: [
+    {
+      heading: "Fixed in 1.10.1",
+      tone: "hotfix",
+      items: [
+        "A goal for 1 item from a fight asks the game for 1. It asked for 2, so it took twice as long, and bigger goals got 5% extra. Tools made for a later step had the same problem. Send your list again: the one in your game still has the old amounts.",
+        "The Planner no longer rules out a monster because of what you're wearing. If you can't win in that, it plans the fight with the best gear you own, as Run in game already did. With a bow on and no arrows, even Rainbow Slime was out of reach.",
+        "When no gear you own can win a fight, the Planner says so, instead of that nothing you can do gives the item. It looks again when you get new gear or levels.",
+      ],
+    },
     {
       heading: "New in 1.10.0",
       items: [
@@ -47,7 +56,6 @@ export const WHATS_NEW: WhatsNew = {
     },
     {
       heading: "Fixed in 1.9.5",
-      tone: "hotfix",
       items: [
         "Guild ranks you planned before 1.9.4 could end a little short, like Apprentice Runecrafter at 14 of 15 points: \"make 200,000 GP of items\" stopped after 57 Fire Wands, 970 GP too soon. The queue now goes on until the game calls the task done, for those plans too.",
         "\"Then\" no longer lists guild steps you've finished. A guild goal is done when the game says so, whatever is left in your bank.",
