@@ -105,6 +105,25 @@ try {
     assert.deepEqual(stocked(q.steps, stock, (s) => !s.worn, true).steps[1].needs, [0]);
   }
 
+  // What a goal asks for is what the game is asked for: one item is one, from a fight as from a skill. So is a tool made for a later step; only of a pile of
+  // materials is a bit more made, because the plan counts averages.
+  {
+    const made = (id, n) => ({ item: { id, name: id }, quantity: n });
+    const drop = (goalId, id, n) => step({ goalId, item: { id, name: id }, quantity: n, source: "enemy:Slime", enemy: { id: "Slime", name: "Slime" }, kills: 35 * n, produced: [made(id, n), made("Goo", 20 * n)] });
+    const craft = (goalId, id, n, children = []) => step({ goalId, title: id, item: { id, name: id }, quantity: n, source: `row:crafting/${id}`, segments: [{ skill: "crafting", row: { id, name: id }, fromLevel: 50, toLevel: 50, hours: 1, actions: n, makes: [made(id, n)], uses: children.flatMap((c) => (c.item ? [made(c.item.id, c.quantity)] : [])) }], produced: [made(id, n)], children });
+    const asks = (root) => plan([root], [{ id: "1", kind: "item", item: root.item.id, quantity: root.quantity }], (n) => answer(n.id)).steps.map((s) => [s.item, s.amount, s.until, s.hours]);
+    assert.deepEqual(asks(drop("1", "Gel", 1)), [["Gel", 1, "get 1 Gel", 0.35]]);
+    assert.deepEqual(asks(drop("1", "Gel", 3)), [["Gel", 3, "get 3 Gel", 1.05]]);
+    // A goal's own target is as it is, however many: it isn't what a later step counts on.
+    assert.deepEqual(asks(drop("1", "Gel", 200)), [["Gel", 200, "get 200 Gel", 70]]);
+    assert.deepEqual(asks(craft("1", "Ring", 200)).map((s) => s[1]), [200]);
+    // For a later step: two are two, a tool is one, and of a hundred there are five more.
+    assert.deepEqual(asks(craft("1", "Staff", 1, [drop("1", "Gel", 2)])).map((s) => s[1]), [2, 1]);
+    assert.deepEqual(asks(craft("1", "Staff", 1, [craft("1", "Chisel", 1)])).map((s) => s.slice(0, 3)), [["Chisel", 1, "make 1"], ["Staff", 1, "make 1"]]);
+    assert.deepEqual(asks(craft("1", "Staff", 1, [drop("1", "Gel", 100)])), [["Gel", 105, "get 105 Gel", 36.75], ["Staff", 1, "make 1", 1]]);
+    assert.deepEqual(asks(craft("1", "Staff", 1, [craft("1", "Bar", 100)])).map((s) => s[1]), [105, 1]);
+  }
+
   // A Slayer master: each monster in its own set where the game can change between tasks; else the task there is now, and then the best single set.
   {
     const base = { kind: "slayer", id: "Ann", name: "Ann", ok: true, killsPerHour: 100, runsPerHour: 0, task: { id: "Shell", name: "Shell" }, taskLeft: 30 };
