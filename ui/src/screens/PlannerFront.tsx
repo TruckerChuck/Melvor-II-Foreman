@@ -510,8 +510,11 @@ export function stopOf(roots: PlanStep[]): Stop | undefined {
   }
   const stuck = find(roots, (s) => !s.reached);
   if (!stuck) return undefined;
-  const why = stuck.sources.find((s) => !s.available && s.note)?.note;
+  const fights = stuck.sources.filter((s) => s.kind === "enemy");
+  const why = stuck.sources.find((s) => !s.available && s.note && s.kind !== "enemy")?.note;
   if (why) return { text: `${why[0].toUpperCase()}${why.slice(1)}.` };
+  // Not a level or a place that's missing: it drops where you can go, and the fight is too hard.
+  if (fights.length) return { text: `${stuck.item?.name ?? "This"} drops from ${fights[0].name}${fights.length > 1 ? " and others" : ""}, and the gear you own can't win that fight yet.` };
   const short = stuck.missing[0];
   if (short) return { text: `Nothing you can do yet gives ${short.item.name ?? "this"} (${qty(short.quantity)} needed).` };
   if (stuck.enemy || /kills?/.test(stuck.title)) return { text: "The gear you own can't win this fight yet." };

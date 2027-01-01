@@ -112,6 +112,44 @@ public class QueueGearTests
         Assert.Equal("MelvorBase:Stab", game.Sim.QueueOutfit(asked)!.Stance);
     }
 
+    private static PlanResultDto Plan(MadeUpGame game, string item)
+    {
+        var id = game.Plans.Start(new PlanRequestDto([new PlanGoalDto("g", "item", Item: "MelvorBase:" + item, Quantity: 1)])).JobId;
+        for (int i = 0; i < 600 && game.Plans.Status(id) is { Finished: false }; i++) Thread.Sleep(50);
+        return game.Plans.Status(id)?.Result ?? throw new InvalidOperationException(game.Plans.Status(id)?.Error);
+    }
+
+    // A bow without arrows kills nothing, and the Planner took that for all you could do: what only monsters drop was out of reach.
+    [Fact]
+    public void The_planner_gets_a_drop_with_gear_from_the_bank_when_what_you_wear_kills_nothing()
+    {
+        using var game = new MadeUpGame(MadeUpGame.With(new() { ["Mallet"] = 1, ["Plate"] = 1 }, worn: new() { ["Weapon"] = ("Bow", 1) }));
+        Assert.False(Ask(game, new(Shell)).Worn.Ok);
+        var step = Assert.Single(Plan(game, "Gel").Steps);
+        Assert.True(step.Reached);
+        Assert.Equal(Shell, step.Enemy?.Id);
+        Assert.Equal("MelvorBase:Mallet", step.Loadout?.Equipment.GetValueOrDefault("MelvorBase:Weapon"));
+        Assert.Equal(1, step.Kills, 3);
+    }
+
+    [Fact]
+    public void A_drop_no_gear_of_yours_wins_is_looked_at_again_once_you_own_something_else()
+    {
+        static PlanResultDto Of(Dictionary<string, int> bank, Dictionary<string, (string, int)> worn)
+        {
+            using var game = new MadeUpGame(MadeUpGame.With(bank, worn: worn));
+            var plan = Plan(game, "Tusk");
+            Assert.False(Assert.Single(plan.Steps).Reached);
+            Assert.Equal("even the best gear you own can't win it", Assert.Single(plan.Steps[0].Sources).Note);
+            Assert.Equal(plan.InputSignature, game.Plans.Inputs(plan.InputSkills, plan.UsesCombat).Signature);
+            return plan;
+        }
+        string before = Of(new() { ["Sword"] = 1 }, new() { ["Weapon"] = ("Bow", 1) }).InputSignature;
+        Assert.NotEqual(before, Of(new() { ["Sword"] = 1, ["Mallet"] = 1 }, new() { ["Weapon"] = ("Bow", 1) }).InputSignature);
+        // Not for changing into what you had: the queue does that for every fight.
+        Assert.Equal(before, Of(new() { ["Bow"] = 1 }, new() { ["Weapon"] = ("Sword", 1) }).InputSignature);
+    }
+
     // The Planner keeps the loadouts it searched: they were kept after you sold the sword they were for, or picked another food.
     [Fact]
     public void The_planner_searches_again_when_your_gear_or_food_changes()
