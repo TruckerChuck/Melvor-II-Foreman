@@ -96,6 +96,16 @@ public class PlannerTests
         public IReadOnlyList<PlanCombatSource> CombatSources(string itemId, Action<string, int, int>? progress, CancellationToken cancel) =>
             Fights.Where(f => f.Gives.ContainsKey(itemId)).ToList();
 
+        /// <summary>What the best gear you own does to an enemy, and which were looked for.</summary>
+        public Dictionary<string, PlanCombatSource> Best { get; } = new(StringComparer.Ordinal);
+        public List<string> Searched { get; } = [];
+
+        public PlanCombatSource? BestFight(string enemyId, Action<string, int, int>? progress, CancellationToken cancel)
+        {
+            Searched.Add(enemyId);
+            return Best.GetValueOrDefault(enemyId);
+        }
+
         public PlanCombatSpot? CombatXpPerHour(IReadOnlyList<string> skills, IReadOnlyDictionary<string, double> xp,
             Action<string, int, int>? progress, CancellationToken cancel)
         {
@@ -960,6 +970,85 @@ public class PlannerTests
         Assert.False(step.Reached);
         Assert.Null(step.Enemy);
         Assert.Contains(step.Notes, n => n.Contains("Dragon") && n.Contains("kills none"));
+    }
+
+    private static PlanCombatSource Worn(string id, string item) => new(id, id.ToUpperInvariant(), 0, D(), D((item, 0)), D());
+
+    private static PlanCombatSource Owned(string id, string item, double perHour) => new(id, id.ToUpperInvariant(), perHour * 10, D(), D((item, perHour)), D(), Loadout: id + "|sig");
+
+    [Fact]
+    public void An_item_only_a_fight_gives_is_got_in_the_best_gear_you_own_when_what_you_wear_kills_none()
+    {
+        var rates = new FakeRates();
+        rates.Fights.Add(Worn("slime", "gel"));
+        rates.Best["slime"] = Owned("slime", "gel", 5);
+        var step = new Planner(rates, Xp(), D()).Run([new ItemGoal("g", "gel", 10, false)]).Steps[0];
+        Assert.True(step.Reached);
+        Assert.Equal("slime", step.Enemy);
+        Assert.Equal("slime|sig", step.FightLoadout);
+        Assert.Equal(2, step.Hours, 6);
+        Assert.Contains(step.Notes, n => n.Contains("What you're wearing can't win this fight"));
+        Assert.True(Assert.Single(step.Sources).Available);
+    }
+
+    [Fact]
+    public void A_fight_what_you_wear_cannot_win_is_there_to_choose_and_then_planned_in_the_best_gear_you_own()
+    {
+        var rates = new FakeRates();
+        rates.Fights.Add(Worn("rock", "ore"));
+        rates.Best["rock"] = Owned("rock", "ore", 5);
+        // Mining gives ore too, so nothing is looked for (it takes seconds), but it isn't ruled out either.
+        var mined = new Planner(rates, Xp(), D()).Run([new ItemGoal("g", "ore", 100, false)]).Steps[0];
+        Assert.Equal("row:mining/ore", mined.Source);
+        Assert.Empty(rates.Searched);
+        Assert.True(mined.Sources.Single(o => o.Key == "enemy:rock") is { Available: false, Untried: true });
+        var goal = new ItemGoal("g", "ore", 100, false) { Sources = new Dictionary<string, string> { ["ore"] = "enemy:rock" } };
+        var fought = new Planner(rates, Xp(), D()).Run([goal]).Steps[0];
+        Assert.Equal("enemy:rock", fought.Source);
+        Assert.Equal(20, fought.Hours, 6);
+        Assert.DoesNotContain(fought.Notes, n => n.Contains("your choice"));
+    }
+
+    [Fact]
+    public void A_guild_task_for_drops_finds_gear_for_it_although_a_skill_gives_the_item_too()
+    {
+        var rates = new FakeRates();
+        rates.Fights.Add(Worn("rock", "ore"));
+        rates.Best["rock"] = Owned("rock", "ore", 5);
+        var step = new Planner(rates, Xp(), D()).Run([new ItemGoal("g", "ore", 100, false) { From = "enemy:" }]).Steps[0];
+        Assert.Equal("enemy:rock", step.Source);
+    }
+
+    [Fact]
+    public void A_fight_no_gear_you_own_wins_says_so()
+    {
+        var rates = new FakeRates();
+        rates.Fights.Add(Worn("rock", "ore"));
+        rates.Best["rock"] = Owned("rock", "ore", 0);
+        var goal = new ItemGoal("g", "ore", 100, false) { Sources = new Dictionary<string, string> { ["ore"] = "enemy:rock" } };
+        var step = new Planner(rates, Xp(), D()).Run([goal]).Steps[0];
+        Assert.Equal("row:mining/ore", step.Source);
+        Assert.Contains("ROCK (your choice) isn't available (even the best gear you own can't win it): using the fastest.", step.Notes);
+        Assert.True(step.Sources.Single(o => o.Key == "enemy:rock") is { Available: false, Untried: false });
+    }
+
+    [Fact]
+    public void Only_the_likeliest_few_are_looked_for_until_one_can_be_won()
+    {
+        var rates = new FakeRates();
+        foreach (var i in Enumerable.Range(1, 12))
+        {
+            rates.Fights.Add(Worn("m" + i, "gel"));
+            rates.Best["m" + i] = Owned("m" + i, "gel", i is 2 or 3 or 12 ? i : 0);
+        }
+        var step = new Planner(rates, Xp(), D()).Run([new ItemGoal("g", "gel", 10, false)]).Steps[0];
+        Assert.Equal("m3", step.Enemy);
+        Assert.Equal(["m1", "m2", "m3", "m4"], rates.Searched);
+        rates.Searched.Clear();
+        foreach (var i in Enumerable.Range(1, 5)) rates.Best["m" + i] = Owned("m" + i, "gel", 0);
+        rates.Best["m6"] = Owned("m6", "gel", 1);
+        Assert.Equal("m6", new Planner(rates, Xp(), D()).Run([new ItemGoal("g", "gel", 10, false)]).Steps[0].Enemy);
+        Assert.Equal(6, rates.Searched.Count);
     }
 
     [Fact]

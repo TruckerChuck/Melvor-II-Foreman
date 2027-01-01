@@ -105,10 +105,11 @@ public sealed record PlanLists(IReadOnlySet<string> Free, IReadOnlySet<string> B
 /// A way to get an item: its key (see <see cref="ItemGoal.Sources"/>), name, the skill (rows), items per hour now
 /// (+∞ for shop, openables and upgrades: no time of their own), usable now. <see cref="HoursPerUnit"/>: hours per item
 /// with its inputs got from scratch (what the planner compares; null when unknown); <see cref="Note"/>: why it isn't
-/// usable, or a warning (rare drop).
+/// usable, or a warning (rare drop). <see cref="Untried"/>: a fight that what you wear can't win, and other gear wasn't looked
+/// for (it takes seconds): it is once you choose it.
 /// </summary>
 public sealed record PlanSourceOption(string Key, string Name, string? Skill, double PerHour, bool Available, double? HoursPerUnit = null,
-    string? Note = null, IReadOnlyDictionary<string, double>? Takes = null);
+    string? Note = null, IReadOnlyDictionary<string, double>? Takes = null, bool Untried = false);
 
 /// <summary>
 /// A way to get items that takes no time of its own: a shop purchase (<see cref="Shop"/>), opening an openable
@@ -238,6 +239,9 @@ public sealed record PlanCombatSource(string EnemyId, string Name, double KillsP
 
     /// <summary>This is such a stocked variant: its loadout leaves out consumables the bank was short of.</summary>
     public bool BankSupplies { get; init; }
+
+    /// <summary>The loadout was looked for because what you wear can't win the fight.</summary>
+    public bool WornCannot { get; init; }
 }
 
 /// <summary>
@@ -287,8 +291,14 @@ public interface IPlanRates
     /// XP per hour per skill at the best training spot for these combat skills, or null when none.
     /// <paramref name="progress"/> gets the search's (phase, done, total) while it runs.
     /// </summary>
-    /// <summary>Enemies (in areas you can enter) that drop the item, with their rates (0 when your gear kills none); empty when none does.</summary>
+    /// <summary>
+    /// Enemies (in areas you can enter) that drop the item, with their rates (0 when your gear kills none), those likeliest to
+    /// give it soon in other gear first; empty when none does.
+    /// </summary>
     IReadOnlyList<PlanCombatSource> CombatSources(string itemId, Action<string, int, int>? progress, CancellationToken cancel);
+
+    /// <summary>One of those with the best loadout you own for it (0 kills when none wins); null when it can't be looked for. A search takes seconds.</summary>
+    PlanCombatSource? BestFight(string enemyId, Action<string, int, int>? progress, CancellationToken cancel) => null;
     /// <summary>
     /// The likeliest of these enemies (in areas you can enter) for a kill or damage task, each with the best loadout you own
     /// for the style and stance given (null: any). Only a few are searched (each search takes seconds).

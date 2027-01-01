@@ -29,7 +29,7 @@ internal sealed class MadeUpGame : IDisposable
         return new { Id = id, DisplayName = id, Capabilities = caps };
     }
 
-    private static object Monster(string id, int stabDefence, int crushDefence, int hitpoints = 20, int strength = 10, int attack = 20) => new
+    private static object Monster(string id, int stabDefence, int crushDefence, int hitpoints = 20, int strength = 10, int attack = 20, string? drops = null) => new
     {
         Id = id, DisplayName = id, DamageType = "MelvorBase:Normal", Element = "MelvorBase:Neutral",
         Stances = new[] { new { Stance = "MelvorBase:Stab", Weight = 1.0 } },
@@ -39,7 +39,7 @@ internal sealed class MadeUpGame : IDisposable
             Stats = new[] { Stat("AttackInterval", 3000), Stat("StabDefence", stabDefence), Stat("CrushDefence", crushDefence), Stat("AccurateDefence", 200) },
             PowerRatings = new[] { Rating(100) }, ProtectionRatings = new[] { Rating(20) },
         },
-        Drops = new { FixedItems = Array.Empty<object>() },
+        Drops = new { FixedItems = drops is null ? [] : new[] { new { Item = "MelvorBase:" + drops, MinQuantity = 1, MaxQuantity = 1 } } },
     };
 
     private static object Food(string id, int heals) => new { Id = id, DisplayName = id, Capabilities = new Dictionary<string, object> { ["MelvorBase:Food"] = new { BaseHealing = heals } } };
@@ -114,6 +114,7 @@ internal sealed class MadeUpGame : IDisposable
                     Gear("Shirt", "Torso", [Stat("StabDefence", 5)], protection: 5),
                     Food("Fish", 100), Food("Eel", 200), Food("Bread", 100), Food("Carp", 120),
                     new { Id = "RawFish", DisplayName = "RawFish" }, new { Id = "RawEel", DisplayName = "RawEel" }, new { Id = "RawCarp", DisplayName = "RawCarp" }, new { Id = "Log", DisplayName = "Log" },
+                    new { Id = "Gel", DisplayName = "Gel" }, new { Id = "Tusk", DisplayName = "Tusk" },
                 },
                 // An eel heals twice as much as a fish and takes four times as long to catch. Half the carp burn at level 50. Nobody bakes bread.
                 ["FishingRecipe"] = new[] { Catch("RawFish", 4000), Catch("RawEel", 16000), Catch("RawCarp", 4000) },
@@ -126,7 +127,7 @@ internal sealed class MadeUpGame : IDisposable
                 ["ShopPurchase"] = new[] { Upgrade("SturdyPens", "EnclosureMaintenanceSkipChance", 0.25), Upgrade("SlowRot", "PercentMaintenanceInterval", 0.25) },
                 ["EntityConfig"] = new[] { Skill("Fishing", "RawFish", "RawEel", "RawCarp"), Skill("Cooking", "Fish", "Eel", "Carp"), Skill("Fletching", "Arrow") },
                 // Shell: crush it. Cloth: stab it. Ogre: one hit can kill whatever you wear.
-                ["Enemy"] = new[] { Monster("Shell", 250, 0), Monster("Cloth", 0, 250), Monster("Ogre", 100, 100, 200, 900, 900) },
+                ["Enemy"] = new[] { Monster("Shell", 250, 0, drops: "Gel"), Monster("Cloth", 0, 250), Monster("Ogre", 100, 100, 200, 900, 900, "Tusk") },
                 ["CombatArea"] = new object[]
                 {
                     new { Id = "Meadow", DisplayName = "Meadow", Enemies = new[] { "MelvorBase:Shell", "MelvorBase:Cloth" } },

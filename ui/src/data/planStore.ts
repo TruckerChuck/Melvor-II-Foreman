@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from "react";
 import { api } from "../api/client";
-import type { JobStatus, PlanGoal, PlanResult, PlanFarming, PlanLoadout, PlanTrack } from "../api/types";
+import type { JobStatus, PlanGoal, PlanResult, PlanFarming, PlanLoadout, PlanStep, PlanTrack } from "../api/types";
 import { NOT_ITEMS } from "./notItems";
 import { plannerLayout } from "./plannerLayout";
 
@@ -678,9 +678,12 @@ export function planKey(
 
 let checking: string | undefined;
 
+/** From before 1.10.1: it took what you wore then for all you could fight in, and doesn't say why a fight is out. */
+const ruledOut = (s: PlanStep): boolean => s.sources.some((o) => o.kind === "enemy" && !o.available && !o.note) || s.children.some(ruledOut);
+
 /**
  * A new save was read: recompute only when it changed what the plan used but doesn't level itself (levels of the
- * skills it depends on, the combat setup). Levels the plan's own steps gain, and bank changes, never recompute: they
+ * skills it depends on, the combat setup; for a fight that no gear you own wins, the gear you own). Levels the plan's own steps gain, and bank changes, never recompute: they
  * are progress, measured live against the plan's baseline. "Re-plan from here" recomputes on demand.
  */
 export async function checkSave(version: string) {
@@ -689,7 +692,7 @@ export async function checkSave(version: string) {
   checking = version;
   try {
     const { signature } = await api.planInputs(r.inputSkills, r.usesCombat);
-    if (signature !== r.inputSignature) await computePlan(version);
+    if (signature !== r.inputSignature || r.steps.some(ruledOut)) await computePlan(version);
   } catch {
     /* keep the result; Refresh still works */
   } finally {

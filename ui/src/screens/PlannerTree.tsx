@@ -47,7 +47,7 @@ function verb(o: PlanSource | undefined): string {
 
 function sourceText(o: PlanSource): string {
   const k = sourceKind(o);
-  if (!o.available) return o.note ?? (o.perHour > 0 || o.skill || k !== "enemy" ? "locked" : "your gear kills none");
+  if (!o.available) return o.note ?? "locked";
   const per = o.hoursPerUnit !== undefined && o.hoursPerUnit !== null ? ` · ${formatHours(o.hoursPerUnit)} per item with inputs` : "";
   const base = k === "row" || k === "enemy" ? `${rate(o.perHour)}/h` : "instant";
   const takes = o.takes?.length && k !== "open" ? ` · ${o.takes.map((q) => `${formatNumber(Math.round(q.quantity * 100) / 100)} ${q.item.name}`).join(" + ")} each` : "";
@@ -361,8 +361,8 @@ function TreeDetail({
               </span>
             </label>
             {step.sources.map((o) => (
-              <label key={o.key} className={`planner-source-opt${chosen === o.key ? " is-on" : ""}${o.available ? "" : " is-off"}`}>
-                <input type="radio" name={`src-${step.goalId}-${itemId}`} checked={chosen === o.key} disabled={!goal || (!o.available && chosen !== o.key)} onChange={() => set(o.key)} />
+              <label key={o.key} className={`planner-source-opt${chosen === o.key ? " is-on" : ""}${o.available || o.untried ? "" : " is-off"}`}>
+                <input type="radio" name={`src-${step.goalId}-${itemId}`} checked={chosen === o.key} disabled={!goal || (!o.available && !o.untried && chosen !== o.key)} onChange={() => set(o.key)} />
                 <span>
                   <b>
                     {o.name}

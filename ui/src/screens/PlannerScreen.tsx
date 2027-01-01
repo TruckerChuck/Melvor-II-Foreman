@@ -1427,7 +1427,7 @@ function SourcePicker({ step }: { step: PlanStep }) {
     o.takes?.length && kind(o) !== "open" ? ` (${o.takes.map((q) => `${formatNumber(Math.round(q.quantity * 100) / 100)} ${q.item.name}`).join(" + ")} each)` : "";
   const what = (o: PlanSource) => {
     const k = kind(o);
-    if (!o.available) return o.note ?? (o.perHour > 0 || o.skill || k !== "enemy" ? "locked" : "your gear kills none");
+    if (!o.available) return o.note ?? "locked";
     const per = o.hoursPerUnit !== undefined && o.hoursPerUnit !== null ? ` · ${formatHours(o.hoursPerUnit)} per item with inputs` : "";
     const base = k === "row" || k === "enemy" ? `${rate(o.perHour)}/h` : "instant";
     return base + per + (o.note ? ` · ${o.note}` : "");
@@ -1438,7 +1438,7 @@ function SourcePicker({ step }: { step: PlanStep }) {
       <Select className="select planner-source" value={chosen ?? ""} onChange={(v) => set(v)} disabled={!goal}>
         <option value="">Fastest{step.source && !chosen ? ` (${sourceName(step)})` : ""}</option>
         {step.sources.map((o) => (
-          <option key={o.key} value={o.key} disabled={!o.available && o.key !== chosen}>
+          <option key={o.key} value={o.key} disabled={!o.available && !o.untried && o.key !== chosen}>
             {prefix(o)}
             {o.name}
             {takes(o)} — {what(o)}
@@ -1481,7 +1481,7 @@ function FightView({ step }: { step: PlanStep }) {
             {step.hours > 0 ? `${n(step.kills / step.hours)} kills/h · ` : ""}
             {step.loadout ? `best loadout you own · ${step.loadout.stance.name}${step.loadout.spell ? ` · ${step.loadout.spell.name}` : ""}` : "current gear"}
           </span>
-          {toggle(step.enemy.id)}
+          {step.loadout && !best.has(step.enemy.id) ? null : toggle(step.enemy.id)}
         </div>
         {step.loadout ? <CandidateGear c={step.loadout} /> : null}
       </div>
@@ -1492,18 +1492,17 @@ function FightView({ step }: { step: PlanStep }) {
     <>
       {step.droppedBy.map((e) => {
         const option = step.sources?.find((o) => o.key === `enemy:${e.id}`);
-        const searched = alwaysBestLoadout || best.has(e.id);
         const why = option?.available
           ? `drops ${option.perHour >= 10 ? n(option.perHour) : option.perHour.toFixed(2)}/h`
-          : searched
-            ? "even the best loadout you own can't kill it"
-            : "you can't kill it with your current loadout";
+          : option?.untried
+            ? "you can't kill it with your current loadout"
+            : "even the best loadout you own can't kill it";
         return (
           <div key={e.id} className={option?.available ? "planner-line" : "planner-line planner-line--missing"} data-help="planner.droppedBy">
             <span className="planner-line-k">Fight</span>
             <ObjectRefChip objectRef={e} />
             <span className="planner-hint">{why}</span>
-            {toggle(e.id)}
+            {option?.untried || best.has(e.id) ? toggle(e.id) : null}
           </div>
         );
       })}

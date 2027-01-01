@@ -7,6 +7,8 @@ import type { Dressed } from "./slayerSets";
 const SPARE = 1.05;
 /** From this many on, it is a material and not a tool. */
 const MANY = 20;
+/** How many to ask for: what a goal itself wants (own) as it is, and so a few of something; of what is made for a later step a bit more. */
+const spared = (n: number, own: boolean) => (own || n < MANY ? n : n * SPARE);
 
 /** What a goal's steps come to in the game: what the queue can do by itself, in order, and what is left to do by hand. */
 export interface GameQueue {
@@ -99,12 +101,13 @@ function draftsOf(roots: PlanStep[], rows: FlatRow[], goals: PlanGoal[], every: 
         }
         // In the gear it is really fought in, which isn't always the one the plan counted with.
         const hours = f.need.minHit === undefined && g.fight.killsPerHour > 0 ? f.kills / g.fight.killsPerHour : f.hours;
-        if (f.item) steps.push({ ...base, hours, stop: "gain", item: f.item.id, amount: Math.ceil(f.item.quantity * SPARE - 1e-6), until: `get ${count(f.item.quantity * SPARE)} ${f.item.name}` });
-        else steps.push({ ...base, hours, stop: "actions", amount: Math.ceil(f.kills - 1e-6), until: `${count(f.kills)} kills`, ...forTasks({ ...r, steps: f.steps }, top, byId, f.kills) });
+        if (f.item) {
+          const n = spared(f.item.quantity, f.steps.some((s) => top.has(s)));
+          steps.push({ ...base, hours: (hours * n) / f.item.quantity, stop: "gain", item: f.item.id, amount: Math.ceil(n - 1e-6), until: `get ${count(n)} ${f.item.name}` });
+        } else steps.push({ ...base, hours, stop: "actions", amount: Math.ceil(f.kills - 1e-6), until: `${count(f.kills)} kills`, ...forTasks({ ...r, steps: f.steps }, top, byId, f.kills) });
       }
       if (r.kind !== "action") continue;
       const own = r.steps.some((s) => top.has(s));
-      const spare = own ? 1 : SPARE;
       const items = [...r.mains.values()];
       const trains = items.length === 0 && r.steps.every((s) => kinds.get(s.goalId) === "level");
       // The same action twice in a row (with and without a potion) is one stretch: the toolbelt is the player's.
@@ -131,8 +134,8 @@ function draftsOf(roots: PlanStep[], rows: FlatRow[], goals: PlanGoal[], every: 
         const on = trains && last?.stop === "xp" && last.row === base.row && last.skill === base.skill;
         if (on) steps.splice(-1, 1, { ...last, amount: seg.toXp ?? last.amount, hours: last.hours + hours, xp: (last.xp ?? 0) + xp, times: (last.times ?? 0) + actions, uses: new Set([...last.uses, ...uses]), product: both(last.product, product), until: `until level ${seg.toLevel}` });
         else if (trains && seg.toXp) steps.push({ ...base, product, stop: "xp", amount: seg.toXp, until: seg.toLevel > seg.fromLevel ? `until level ${seg.toLevel}` : `about ${count(actions)} times` });
-        else if (makes > 0) steps.push({ ...base, stop: "gain", item: items[0].id, amount: Math.ceil(makes * spare - 1e-6), until: base.name === items[0].name ? `make ${count(makes * spare)}` : `get ${count(makes * spare)} ${items[0].name}`, ...tasks });
-        else steps.push({ ...base, stop: "actions", amount: Math.ceil(actions * spare - 1e-6), until: `${count(actions * spare)} times`, ...tasks });
+        else if (makes > 0) steps.push({ ...base, stop: "gain", item: items[0].id, amount: Math.ceil(spared(makes, own) - 1e-6), until: base.name === items[0].name ? `make ${count(spared(makes, own))}` : `get ${count(spared(makes, own))} ${items[0].name}`, ...tasks });
+        else steps.push({ ...base, stop: "actions", amount: Math.ceil(spared(actions, own) - 1e-6), until: `${count(spared(actions, own))} times`, ...tasks });
       });
     }
   return marks(lastForTask(byXp(steps)), from);
@@ -423,8 +426,8 @@ function byHand(roots: PlanStep[], rows: FlatRow[], goals: PlanGoal[], gear: Rea
     if (s.enemy || s.combat) {
       // With the fights above.
     } else if (s.segments.some((g) => g.skill === "farming" || g.skill === "ranching")) add("Farm", name, n);
-    else if (s.segments.length === 0 && s.item && n > 0 && from && from !== "row") add(from === "shop" ? "Buy" : from === "passive" ? "Harvest" : "Get", name, n >= MANY && !roots.includes(s) ? n * SPARE : n);
-    if (!s.enemy && !s.combat) for (const m of s.missing) add("Get", m.item.name ?? m.item.id, m.quantity >= MANY ? m.quantity * SPARE : m.quantity);
+    else if (s.segments.length === 0 && s.item && n > 0 && from && from !== "row") add(from === "shop" ? "Buy" : from === "passive" ? "Harvest" : "Get", name, spared(n, roots.includes(s)));
+    if (!s.enemy && !s.combat) for (const m of s.missing) add("Get", m.item.name ?? m.item.id, spared(m.quantity, false));
   };
   roots.forEach(visit);
   return [...out.values()].map((x) => `${x.verb} ${x.quantity >= 1 ? `${count(x.quantity)} ` : ""}${x.name}${x.why ? ` (${x.why.charAt(0).toLowerCase()}${x.why.slice(1)})` : ""}`);

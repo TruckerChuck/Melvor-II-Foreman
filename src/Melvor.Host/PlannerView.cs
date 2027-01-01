@@ -22,9 +22,9 @@ public sealed record PlanGoalDto(string Id, string Kind, string? Skill = null, i
 
 /// <summary>A way to get a step's item: key (goal "sources" value), name, skill (rows), its icon, items per hour now, usable now.</summary>
 /// HoursPerUnit: hours per item with its inputs from scratch (what the planner compares); Kind: row, enemy, shop, open, upgrade;
-/// Note: why it isn't usable, or a warning (rare drop).
+/// Note: why it isn't usable, or a warning (rare drop); Untried: a fight that what you wear can't win, and other gear is only looked for once you pick it.
 public sealed record PlanSourceDto(string Key, string Name, ObjectRefDto? Skill, string? Icon, double PerHour, bool Available,
-    double? HoursPerUnit = null, string? Note = null, string Kind = "row", IReadOnlyList<PlanQuantityDto>? Takes = null);
+    double? HoursPerUnit = null, string? Note = null, string Kind = "row", IReadOnlyList<PlanQuantityDto>? Takes = null, bool Untried = false);
 
 /// <summary>
 /// AlwaysBestLoadout: every fight uses the best loadout you own (searched per enemy), not only the goals' BestLoadout enemies.
@@ -330,8 +330,11 @@ internal sealed class PlannerView(Lookups lk, SaveWatcher? save, CalcView calc, 
     public PlanInputsDto Inputs(IReadOnlyList<string> skills, bool combat) =>
         new(calc.State is { } state ? Signature(state, skills, combat) : "");
 
+    /// <summary>Among a plan's <see cref="PlanResultDto.InputSkills"/>: the gear you own (not what of it you wear), for a fight that none of it wins.</summary>
+    private const string OwnedGear = "gear";
+
     private string Signature(PlayerState state, IReadOnlyList<string> skills, bool combat) =>
-        string.Join(",", skills.Order(StringComparer.Ordinal).Select(s => $"{s}={state.Level(s)}")) + (combat ? "|" + CombatSignature(state) : "");
+        string.Join(",", skills.Order(StringComparer.Ordinal).Select(s => $"{s}={(s == OwnedGear ? sim.GearKey() : state.Level(s))}")) + (combat ? "|" + CombatSignature(state) : "");
 
     public bool Cancel(string id) => _job.Cancel(id);
 
@@ -450,9 +453,11 @@ internal sealed class PlannerView(Lookups lk, SaveWatcher? save, CalcView calc, 
         // Skills whose level shaped the plan: every skill a step levelled or used (their start level sets the rates).
         var skills = new HashSet<string>(StringComparer.Ordinal);
         var bankItems = new HashSet<string>(StringComparer.Ordinal);
+        bool lost = false;
         void Walk(PlanStep s)
         {
             if (s.ItemId is not null) bankItems.Add(s.ItemId);
+            lost |= !s.Reached && s.DroppedBy.Count > 0;
             foreach (var k in s.Skills) skills.Add(k.Skill);
             foreach (var seg in s.Segments) if (rates.SkillEntity(seg.Skill) is { } e) skills.Add(e);
             foreach (var c in s.Children) Walk(c);
@@ -470,6 +475,8 @@ internal sealed class PlannerView(Lookups lk, SaveWatcher? save, CalcView calc, 
         foreach (var g in goals)
             if (g switch { SkillLevelGoal l => l.Skill, ActionGoal a => a.Skill, TechniqueGoal => "agility", _ => null } is { } key && rates.SkillEntity(key) is { } e) skills.Add(e);
         bool combat = goals.Any(g => g is CombatLevelGoal { XpPerHour: null });
+        // A fight too hard for the gear you own is looked at again once you own something else, or a level more.
+        if (lost || goals.Any(g => g is KillGoal && r.Steps.Any(s => s.GoalId == g.Id && !s.Reached))) skills.UnionWith([.. SimView.TrainableSkills, OwnedGear]);
         // Skills the plan itself levels are its progress (the live bars show it), not a reason to recompute.
         skills.ExceptWith(r.Skills.Select(k => k.Skill));
         var list = skills.Order(StringComparer.Ordinal).ToList();
@@ -581,7 +588,7 @@ internal sealed class PlannerView(Lookups lk, SaveWatcher? save, CalcView calc, 
                 : o.Key.StartsWith("row:", StringComparison.Ordinal) ? o.Skill is null ? null : rates.RowRef(o.Skill, o.Key[(o.Key.IndexOf('/') + 1)..], o.Name).Icon
                 : o.Key.StartsWith(Planner.PassivePrefix, StringComparison.Ordinal) ? PassiveIcon(o.Key[Planner.PassivePrefix.Length..])
                 : ItemRecipes.Icon(lk, o.Key),
-            o.PerHour, o.Available, o.HoursPerUnit, o.Note, SourceKind(o.Key), o.Takes is { Count: > 0 } t ? Quantities(t) : null)).ToList(),
+            o.PerHour, o.Available, o.HoursPerUnit, o.Note, SourceKind(o.Key), o.Takes is { Count: > 0 } t ? Quantities(t) : null, o.Untried)).ToList(),
         s.Segments.Select(x => new PlanSegmentDto(x.Skill, rates.RowRef(x.Skill, x.RowId, x.Name), x.FromLevel, x.ToLevel, x.XpPerHour, x.Hours, x.Actions,
             x.BankInputs, x.Variant == PlanRow.NoPotion, x.Gives is { Count: > 0 } g ? Quantities(g) : null, x.Costs is { Count: > 0 } c ? Quantities(c) : null,
             x.Reason, x.LevelRequired, x.Kept, x.ToXp, x.Skill == "hunting" ? x.Costs?.Keys.FirstOrDefault(IsTrap) : null)).ToList(),
@@ -1329,29 +1336,34 @@ internal sealed class PlannerView(Lookups lk, SaveWatcher? save, CalcView calc, 
         public IReadOnlyList<PlanCombatSource> CombatSources(string itemId, Action<string, int, int>? progress, CancellationToken cancel)
         {
             if (!droppedBy.TryGetValue(itemId, out var enemyIds) || !EnsureFights(progress, cancel)) return [];
+            double PerKill(CombatEnemyRowDto e) => e.Drops.Where(d => d.Item.Id == itemId).Sum(d => d.Chance * d.Quantity);
+            // The likeliest to give it soon in other gear first: the most of it for the HP it has.
             var reachable = _fights!.Enemies
-                .Where(e => enemyIds.Contains(e.Id) && (sim.Unlocks?.Enemy(e.Id) ?? Access.Open) != Access.Locked).ToList();
+                .Where(e => enemyIds.Contains(e.Id) && (sim.Unlocks?.Enemy(e.Id) ?? Access.Open) != Access.Locked)
+                .OrderByDescending(e => PerKill(e) / Math.Max(1, e.Hp)).ToList();
             // "Always best loadout": search the enemies that drop the most of it per kill (a common drop like bones has
             // dozens of droppers; each search takes seconds).
             var searched = alwaysBest
-                ? reachable.OrderByDescending(e => e.Drops.Where(d => d.Item.Id == itemId).Sum(d => d.Chance * d.Quantity))
-                    .Take(AlwaysBestMax).Select(e => e.Id).ToHashSet(StringComparer.Ordinal)
+                ? reachable.OrderByDescending(PerKill).Take(AlwaysBestMax).Select(e => e.Id).ToHashSet(StringComparer.Ordinal)
                 : [];
             return reachable
-                .Select(e => bestFor.Contains(e.Id) || searched.Contains(e.Id) ? Best(e) : new PlanCombatSource(e.Id, e.Name, e.Values["kills"] ?? 0,
+                .Select(e => bestFor.Contains(e.Id) || searched.Contains(e.Id) ? Best(e, progress, cancel) : new PlanCombatSource(e.Id, e.Name, e.Values["kills"] ?? 0,
                     e.XpBySkill ?? new Dictionary<string, double>(),
                     Sum(e.Drops), Sum(e.Used), null, e.Hp, FoodHp: FoodNeed(e.Values.GetValueOrDefault("food") ?? 0, CurrentFood())))
                 .ToList();
+        }
 
-            // The enemy's rates with the best loadout you own (searched once per enemy and combat setup).
-            PlanCombatSource Best(CombatEnemyRowDto e)
-            {
-                string key = e.Id + "|" + combatSignature;
-                if (!loadoutCache.TryGetValue(key, out var found))
-                    loadoutCache[key] = found = sim.BestLoadout(e.Id, progress is null ? null : p => progress("optimizing", p.Done, p.Total), cancel, settings: loadout);
-                return WithStocked(e, found, key, exclude => sim.BestLoadout(e.Id, progress is null ? null : p => progress("optimizing (bank supplies)", p.Done, p.Total),
-                    cancel, exclude: exclude, settings: loadout));
-            }
+        public PlanCombatSource? BestFight(string enemyId, Action<string, int, int>? progress, CancellationToken cancel) =>
+            EnsureFights(progress, cancel) && _fights!.Enemies.FirstOrDefault(e => e.Id == enemyId) is { } e ? Best(e, progress, cancel) : null;
+
+        /// <summary>The enemy's rates with the best loadout you own (searched once per enemy and combat setup).</summary>
+        private PlanCombatSource Best(CombatEnemyRowDto e, Action<string, int, int>? progress, CancellationToken cancel)
+        {
+            string key = e.Id + "|" + combatSignature;
+            if (!loadoutCache.TryGetValue(key, out var found))
+                loadoutCache[key] = found = sim.BestLoadout(e.Id, progress is null ? null : p => progress("optimizing", p.Done, p.Total), cancel, settings: loadout);
+            return WithStocked(e, found, key, exclude => sim.BestLoadout(e.Id, progress is null ? null : p => progress("optimizing (bank supplies)", p.Done, p.Total),
+                cancel, exclude: exclude, settings: loadout));
         }
 
         private string? _food;

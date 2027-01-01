@@ -1990,6 +1990,8 @@ export interface PlanSource {
   hoursPerUnit?: number;
   /** Why it isn't usable, or a warning (a rare drop from an openable). */
   note?: string;
+  /** A fight that what you wear can't win: gear you own is only looked for once you pick it. */
+  untried?: boolean;
   kind: "row" | "enemy" | "shop" | "open" | "upgrade" | "farm" | "ranch";
   /** Shop purchases, upgrades, openables: what one item takes (items and currencies). */
   takes?: PlanQuantity[];

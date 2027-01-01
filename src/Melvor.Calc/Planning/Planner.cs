@@ -918,9 +918,9 @@ public sealed class Planner
     /// Every way to get <paramref name="need"/> of an item at the plan's levels: calculator rows (the setup — with or
     /// without the toolbelt's consumables — that is faster in total time), enemies that drop it (<paramref name="combat"/>)
     /// and shop purchases, openables and upgrades. Each option's hours per unit counts its inputs' hours from scratch for
-    /// the part the bank doesn't cover.
+    /// the part the bank doesn't cover. <paramref name="from"/>: only those whose key starts with this (null: any).
     /// </summary>
-    private ItemWays Ways(string itemId, double need, bool combat = true, IReadOnlySet<string>? visiting = null)
+    private ItemWays Ways(string itemId, double need, bool combat = true, IReadOnlySet<string>? visiting = null, string? from = null)
     {
         var rows = new List<(PlanSourceOption, string, PlanRow)>();
         var fights = new List<(PlanSourceOption, PlanCombatSource)>();
@@ -948,19 +948,7 @@ public sealed class Planner
         }
         if (combat)
             foreach (var src in _rates.CombatSources(itemId, _inner, _cancel).Where(f => f.Gives.ContainsKey(itemId)))
-            {
-                // The loadout as searched or its stocked variant (supplies the bank has): the fewer hours, supplies made counted.
-                (PlanCombatSource F, double H)? pick = null;
-                foreach (var f in Variants(src).Where(f => f.Gives.ContainsKey(itemId)))
-                {
-                    double rate = f.Gives[itemId];
-                    double h = rate > 0 ? UnitCost(1 / rate, FightSupplies(Fed(f, need / rate), need / rate).Select(x => (x.Id, x.Need / need)), need) : double.PositiveInfinity;
-                    if (pick is null || h < pick.Value.H) pick = (f, h);
-                }
-                var (best, hours) = pick!.Value;
-                double perHour = best.Gives[itemId];
-                fights.Add((new PlanSourceOption($"enemy:{best.EnemyId}", best.Name, null, perHour, perHour > 0, Finite(hours)), best));
-            }
+                fights.Add(FightWay(src, itemId, need));
         foreach (var rec in _rates.Recipes(itemId, _xp))
         {
             if (_lists.Banned.Overlaps(rec.Costs.Keys)) continue;
@@ -996,9 +984,54 @@ public sealed class Planner
             }
             passives.Add((new PlanSourceOption(PassivePrefix + p.Key, p.Name, null, rate, usable, Finite(h), note), p));
         }
-        return new ItemWays(rows, fights, recipes, passives);
+        var ways = new ItemWays(rows, fights, recipes, passives);
+        if (from is not null) ways = ways.Only(from);
+        InBestGear(ways, itemId, need);
+        return ways;
+    }
 
-        static double? Finite(double h) => double.IsFinite(h) ? h : null;
+    private static double? Finite(double h) => double.IsFinite(h) ? h : null;
+
+    /// <summary>A fight as a way to get the item: the loadout as searched or its stocked variant (supplies the bank has), the one with fewer hours, supplies made counted.</summary>
+    private (PlanSourceOption Option, PlanCombatSource Fight) FightWay(PlanCombatSource src, string itemId, double need)
+    {
+        (PlanCombatSource F, double H)? pick = null;
+        foreach (var f in Variants(src).Where(f => f.Gives.ContainsKey(itemId)))
+        {
+            double rate = f.Gives[itemId];
+            double h = rate > 0 ? UnitCost(1 / rate, FightSupplies(Fed(f, need / rate), need / rate).Select(x => (x.Id, x.Need / need)), need) : double.PositiveInfinity;
+            if (pick is null || h < pick.Value.H) pick = (f, h);
+        }
+        var (best, hours) = pick!.Value;
+        double perHour = best.Gives[itemId];
+        bool won = perHour > 0, untried = !won && best.Loadout is null;
+        return (new PlanSourceOption($"enemy:{best.EnemyId}", best.Name, null, perHour, won, Finite(hours),
+            won ? null : untried ? "you can't win it in what you're wearing: pick it to use the best gear you own" : "even the best gear you own can't win it", Untried: untried), best);
+    }
+
+    /// <summary>How many fights for an item get a search for gear; twice as many when none of them can be won.</summary>
+    private const int BestGearTried = 4;
+
+    /// <summary>
+    /// Fights that what you wear can't win are judged in the best gear you own, as the game's queue puts that on: the one you
+    /// chose, and the likeliest few when nothing else gives the item. The others stay <see cref="PlanSourceOption.Untried"/>.
+    /// </summary>
+    private void InBestGear(ItemWays ways, string itemId, double need)
+    {
+        var fights = ways.Fights;
+        string? chosen = _sources?.GetValueOrDefault(itemId);
+        if (chosen == BuySource) return;
+        Try(fights.FindIndex(f => f.Option.Key == chosen));
+        if (ways.All.Any(o => o.Available)) return;
+        for (int i = 0, tried = 0; i < fights.Count && (tried < BestGearTried || tried < 2 * BestGearTried && !fights.Any(f => f.Option.Available)); i++)
+            if (Try(i)) tried++;
+
+        bool Try(int i)
+        {
+            if (i < 0 || !fights[i].Option.Untried || _rates.BestFight(fights[i].Fight.EnemyId, _inner, _cancel) is not { } found || !found.Gives.ContainsKey(itemId)) return false;
+            fights[i] = FightWay(found with { WornCannot = true, Stocked = found.Stocked is { } s ? s with { WornCannot = true } : null }, itemId, need);
+            return true;
+        }
     }
 
     /// <summary>
@@ -1118,8 +1151,7 @@ public sealed class Planner
         if (need <= 1e-9) return step;
 
         bool blocked = depth >= MaxItemDepth || visiting.Contains(itemId);
-        var ways = blocked ? new ItemWays([], [], [], []) : Ways(itemId, need, combat: _inFightSupplies == 0, visiting: visiting);
-        if (from is not null) ways = ways.Only(from);
+        var ways = blocked ? new ItemWays([], [], [], []) : Ways(itemId, need, combat: _inFightSupplies == 0, visiting: visiting, from: from);
         if (!blocked)
         {
             step.DroppedBy.AddRange(ways.Fights.Select(f => f.Fight.EnemyId));
@@ -1172,6 +1204,9 @@ public sealed class Planner
                 : fights.Count > 0
                     ? fights.All(f => f.Fight.Loadout is not null)
                         ? $"Dropped by {Names(fights.Select(f => f.Fight.Name))}, but even the best loadout you own kills none there."
+                        : fights.Any(f => f.Fight.Loadout is not null)
+                        ? $"Dropped by {Names(fights.Select(f => f.Fight.Name))}, but even the best gear you own doesn't win against "
+                          + $"{Names(fights.Where(f => f.Fight.Loadout is not null).Select(f => f.Fight.Name))}: pick another of them to look for gear for it."
                         : $"Dropped by {Names(fights.Select(f => f.Fight.Name))}, but your current combat gear "
                           + "kills none there (no ammo or runes?): find the best loadout, or fix it in the Combat sim."
                 : ways.Recipes.Count > 0 ? $"{Names(ways.Recipes.Select(r => r.Option.Name + (r.Option.Note is { } n ? $" ({n})" : "")))}: not usable now."
@@ -1369,7 +1404,7 @@ public sealed class Planner
             AddSkill(step, skill, from, _xp[skill]);
         }
         step.Notes.Add(f.Loadout is null ? "Fight rates with your current gear and levels (they don't change as levels rise)."
-            : "Fight rates with the best loadout you own for this enemy, at your current levels (they don't change as levels rise).");
+            : (f.WornCannot ? "What you're wearing can't win this fight. " : "") + "Fight rates with the best loadout you own for this enemy, at your current levels (they don't change as levels rise).");
     }
 
     /// <summary>A fight and its stocked variant (<see cref="PlanCombatSource.Stocked"/>), when it has one.</summary>
