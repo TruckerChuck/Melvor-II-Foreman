@@ -151,4 +151,18 @@ public class RunnerTests
         w.Run(30);
         Assert.Equal(["Shell:Mallet:Crush", "Shell:Mallet:Crush", "Shell:Mallet:Crush", "Cloth:Sword:Stab", "Cloth:Sword:Stab", "Cloth:Sword:Stab"], w.Kills);
     }
+
+    // "As many as food and ammo allow", with food made before it: it went back for more every time, so nothing after it ever came up.
+    [Fact]
+    public void A_fight_until_the_food_is_gone_ends_when_it_is_gone()
+    {
+        var w = With(Enumerable.Repeat(("Cloth", 50), 400).ToArray());
+        w.Have("Fish", -90);
+        var step = Slayer(0);
+        (step.Stop, step.Needs) = ("out", [0]);
+        w.Runner.Load(List(Cook(10), step, Cook(10, "Arrow")));
+        w.Run(4000);
+        Assert.Equal([null, null, null], w.Runner.Status().Ended);
+        Assert.InRange(w.Kills.Count, 100, 130);
+    }
 }

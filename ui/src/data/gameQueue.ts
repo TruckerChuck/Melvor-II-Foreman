@@ -272,7 +272,8 @@ export function stocked(own: QueueStep[], stock: QueueStock | undefined, can: (s
   if (!stock || ids.size === 0) return { steps: own, first: 0, byHand: [] };
   const made = gameQueue(stock.steps.filter((s) => ids.has(s.goalId)), stock.goals.filter((g) => ids.has(g.id)));
   const first = made.steps.length;
-  const more = (s: QueueStep) => (back && s.fight ? made.steps.flatMap((m, i) => (m.item && ids.has(`stock:${m.item}`) && stock.short.some((x) => x.item.id === m.item && x.for.includes(s.name)) ? [i] : [])) : []);
+  // One that goes on until they're gone ends there: with more made each time it never would, and nothing after it came up.
+  const more = (s: QueueStep) => (back && s.fight && s.stop !== "out" ? made.steps.flatMap((m, i) => (m.item && ids.has(`stock:${m.item}`) && stock.short.some((x) => x.item.id === m.item && x.for.includes(s.name)) ? [i] : [])) : []);
   const after = own.map((s) => {
     const needs = [...more(s), ...(s.needs ?? []).map((n) => n + first)];
     return needs.length ? { ...s, needs } : s;
@@ -371,13 +372,15 @@ export function saveThen(then: Then): void {
 }
 
 /**
- * What comes when it's done, until you pick something for this list. A goal's last fight isn't gone on with because you picked that some other time: it
- * uses up your food and arrows for a drop you have by then. fight: the list is a fight of your own, and not a goal's steps.
+ * What comes when it's done, until you pick something for this list. Only training a skill goes on with the same thing. A goal's last item or fight doesn't,
+ * also not because you picked that some other time: it would use up your bars, or your food and arrows, for more of what you have by then. fight: the list
+ * is a fight of your own, and not a goal's steps.
  */
 export function firstThen(steps: QueueStep[], fight: boolean, kept = loadThen()): Then {
   const last = steps[steps.length - 1];
-  if (kept && !(kept === "keep" && last?.fight && !fight)) return kept;
-  return fight || last?.fight ? "money" : "keep";
+  const trains = !fight && !last?.fight && (last?.stop === "xp" || last?.stop === "level");
+  if (kept && !(kept === "keep" && !trains && !fight)) return kept;
+  return trains || !last ? "keep" : "money";
 }
 
 /** Something in the list, as a value of it. */

@@ -7,8 +7,10 @@ import { useGameData } from "../data/GameDataContext";
 import { planRank } from "../data/planRank";
 import { addGoalBefore, addGoalTab, moveTab, newGoalId, planSnapshot, removeTab, restorePlan, selectTab, setGoalMeta, type PlanTab } from "../data/planStore";
 import { useFetch } from "../data/useFetch";
+import { useNow } from "../data/useNow";
 import { clock } from "../lib/clock";
 import { formatHours, formatNumber } from "../lib/format";
+import { goalText } from "../lib/goalText";
 import { rankItems } from "../lib/rankItems";
 import { indexTab, phases, rowFraction, stretches, tabRoots } from "./plannerFlat";
 import { goalDone, n, planHours, qty, tabName, type LiveInfo, type TabStats } from "./plannerLogic";
@@ -42,16 +44,8 @@ interface Choice {
   goal: () => PlanGoal;
 }
 
-/** "runite bar 200" → its words and the number (first or last). */
-function parse(text: string): { words: string; count?: number } {
-  const m = /^\s*(?:x\s*)?([\d,. ]*\d)?\s*(.*?)\s*(?:\bto\b|\blevel\b|[x×])?\s*(\d[\d,.]*)?\s*$/i.exec(text);
-  const number = m?.[3] ?? m?.[1];
-  const count = number ? Number(number.replace(/[^\d]/g, "")) : undefined;
-  return { words: (m?.[2] ?? text).trim().toLowerCase(), count: count && count > 0 ? count : undefined };
-}
-
 function choices(text: string, skills: CalcSkill[], items: ItemSummary[], enemies: EnemySummary[]): Choice[] {
-  const { words, count } = parse(text);
+  const { words, count } = goalText(text);
   if (!words) return [];
   const named = (name: string) => name.toLowerCase().split(/[\s(-]+/).some((w) => w.startsWith(words)) || name.toLowerCase().startsWith(words);
   const out: Choice[] = [];
@@ -97,7 +91,7 @@ export function GoalSearch({ skills, autoFocus = false }: { skills: CalcSkill[];
   const [at, setAt] = useState(0);
   const enemies = useFetch(text ? api.enemies : null, text ? `enemies@${version}` : "");
   const list = useMemo(() => choices(text, skills, items, enemies.value ?? []), [text, skills, items, enemies.value]);
-  const fighting = text && !parse(text).count ? Object.keys(COMBAT).find((c) => parse(text).words && c.toLowerCase().startsWith(parse(text).words)) : undefined;
+  const fighting = text && !goalText(text).count ? Object.keys(COMBAT).find((c) => goalText(text).words && c.toLowerCase().startsWith(goalText(text).words)) : undefined;
   const add = (c: Choice) => {
     addGoalTab([c.goal()], undefined, true);
     setText("");
@@ -372,7 +366,7 @@ function things(list: PlanQuantity[], max = 4): string {
   return shown.map((q) => `${qty(q.quantity)} ${q.item.name ?? ""}`).join(", ") + (list.length > max ? ` and ${list.length - max} more` : "");
 }
 
-function TodoList({ list, live, savedAt, onTick: tick }: { list: Todo[]; live?: LiveInfo; savedAt: number; onTick: (t: Todo) => void }) {
+function TodoList({ list, live, now, onTick: tick }: { list: Todo[]; live?: LiveInfo; now: number; onTick: (t: Todo) => void }) {
   const [all, setAll] = useState(false);
   const [showDone, setShowDone] = useState(false);
   // With one goal, naming it on every line says nothing.
@@ -414,7 +408,7 @@ function TodoList({ list, live, savedAt, onTick: tick }: { list: Todo[]; live?: 
             ) : null}
           </div>
           <div className="plan-now-side">
-            <b>{clock(left(first), savedAt)}</b>
+            <b>{clock(left(first), now)}</b>
             <span className="planner-hint">done if you start now</span>
             <button type="button" className="btn btn--small" title="Tick it off and move on to the next step" onClick={() => tick(first)}>
               ✓ Done
@@ -431,7 +425,7 @@ function TodoList({ list, live, savedAt, onTick: tick }: { list: Todo[]; live?: 
         <div className="planner-card-head">
           <h3>{rest.length ? "Then" : "That's the last step"}</h3>
           <span className="planner-hint">
-            {formatHours(total)} in all, done about {clock(total, savedAt)} if you keep at it
+            {formatHours(total)} in all, done about {clock(total, now)} if you keep at it
           </span>
         </div>
         <ol className="plan-todo">
@@ -638,7 +632,7 @@ export function PlannerFront({
   children: ReactNode;
 }) {
   const { lookup } = useGameData();
-  const [now] = useState(() => Date.now());
+  const now = useNow();
   const [, redraw] = useState(0);
   const name = (t: PlanTab) => tabName(t, skills, lookup);
   const active = tabs.filter((t) => !t.meta.done);
@@ -648,7 +642,7 @@ export function PlannerFront({
       <TodoList
         list={list}
         live={live}
-        savedAt={now}
+        now={now}
         onTick={(t) => {
           toggleTick(t.tab.id, t.tick);
           redraw((i) => i + 1);

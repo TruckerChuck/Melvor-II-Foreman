@@ -89,7 +89,9 @@ internal sealed class QueueView(string? gameDir, SaveWatcher? save, string folde
             bool playing = s is not null && DateTime.UtcNow - s.Written.ToUniversalTime() < TimeSpan.FromSeconds(15);
             var sent = Read<Sent>("queue.json");
             return new QueueDto(state, playing, s is { PlanId: { } id, State: { } doing }
-                ? new QueueDoingDto(doing, s.Title ?? "", s.Text ?? "", s.At, s.Count, s.Share, s.Character, sent is null || sent.Id == id, s.Then, s.Ended, s.Written.ToUniversalTime()) : null,
+                ? new QueueDoingDto(doing, s.Title ?? "", s.Text ?? "", s.At, s.Count, s.Share, s.Character, sent is null || sent.Id == id, s.Then, s.Ended, s.Written.ToUniversalTime())
+                // The game never had a list, or has none now: this one waits for it.
+                : sent is not null && (s is null || File.GetLastWriteTimeUtc(Path.Combine(folder, "queue.json")) > s.Written.ToUniversalTime()) ? new QueueDoingDto("idle", sent.Title, "", 0, 0, 0, null, false) : null,
                 sent is null ? null : new QueueListDto(sent.Title, Lines(sent.Steps),
                     TookOff(sent, s?.PlanId == sent.Id ? s : null), sent.Set is not null && _installer?.Installed >= new Version(1, 2, 1) && Set?.Invoke(sent.Set) is not null, s?.PlanId == sent.Id ? Short(sent, s.At) : null), state == "on" || (state == "older" && CanDress), state is "on" or "older" && CanSwap);
         }

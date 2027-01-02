@@ -41,6 +41,8 @@ internal abstract class SkillActions
     }
 }
 
+internal static class Entry { public const string Version = "test"; }
+
 internal sealed class Maker : ActionComponent
 {
     public string? Makes { get; set; }

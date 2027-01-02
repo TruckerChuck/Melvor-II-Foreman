@@ -180,6 +180,24 @@ public class GameQueueTests
         Directory.Delete(folder, true);
     }
 
+    // The first list ever sent, or one sent after the last was cleared: the Planner said nothing of it until the game was open.
+    [Fact]
+    public void A_list_waits_for_a_game_that_has_none()
+    {
+        string folder = Temp();
+        var view = new QueueView(null, null, folder);
+        Assert.Null(view.Get().Doing);
+        Assert.Null(view.Send(new QueueSendDto("Smithing 30", [new QueueStepDto("smithing", "a", "A", "out", 0)])));
+        Assert.False(view.Get().Doing!.Taken);
+        string idle(int seconds) => $$"""{ "state": "idle", "written": "{{DateTime.UtcNow.AddSeconds(seconds):O}}" }""";
+        File.WriteAllText(Path.Combine(folder, "status.json"), idle(-60));
+        Assert.False(view.Get().Doing!.Taken);
+        // The game has been open with it since, and it was cleared there.
+        File.WriteAllText(Path.Combine(folder, "status.json"), idle(5));
+        Assert.Null(view.Get().Doing);
+        Directory.Delete(folder, true);
+    }
+
     [Fact]
     public void A_queue_says_which_one_it_is()
     {

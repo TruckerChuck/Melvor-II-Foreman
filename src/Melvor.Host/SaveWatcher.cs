@@ -69,7 +69,9 @@ public sealed class SaveWatcher : IDisposable
             (_lastPath, _lastWrite, ReadAtUtc, Error, _failures) = (path, write, DateTime.UtcNow, null, 0);
             Changed?.Invoke();
         }
-        catch (Exception e) when (e is IOException or InvalidDataException or EndOfStreamException or KeyNotFoundException)
+        // Anything at all: this runs on a timer, where an error nobody catches closes the whole app. Windows also says "access denied", not "in use", for
+        // a save the game is just swapping.
+        catch (Exception e)
         {
             if (path == _lastPath && Current is not null && ++_failures < FailuresBeforeError)
                 return; // transient (mid-replace): keep the last good read silently, retry next poll

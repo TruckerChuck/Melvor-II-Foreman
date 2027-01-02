@@ -253,9 +253,12 @@ namespace GamesByMalcs.Melvor2
         private List<ITickingEntity> TickingEntities { get; set; } = [];
         public DataRegistry<GameEntity> Entities { get; } = new();
         public DataManager Data { get; } = new();
-        public string CharacterName => "Test";
+        public string CharacterName { get; set; } = "Test";
+        public DateTime LoadedSaveTimestamp { get; set; } = DateTime.UtcNow;
         public ActiveActionManager ActionManager { get; }
         public Game() => ActionManager = new(() => Entities.GetAllObjects().SelectMany(e => e.Components.Values).OfType<ActionComponent>().Any(a => a.IsStarted));
         public void Tick() { foreach (var t in TickingEntities) t.Tick(); }
     }
 }
+
+namespace GamesByMalcs.Melvor2.Saves { public static class SaveManager { public static Guid ActiveSaveId { get; set; } } }

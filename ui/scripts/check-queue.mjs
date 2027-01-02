@@ -10,11 +10,11 @@ const dir = mkdtempSync(join(tmpdir(), "check-queue-"));
 try {
   const out = join(dir, "queue.mjs");
   await build({
-    stdin: { contents: 'export * from "./src/data/gameQueue"; export * from "./src/data/fightGear"; export * from "./src/screens/plannerFlat"; export * from "./src/data/slayerSets"; export * from "./src/data/queueList"; export * from "./src/data/inGame";', resolveDir: process.cwd(), loader: "ts" },
+    stdin: { contents: 'export * from "./src/data/gameQueue"; export * from "./src/data/fightGear"; export * from "./src/screens/plannerFlat"; export * from "./src/data/slayerSets"; export * from "./src/data/queueList"; export * from "./src/data/inGame"; export * from "./src/lib/goalText";', resolveDir: process.cwd(), loader: "ts" },
     bundle: true, format: "esm", platform: "node", outfile: out, logLevel: "error", jsx: "automatic",
     banner: { js: 'import { createRequire } from "node:module"; const require = createRequire(import.meta.url);' },
   });
-  const { gameQueue, gameQueues, fightsIn, geared, needKey, dressing, flattenSteps, stocked, fightSteps, inSet, leftOf, firstThen, thenSteps, rowsOf } = await import(pathToFileURL(out).href);
+  const { gameQueue, gameQueues, fightsIn, geared, needKey, dressing, flattenSteps, stocked, fightSteps, inSet, leftOf, firstThen, thenSteps, rowsOf, goalText } = await import(pathToFileURL(out).href);
 
   const step = (x) => ({ title: "", hours: 1, totalHours: 1, reached: true, kills: 0, droppedBy: [], sources: [], segments: [], skills: [], consumed: [], produced: [], missing: [], fromBank: [], notes: [], children: [], ...x });
   const outfit = (weapon, stance) => ({ gear: [{ slot: "Weapon", id: weapon, name: weapon, stack: false }], stance, stanceName: stance });
@@ -103,6 +103,8 @@ try {
     assert.deepEqual(all.steps[2].needs, [1]);
     // And back to it for more, where the game can.
     assert.deepEqual(stocked(q.steps, stock, (s) => !s.worn, true).steps[1].needs, [0]);
+    // But not a fight that goes on until the food is gone: it would never be done.
+    assert.deepEqual(stocked([{ ...q.steps[0], stop: "out", amount: 0 }], stock, (s) => !s.worn, true).steps[1].needs ?? [], []);
   }
 
   // What a goal asks for is what the game is asked for: one item is one, from a fight as from a skill. So is a tool made for a later step; only of a pile of
@@ -146,6 +148,10 @@ try {
     assert.equal(firstThen(goal("gain", true), false, undefined), "money");
     assert.equal(firstThen(goal("gain", true), false, "keep"), "money");
     assert.equal(firstThen(goal("gain", true), false, "slayer:Ann"), "slayer:Ann");
+    // One crossbow is one: it doesn't go on making them out of your bars, also not because you once picked that for a level.
+    assert.equal(firstThen(goal("gain", false), false, undefined), "money");
+    assert.equal(firstThen(goal("gain", false), false, "keep"), "money");
+    assert.equal(firstThen(goal("actions", false), false, "keep"), "money");
     // Training goes on, and so does a fight you started yourself when you said so.
     assert.equal(firstThen(goal("xp", false), false, undefined), "keep");
     assert.equal(firstThen(goal("actions", true), true, "keep"), "keep");
@@ -167,6 +173,19 @@ try {
     // One that was made for a later step is as good as that step says.
     steps[1].feeds = true;
     assert.deepEqual(rows(5, [null, "out of materials", null, null, null])[1], ["Costume", "done", ""]);
+  }
+  // What you type for a goal. "slow potion p2" became two of a P1, and "2h sword" two of an "h sword" nobody knows.
+  {
+    const of = (text) => Object.values(goalText(text));
+    for (const text of ["runite bar 200", "200 runite bar", "200x Runite bar", "200 x runite bar", "x200 runite bar", "runite bar x200", "runite bar x 200", "runite bar×200"]) assert.deepEqual(of(text), ["runite bar", 200], text);
+    for (const text of ["herblore 45", "herblore to 45", "herblore level 45", "Herblore to level 45"]) assert.deepEqual(of(text), ["herblore", 45], text);
+    assert.deepEqual(of("coal 1,500"), ["coal", 1500]);
+    for (const text of ["slow potion p2", "2h sword", "adamant 2h sword", "runite bar"]) assert.deepEqual(of(text), [text, undefined], text);
+    assert.deepEqual(of("slow potion p2 50"), ["slow potion p2", 50]);
+    assert.deepEqual(of("3 adamant 2h sword"), ["adamant 2h sword", 3]);
+    // Still typing.
+    for (const text of ["herblore to", "herblore to ", "herblore level"]) assert.deepEqual(of(text), ["herblore", undefined], text);
+    assert.deepEqual([of("45")[0], of("")[0]], ["", ""]);
   }
   console.log("check-queue: ok");
 } finally {

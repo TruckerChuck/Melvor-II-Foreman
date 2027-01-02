@@ -21,6 +21,8 @@ works out time away, and picks up where it was when a save is loaded.
 - **Slayer tasks each in their own set** (`Sets`, 1.3.0): when another task comes up, the set for that monster goes on before the fight.
 - **It goes back for more** (1.3.0): a fight that runs out of food, arrows or runes has the steps that make them do a little more, puts the arrows
   on, and goes on with the same task. Only when the list has such steps; else the fight ends, as before.
+- **"Until it runs out" ends there** (1.3.1): such a step has no more made for it, or it would never be done.
+- **A list you clear stays cleared** (1.3.1), also when the save is loaded again, and one sent for another character is taken when that one is played.
 - **It only touches the game on the game's own tick.** The game works out time away on another thread than its window: whatever the window wants
   (a new list, Pause, Skip) waits for the next tick. Stopping a fight halfway through one breaks that tick, and the game stays on its loading screen.
 - **It has no cheats**: levels, materials, chances and time are the game's own.
@@ -39,11 +41,11 @@ mod/ForemanQueue/build.sh "<game folder>/data_GamesByMalcs.Melvor2_windows_x86_6
 That builds it, copies the DLL and writes `ForemanQueue.source.sha256`, the fingerprint of these sources; a test fails when it doesn't match.
 Only names the game makes public are used (plus the two listed in `QueueInstaller.ByName`), nothing taken out of its code.
 
-1.3.0 was built without the game's DLLs, against declarations (no code) of just the names that 1.2.4's DLL uses. With those, 1.2.4's own sources give
-its DLL byte for byte, and 1.3.0 uses no name of the game or the engine that 1.2.4 doesn't. `QueueInstaller.Missing` looks for every one of them in the
+1.3.0 and 1.3.1 were built without the game's DLLs, against declarations (no code) of just the names that 1.2.4's DLL uses. With those, 1.2.4's own
+sources give its DLL byte for byte, and neither uses a name of the game or the engine that 1.2.4 doesn't. `QueueInstaller.Missing` looks for every one of them in the
 game's own DLLs before it's put in.
 
-`tests/ForemanQueue.Tests` runs `Runner.cs` and `Fights.cs` on a stand-in for the game (`Game.cs`: just the names they use), so what a list does can be
+`tests/ForemanQueue.Tests` runs `Runner.cs`, `Fights.cs` and `Link.cs` (the files) on a stand-in for the game (`Game.cs`: just the names they use), so what a list does can be
 tested without the game. The other skills (`Skills.cs`), the panel and the start-up aren't in it.
 
 ## Credit

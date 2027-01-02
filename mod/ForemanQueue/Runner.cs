@@ -355,6 +355,8 @@ public sealed class Runner
         if (gone is { Length: > 0 }) needs = needs.Where(n => _plan.Steps[n].Item == gone).ToList();
         // A task that is only halfway is something done too.
         double did = job.Actions + (live.Actions is Fights f ? f.Part((Fights.Target)live.Target) : 0);
+        // "Until it runs out" is done when it has: with more made each time it would never be. Nothing done at all is said, though.
+        if (step.Stop == "out") { End(did > 0 ? null : why); return; }
         if (needs.Count == 0 || did <= job.Stuck || _now.Jobs.Count > 8)
         {
             bool nothing = live.Have <= job.Had;

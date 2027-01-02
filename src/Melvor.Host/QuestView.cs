@@ -123,9 +123,27 @@ internal sealed class QuestView(Lookups lk, SaveWatcher? save)
             "MelvorBase:CombatKillEnemy" => new("Kill", target, qty, null),
             "MelvorBase:CompleteDungeon" => new("Complete", target, qty, null),
             "MelvorBase:ActionGainItem" => new("Get", target, qty, SkillOf(d) is { } s ? $"({s})" : null),
-            _ => new(Skills.Humanize(type), target, qty, null),
+            _ => new(Verb(type), target, qty, null),
         };
     }
+
+    /// <summary>What to do, in the words you'd use; a kind of goal that's new keeps the game's own name for it.</summary>
+    private static string Verb(string type) => Skills.Name(type) switch
+    {
+        "MiningMineRock" => "Mine",
+        "WoodcuttingCutTree" => "Cut",
+        "FiremakingBurnRecipe" => "Burn",
+        "FishingFishRecipe" => "Fish at",
+        "CookRecipe" => "Cook",
+        "ArtisanCreateRecipe" => "Make",
+        "ThievingPickpocketTarget" => "Pickpocket",
+        "HuntingTrapAnimal" => "Catch",
+        "FarmingPlantRecipe" => "Plant",
+        "FarmingHarvestRecipe" => "Harvest",
+        "AgilityCompleteCourse" => "Complete",
+        "AstrologyObserveEvent" => "Observe",
+        _ => Skills.Humanize(type),
+    };
 
     private ObjectRefDto RefOf(string? type, string id) =>
         type is not null && Data.Get(type, id) is not null ? lk.Ref(type, id)

@@ -3,7 +3,7 @@
 # ./publish/MelvorIIForeman-x86_64.AppImage (LINUX.md). MELVOR_SKIP_LINUX=1 skips the Linux build.
 # Works from WSL/Linux (cross-publish) or Git Bash on Windows.
 # Run it (`tools/publish.sh`); sourcing also works and leaves your shell options untouched.
-# MELVOR_VERSION=v1.2.3 (or 1.2.3) stamps the exe with that version, as the release workflow does from the tag;
+# MELVOR_VERSION=v1.2.3 (or V1.2.3, 1.2.3) stamps the exe with that version, as the release workflow does from the tag;
 # without it the exe is a dev build (0.0.0-dev), which never checks for updates.
 
 # BASH_SOURCE (not $0) so the repo root is found when the script is sourced too.
@@ -68,7 +68,7 @@ APPRUN
   (cd "$root/ui" && npm ci --ignore-scripts && npm run build)
   version_args=()
   if [[ -n "${MELVOR_VERSION:-}" ]]; then
-    version_args=("-p:Version=${MELVOR_VERSION#v}")
+    version_args=("-p:Version=${MELVOR_VERSION#[vV]}")
   fi
   dotnet publish "$root/src/Melvor.App" -c Release -o "$root/publish" ${version_args[@]+"${version_args[@]}"}
   if [[ "${MELVOR_SKIP_LINUX:-}" != "1" ]]; then

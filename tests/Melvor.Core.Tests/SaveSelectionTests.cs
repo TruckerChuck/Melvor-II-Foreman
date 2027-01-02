@@ -106,6 +106,26 @@ public sealed class SaveWatcherTests : IDisposable
         Assert.NotNull(w.Error);
     }
 
+    // Windows says "access denied" for a save the game is just swapping. Nobody caught it, and on the timer's thread that closes the app.
+    [Fact]
+    public void A_save_that_may_not_be_opened_is_reported_and_never_thrown()
+    {
+        string folder = Path.Combine(_dir, "save_aaa.sav");
+        Directory.CreateDirectory(folder); // opening a folder as a file is the same refusal
+        Assert.Throws<UnauthorizedAccessException>(() => Melvor.Core.Saves.SaveFile.Load(folder));
+        string path = Path.Combine(_dir, "save_bbb.sav");
+        File.WriteAllBytes(path, FormatTests.SyntheticSave("Alice"));
+        string now = path;
+        using var w = new SaveWatcher(() => now, TimeSpan.FromHours(1));
+        SpinWait.SpinUntil(() => w.Current is not null, TimeSpan.FromSeconds(5));
+        now = folder;
+        w.Poll();
+        Assert.NotNull(w.Error);
+        now = path;
+        w.Poll();
+        Assert.Equal((null, "Alice"), (w.Error, w.Current!.Header.CharacterName));
+    }
+
     [Fact]
     public void Selected_save_keeps_its_path_while_briefly_missing()
     {
