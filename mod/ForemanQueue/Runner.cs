@@ -99,7 +99,7 @@ public sealed class Runner
             field.SetValue(game, new List<ITickingEntity>(ticking) { new Ticker(this) });
             _game = game;
             _clock = game.LoadedSaveTimestamp.ToUniversalTime();
-            if (typeof(Game).Assembly.GetType("GamesByMalcs.Melvor2.Core.Constants")?.GetField("TickInterval", BindingFlags.Static | BindingFlags.Public)?.GetValue(null) is IConvertible ms && ms.ToDouble(null) is > 0 and < 10_000 and var tick) _tick = tick;
+            if (typeof(Game).Assembly.GetType("GamesByMalcs.Melvor2.Core.Constants")?.GetField("TickInterval", BindingFlags.Static | BindingFlags.Public)?.GetValue(null) is IConvertible ms && ms.ToDouble(null) is >= 1 and <= 1000 and var tick) _tick = tick;
             Listen(true);
             Say("idle", "");
         }
