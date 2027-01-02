@@ -21,13 +21,26 @@ export interface WhatsNew {
 }
 
 export const WHATS_NEW: WhatsNew = {
-  version: "1.10.2",
-  title: "Melvor II Foreman 1.10.2",
+  version: "1.10.3",
+  title: "Melvor II Foreman 1.10.3",
   intro: "Run in game changes your gear for each fight.",
   sections: [
     {
-      heading: "Fixed in 1.10.2",
+      heading: "Fixed in 1.10.3",
       tone: "hotfix",
+      items: [
+        "A plan that ends with an item no longer goes on making more of it when it's done. One crossbow is one, and your bars stay yours. Only training a skill still goes on by itself, unless you pick something else under When it's done.",
+        "A fight for as many as food and ammo allow ends when they're gone. It went back to make more every time, so whatever came after it never started.",
+        "The queue in your game has an update. A list you clear there stays cleared, where it came back the next time you opened the game. A list for another character starts when you play that one. To get it, close the game, open a Run in game window and press Update the queue.",
+        "Sell or keep no longer tells you to sell gear that is also a tool, or a piece of a set, because something else is better at only one of those.",
+        "Opening the app right after closing it, or a second time, showed an empty Planner. Your goals were still there, in the other window. Now it waits for the one that's closing, and says so when it's already open.",
+        "Planner: names with a number in them work in the search, like \"slow potion p2\" and \"2h sword\". The times it says you'll be done keep up while the page is open. Adding goals quickly can't leave it on \"Planning\" for good. And a goal's page counts all the food in your bank, where it said none was left for the next goal.",
+        "The app no longer closes by itself when the game is just writing your save.",
+        "Quests say what to do in plain words.",
+      ],
+    },
+    {
+      heading: "Fixed in 1.10.2",
       items: [
         "When a goal ends with a fight, your character no longer stays in that fight once you have the drop. It goes on with what makes the most gold, unless you pick something else under When it's done. Send your list again: the one in your game still has the old choice.",
         "Arrows, runes and food are made for the whole fight. For the first of a drop that comes several at a time, like 1 to 3 Pumpkins, the Planner counted on half the kills it takes. And one rare drop often takes longer than its average, so there's more made for that too.",
