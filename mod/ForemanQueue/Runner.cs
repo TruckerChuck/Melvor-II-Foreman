@@ -48,6 +48,10 @@ public sealed class Runner
     private int _again;
     /// <summary>A Slayer task was finished: the game may have gone on to another monster by itself.</summary>
     private bool _moved;
+    /// <summary>Put the fight's set on again: another task came up, or there are more arrows now.</summary>
+    private bool _redress;
+    /// <summary>The set that was put on last.</summary>
+    private Outfit? _on;
     /// <summary>What you had changed was put back for this fight.</summary>
     private bool _back;
     private int _look;
@@ -225,10 +229,12 @@ public sealed class Runner
             if ((_live ??= Find(_plan.Steps[job.Step])) is not { } live) End("isn't in this game version");
             // Never on with what killed you: it would again.
             else if (_now.Died && live.Food is not null) { live.Skill.TryStop(true); End("you died"); }
-            else if (live.On && Starving(live)) { live.Skill.TryStop(true); End("stopped before it killed you: out of food"); }
+            else if (live.On && Starving(live)) { live.Skill.TryStop(true); Out(job, live, "stopped before it killed you: out of food", live.Food?.SelectedFood?.Item.Id); }
+            // Another Slayer task, and another set for it: on before it is fought.
+            else if (_moved && Swaps(job, live)) { if (live.Skill.IsStarted) live.Skill.TryStop(true); _redress = true; Begin(); return; }
             // Other gear on: back into what the fight counts on, rather than leave it out and lose the night over a sword.
             else if (Changed(job, live)) { live.Skill.TryStop(true); Begin(); return; }
-            else if (Unsafe(job, live) is { } why) { live.Skill.TryStop(true); End(why); }
+            else if (Unsafe(job, live) is { } why) { live.Skill.TryStop(true); Out(job, live, why, ((Fights)live.Actions).Gone); }
             else if (live.On && live.Short is { } gone && !Reached(job, live)) { live.Skill.TryStop(true); RanOut(job, live, gone); }
             else if (live.On && !Reached(job, live))
             {
@@ -287,8 +293,10 @@ public sealed class Runner
             (_hp, _worst, _again) = (Health?.Current ?? 0, 0, 0);
             if (Reached(job, live)) { End(null); continue; }
             _moved = false;
-            if (live.Actions is Fights dresser && Dress(dresser, _plan.Steps[job.Step], first) is { } naked) { End(naked); continue; }
-            if (live.Actions is Fights fights && fights.Danger((Fights.Target)live.Target, _plan.Steps[job.Step], _plan) is { } why) { End(why); continue; }
+            if (job.Refill) (_redress, job.Refill) = (true, false);
+            if (live.Actions is Fights) Fights.Take((Fights.Target)live.Target, live.Step);
+            if (live.Actions is Fights dresser && Dress(dresser, (Fights.Target)live.Target, live.Step, first) is { } naked) { End(naked); continue; }
+            if (live.Actions is Fights fights && fights.Danger((Fights.Target)live.Target, live.Step, _plan) is { } why) { Out(job, live, why, fights.Gone); continue; }
             if (live.Short is { } gone) { if (live.On) live.Skill.TryStop(true); RanOut(job, live, gone); continue; }
             if (!live.Ready)
             {
@@ -296,7 +304,7 @@ public sealed class Runner
                 if (live.Actions.Prepare(live.Target, live.Step)) _now.Baited = live.Step.Row;
             }
             if (live.On || Try(live)) { Say("running", Doing(live, job)); return; }
-            if (live.Actions is Fights) { End("couldn't be started"); continue; }
+            if (live.Actions is Fights) { Out(job, live, "couldn't be started", ""); continue; }
             RanOut(job, live);
         }
         Finish();
@@ -306,26 +314,48 @@ public sealed class Runner
     /// The fight's own set on; or, when an earlier fight's is still on or you changed it, what the list was made with: Foreman only knows that you live
     /// through it in that. To fight in something else, send the list again with it on.
     /// </summary>
-    private string? Dress(Fights fights, Step step, bool first)
+    private string? Dress(Fights fights, Fights.Target target, Step step, bool first)
     {
-        if ((step.Set ?? _plan!.Set) is not { } set) return null;
-        bool changed = !fights.Wears(step, _plan!), ours = step.Set is null ? _now.Dressed : first;
+        bool again = _redress;
+        _redress = false;
+        var own = Fights.SetFor(target, step);
+        if ((own ?? _plan!.Set) is not { } set) return null;
+        bool changed = !fights.Wears(target, step, _plan!), ours = again || (own is null ? _now.Dressed : first);
         if (!changed && !ours) return null;
         if (_live is { Skill.IsStarted: true } live) live.Skill.TryStop(true);
         _back = changed && !ours;
-        _now.Dressed = step.Set is not null;
+        _now.Dressed = own is not null;
+        _on = set;
         return fights.Dress(set, _game!.Data);
+    }
+
+    /// <summary>The task that came up is fought in something else than what is on.</summary>
+    private bool Swaps(Job job, Live live) => live is { Actions: Fights fights, Step.Sets: not null } && !Reached(job, live)
+        && (!ReferenceEquals(Fights.SetFor((Fights.Target)live.Target, live.Step) ?? _plan!.Set, _on) || !fights.Wears((Fights.Target)live.Target, live.Step, _plan!));
+
+    /// <summary>A fight can't go on. When it's for want of something the list knows how to make (gone), more of that is made and it goes on after.</summary>
+    private void Out(Job job, Live live, string why, string? gone)
+    {
+        if (gone is null || live.Actions is not Fights || _now.Died) { End(why); return; }
+        int before = _now.Jobs.Count;
+        RanOut(job, live, why, gone);
+        // Back with more of it: arrows have to be put on.
+        if (_now.Jobs.Count > before) job.Refill = true;
     }
 
     /// <summary>
     /// Out of materials: a plan counts averages, so the steps that get them do a little more, in proportion to what is left, and then this
     /// goes on. What there is least of comes first, and when that can't be had, nothing else is made for it. Not again when that got it nowhere.
     /// </summary>
-    private void RanOut(Job job, Live live, string why = "ran out of materials")
+    private void RanOut(Job job, Live live, string why = "ran out of materials", string? gone = null)
     {
         var step = _plan!.Steps[job.Step];
         var needs = step.Needs.Where(n => n >= 0 && n < job.Step).ToList();
-        if (needs.Count == 0 || job.Actions <= job.Stuck || _now.Jobs.Count > 8)
+        // One thing of several: only that is made.
+        if (gone is { Length: > 0 }) needs = needs.Where(n => _plan.Steps[n].Item == gone).ToList();
+        // A task that is only halfway is something done too.
+        double did = job.Actions + (live.Actions is Fights f ? f.Part((Fights.Target)live.Target) : 0);
+        if (needs.Count == 0 || did <= job.Stuck || _now.Jobs.Count > 8)
         {
             bool nothing = live.Have <= job.Had;
             End(why);
@@ -334,7 +364,7 @@ public sealed class Runner
             if (nothing && wants >= 0) _now.Jobs.RemoveRange(wants + 1, _now.Jobs.Count - wants - 1);
             return;
         }
-        job.Stuck = job.Actions;
+        job.Stuck = did;
         double part = Math.Clamp((1 - Share(job, live)) * job.Part * 1.1, 0.02, 1);
         double Stock(int need) => Find(_plan.Steps[need]) is { } n ? n.Have / Math.Max(1, _plan.Steps[need].Stop == "gain" ? _plan.Steps[need].Amount : _plan.Steps[need].Makes) : 0;
         foreach (int need in needs.OrderBy(Stock).Reverse()) _now.Jobs.Add(new Job { Step = need, Part = part });
@@ -439,7 +469,7 @@ public sealed class Runner
 
     /// <summary>It fights in something else than it counts on, and can change back.</summary>
     private bool Changed(Job job, Live live) =>
-        live.Actions is Fights fights && ++_look % 30 == 0 && (_plan!.Steps[job.Step].Set ?? _plan.Set) is not null && !fights.Wears(_plan.Steps[job.Step], _plan) && !Reached(job, live);
+        live.Actions is Fights fights && ++_look % 30 == 0 && (Fights.SetFor((Fights.Target)live.Target, live.Step) ?? _plan!.Set) is not null && !fights.Wears((Fights.Target)live.Target, live.Step, _plan!) && !Reached(job, live);
 
     /// <summary>Why the fight at hand has to end (null: it doesn't). Looked at when something changes, and else twice a second.</summary>
     private string? Unsafe(Job job, Live live)

@@ -29,6 +29,7 @@ about the game, its data, save format and formulas) for full background.
 | `src/Melvor.Host` | Version lock, save watcher, local HTTP API for the UI, serves cached icons (ASP.NET Core minimal API). |
 | `src/Melvor.Cli` | Command-line entry point (Core + Host + Calc). |
 | `tests/Melvor.Core.Tests` | xUnit suite (depends on Core + Host + Calc). |
+| `tests/ForemanQueue.Tests` | xUnit suite of the queue in the game (`mod/ForemanQueue`), on a stand-in for the game. |
 | `ui/` | React app (`ui/src`); `ui/dist` is the build, embedded into the exe. |
 | `tools/` | `extract_game.py`, `decode_save.py`, `publish.sh` |
 | `cache/` | Extracted game data + icons (git-ignored, copyrighted — regenerate with `tools/extract_game.py`). |

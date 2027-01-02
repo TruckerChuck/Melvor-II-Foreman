@@ -9,5 +9,6 @@
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Melvor.Core.Tests/Melvor.Core.Tests.csproj" />
+    <Project Path="tests/ForemanQueue.Tests/ForemanQueue.Tests.csproj" />
   </Folder>
 </Solution>

@@ -70,6 +70,15 @@ internal sealed class Fights(CombatEntity combat) : SkillActions
         return master.GetCurrentTaskArea(task) is { } area && Open(area) && Open(task) ? null : "the task is somewhere that isn't unlocked";
     }
 
+    /// <summary>The fight's own set (null: it's fought in what the list was made with): for a master, the one for the monster it gives now.</summary>
+    public static Outfit? SetFor(Target t, Step step) => t.Master?.CurrentTask is { } task && step.Sets?.GetValueOrDefault(task.Id) is { } its ? its : step.Set;
+
+    /// <summary>With a set for each monster, the task has to be known before one is put on: the first one is taken, as Start would.</summary>
+    public static void Take(Target t, Step step)
+    {
+        if (step.Sets is not null && t.Master is { CurrentTask: null } master && Locked(t) is null) master.StartInitialTask();
+    }
+
     /// <summary>
     /// Puts a set on the way you would: into each slot from the bank, what was there back into the bank, then the attack style and the spell. Only
     /// what you own and can wear goes on, because the game itself does it. Null when it's all on, else what isn't.
@@ -80,14 +89,16 @@ internal sealed class Fights(CombatEntity combat) : SkillActions
         var items = data.GetDataRegistryOutput<Item>();
         IActiveEquipmentSlot? In(Worn w) => slots.TryGetObjectById(w.Slot, out var slot) && combat.Equipment.TryGetActiveSlot(slot, out var active) ? active : null;
         bool Is(Worn w) => In(w) is { } now ? w.Id is null ? now.IsEmpty || now.IsOccupied : !now.IsOccupied && now.Equipped?.Item.Id == w.Id : w.Id is null;
+        // Arrows are on when none of them are left in the bank: what was made since goes on too.
+        bool Full(Worn w) => Is(w) && !(w is { Stack: true, Id: { } id } && items.TryGetObjectById(id, out var item) && combat.ItemEquipping.Inventory.GetQuantity(item) > 0);
         // Nothing is touched when a part of it is gone: sold, or made into something better.
         foreach (var need in set.Gear.Where(w => w.Id is not null).GroupBy(w => w.Id!))
             if (!items.TryGetObjectById(need.Key, out var item) || combat.ItemEquipping.Inventory.GetQuantity(item) + combat.Equipment.GetEquippedQuantity(item) < need.Count())
                 return $"you don't have {need.First().Name} any more";
         // Off first: a ring that goes to the other finger has to be in the bank.
-        foreach (var w in set.Gear.Where(w => !Is(w)))
+        foreach (var w in set.Gear.Where(w => !Full(w)))
             if (In(w) is { IsEmpty: false, IsOccupied: false } now) combat.ItemEquipping.UnequipSlot(now.Slot);
-        foreach (var w in set.Gear.Where(w => w.Id is not null && !Is(w)))
+        foreach (var w in set.Gear.Where(w => w.Id is not null && !Full(w)))
             if (In(w) is { } to && items.TryGetObjectById(w.Id!, out var item) && combat.ItemEquipping.Inventory.GetQuantity(item) is > 0 and var have)
                 combat.ItemEquipping.EquipItem(item, w.Stack ? have : 1, to.Slot);
         if (set.Gear.FirstOrDefault(w => !Is(w)) is { } not) return not.Id is null ? "couldn't take everything off that isn't in the set" : $"couldn't put on {not.Name}";
@@ -106,13 +117,16 @@ internal sealed class Fights(CombatEntity combat) : SkillActions
     }
 
     /// <summary>What the fight counts on wearing: its own set, or what the list was made with.</summary>
-    private static IEnumerable<Named> Wanted(Step step, Plan plan) =>
-        step.Set is { } set ? set.Gear.Where(w => w.Id is not null).Select(w => new Named { Id = w.Id!, Name = w.Name, Stack = w.Stack }) : plan.Gear;
+    private static IEnumerable<Named> Wanted(Target t, Step step, Plan plan) =>
+        SetFor(t, step) is { } set ? set.Gear.Where(w => w.Id is not null).Select(w => new Named { Id = w.Id!, Name = w.Name, Stack = w.Stack }) : plan.Gear;
 
     private bool Has(Named gear) => combat.Equipment.EquippedItems.Any(i => i.Id == gear.Id);
 
     /// <summary>All of that is on, but for arrows that ran out.</summary>
-    public bool Wears(Step step, Plan plan) => Wanted(step, plan).All(g => g.Stack || Has(g));
+    public bool Wears(Target t, Step step, Plan plan) => Wanted(t, step, plan).All(g => g.Stack || Has(g));
+
+    /// <summary>What Danger last found used up: an item, or "" for something it can't name.</summary>
+    public string? Gone { get; private set; }
 
     /// <summary>
     /// Why it shouldn't go on (null: it can). Foreman works out which fights you live through, with what you wore then: so when you wear something
@@ -120,11 +134,15 @@ internal sealed class Fights(CombatEntity combat) : SkillActions
     /// </summary>
     public string? Danger(Target t, Step step, Plan plan)
     {
+        Gone = null;
         if (Locked(t) is { } locked) return locked;
-        foreach (var gear in Wanted(step, plan))
-            if (!Has(gear)) return gear.Stack ? $"out of {gear.Name}" : $"you took off {gear.Name}, so it isn't sure you'd live";
+        foreach (var gear in Wanted(t, step, plan))
+            if (!Has(gear)) return (Gone = gear.Stack ? gear.Id : null) is not null ? $"out of {gear.Name}" : $"you took off {gear.Name}, so it isn't sure you'd live";
         if (combat.Player.GlobalHealth is { } hp && hp.Current * 2 < hp.Max && !(combat.Food.SelectedFood is { } food && combat.Food.Inventory.GetQuantity(food.Item) > 0))
+        {
+            Gone = combat.Food.SelectedFood?.Item.Id ?? "";
             return "out of food";
+        }
         if (t.Master?.CurrentTask is not { } task || step.Safe.Any(s => s.Id == task.Id)) return null;
         return step.Risky.FirstOrDefault(r => r.Id == task.Id) is { } risky ? $"the next task is {risky.Name}, which could kill you" : "the next task isn't one that was checked";
     }

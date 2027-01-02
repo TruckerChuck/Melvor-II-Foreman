@@ -33,6 +33,7 @@ export const WHATS_NEW: WhatsNew = {
         "Arrows, runes and food are made for the whole fight. For the first of a drop that comes several at a time, like 1 to 3 Pumpkins, the Planner counted on half the kills it takes. And one rare drop often takes longer than its average, so there's more made for that too.",
         "A monster that drops several at once can give you more than you asked for. The Planner says so now.",
         "When the queue leaves a fight out, like when the arrows are gone, the list on the Planner's first page says which one and why. It showed the whole goal as done.",
+        "The queue in your game has an update. A fight that runs out of arrows, runes or food goes back to make more and then goes on, where it was left out before, and so were the fights after it. Arrows from the bank go on with the ones you wear, and every Slayer task gets its own set. To get it, close the game, open a Run in game window and press Update the queue. Then send your list again.",
         "A long fight isn't planned on supplies nothing gives, just because you have an hour's worth. The Materials table says what is short, where it counted that as in your bank.",
       ],
     },
