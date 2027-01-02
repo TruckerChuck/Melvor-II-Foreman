@@ -2067,6 +2067,8 @@ export interface PlanStep {
   /** A goal's own step: the guild task the goal is for, and what that still counted to when this was planned. */
   task?: string;
   left?: number;
+  /** Hours on top of its own that it takes when its drops come late; 1 time in 10 it's even more. 0: luck hardly matters. */
+  unlucky?: number;
 }
 
 /** A level that opens a step that can't be done yet: of `skill` (calculator key; `now`: the one you have), for `action`. */
@@ -2276,6 +2278,36 @@ export interface QueueStep {
   trap?: string;
   /** For a master: what each of its monsters is fought in, by its id (one that isn't in it: set). */
   sets?: Record<string, QueueOutfit>;
+  /** The line of the list it belongs to, and the hours all steps of that line get together before the game moves on. */
+  group?: string;
+  limit?: number;
+  /** What the queue puts on the skill's toolbelt first. */
+  tools?: QueueOutfit["gear"];
+}
+
+/** Something a step would put on that isn't on now. count: how many of one that gets used up; lasts: the hours that is, when the step takes longer. */
+export interface QueueTool {
+  item: ObjectRef;
+  replaces?: ObjectRef;
+  count?: number;
+  lasts?: number;
+}
+
+/** The best tools and potions for the step at index, and its hours with them. */
+export interface QueueStepTools {
+  index: number;
+  tools: QueueOutfit["gear"];
+  new: QueueTool[];
+  hours: number;
+}
+
+/** What changed in the save since a list was sent, or since the last report was read. */
+export interface Report {
+  since: string;
+  until: string;
+  levels: { skill: ObjectRef; from: number; to: number; xp: number }[];
+  found: ObjectRef[];
+  gains: { item: ObjectRef; quantity: number }[];
 }
 
 export type FightKind = "enemy" | "dungeon" | "slayer";
@@ -2419,16 +2451,22 @@ export interface GameQueueState {
   state: "on" | "off" | "updated" | "old" | "older" | "other" | "missing" | "unsupported";
   playing: boolean;
   /** What the game last said; taken: it's the queue sent last. */
-  doing?: { state: "idle" | "running" | "paused" | "done"; title: string; text: string; at: number; count: number; share: number; character?: string; taken: boolean; then?: string; ended?: (string | null)[]; written: string };
+  doing?: { state: "idle" | "running" | "paused" | "done"; title: string; text: string; at: number; count: number; share: number; character?: string; taken: boolean; then?: string; ended?: (string | null)[]; written: string; began?: string; times?: string[]; notes?: string[] };
   /** The queue in the game can put a set on. */
   canDress: boolean;
   /** And another one for each Slayer task, and it fills up the arrows you wear. */
   canSwap: boolean;
+  /** It can move on when a line of the list has had its time. */
+  canLimit: boolean;
+  /** It can put tools and potions on, in this version of the game. */
+  canTools: boolean;
+  /** It was cleared here, and the game forgets it when it opens. */
+  clearing: boolean;
   /** The queue sent last. */
   list?: {
     title: string;
     /** feeds: a later step uses what it gets, so that one says whether it was enough. */
-    steps: { name: string; until?: string; hours: number; goal?: string; then: boolean; feeds?: boolean }[];
+    steps: { name: string; until?: string; hours: number; goal?: string; then: boolean; feeds?: boolean; group?: string; limit?: number }[];
     /** Gear a fight still to come counts on and that you no longer wear. */
     tookOff?: string[];
     /** The queue in the game puts it back on for that fight; an older one, or without all of it in the bank, leaves the fight out. */

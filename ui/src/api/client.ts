@@ -64,11 +64,13 @@ import type {
   QueueFight,
   QueueFood,
   QueueStep,
+  QueueStepTools,
   QueueStock,
   QueueGear,
   QueueOutfit,
   QueueSets,
   QueueThen,
+  Report,
 } from "./types";
 
 /** Error from the local host API (non-2xx). */
@@ -131,6 +133,10 @@ export const api = {
   queueFood: (steps: QueueStep[]) => request<QueueFood[]>("/api/queue/food", { method: "POST", body: JSON.stringify(steps) }),
   queueStock: (steps: QueueStep[], hours: number) => request<QueueStock>("/api/queue/stock", { method: "POST", body: JSON.stringify({ steps, hours }) }),
   queueFoodLeft: () => request<QueueFood[]>("/api/queue/food"),
+  queueTools: (steps: QueueStep[], potions: boolean) => request<QueueStepTools[]>("/api/queue/tools", { method: "POST", body: JSON.stringify({ steps, potions }) }),
+  queueClear: () => request<GameQueueState>("/api/queue/clear", { method: "POST" }),
+  report: () => request<Report | undefined>("/api/report"),
+  reportSeen: () => request<void>("/api/report/seen", { method: "POST" }),
   queueThen: (hours: number) => request<QueueThen>(`/api/queue/then?hours=${hours}`),
   gameQueueSend: (body: { title: string; steps: QueueStep[]; keepGoing: boolean }) => request<GameQueueState>("/api/queue", { method: "POST", body: JSON.stringify(body) }),
   calcGear: (skill: string) => request<GearSlot[]>(`/api/calc/${encodeURIComponent(skill)}/gear`),

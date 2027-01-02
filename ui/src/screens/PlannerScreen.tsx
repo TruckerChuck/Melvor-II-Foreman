@@ -7,9 +7,7 @@ import { IconPicker, itemChoice } from "../components/IconPicker";
 import { enemyPickerOptions } from "../components/combat/enemyOptions";
 import { ItemIcon } from "../components/ItemIcon";
 import { ObjectRefChip } from "../components/ObjectRefChip";
-import { InGameNow } from "../components/InGameNow";
 import { RunInGame } from "../components/RunInGame";
-import { RunPlanInGame } from "../components/RunPlanInGame";
 import { JobProgress } from "../components/combat/JobProgress";
 import { useGameData } from "../data/GameDataContext";
 import { useNavigation } from "../data/Navigation";
@@ -43,7 +41,8 @@ import { formatHours, formatNumber } from "../lib/format";
 import { rankItems } from "../lib/rankItems";
 import { ProgressBar, Quantities } from "./PlannerCommon";
 import { goalTitle, LiveContext, n, pathIndex, planHours, stepFraction, stepIsNow, tabName, tabStats, trackNodes, type LiveInfo, type TabStats } from "./plannerLogic";
-import { GoalSearch, PlanIdeas, PlannerFront, stopOf, StopNote } from "./PlannerFront";
+import { GoalSearch, PlannerFront } from "./PlannerFront";
+import { StopNote, stopOf } from "./StopNote";
 import { PlannerOverview } from "./PlannerOverview";
 import { indexTab, tabRoots } from "./plannerFlat";
 import { GoalSide, GoalSteps, PlanLedger, PlannerViewToggle, type OtherGoal } from "./PlannerSteps";
@@ -200,7 +199,6 @@ export function PlannerScreen({
           </p>
         </div>
         <div className="planner-header-actions">
-          <RunPlanInGame tabs={tabs} steps={steps} name={(t) => tabName(t, skills.value ?? [], lookup)} stale={stale} />
           <PlanOptions onBest={() => setConfirmBest(true)} onLists={() => setListsOpen(true)} onFarming={() => setFarmOpen(true)} />
           <AddGoalMenu skills={skills.value ?? []} label="More kinds of goals ▾" className="btn" data-help="planner.add" />
         </div>
@@ -208,7 +206,7 @@ export function PlannerScreen({
       <div className="plan-search-wrap">
         <GoalSearch skills={skills.value ?? []} />
       </div>
-      {tabs.length ? <GoalTabs tabs={tabs} stats={stats} skills={skills.value ?? []} /> : null}
+      {current ? <GoalTabs tabs={tabs} stats={stats} skills={skills.value ?? []} /> : null}
       <div className="planner-scroll" key={plan.tab}>
         {drift.length && !running ? (
           <div className="planner-savechanged" data-help="planner.refresh">
@@ -243,34 +241,24 @@ export function PlannerScreen({
             </button>
           </div>
         ) : null}
-        {current ? null : <InGameNow />}
-        {tabs.length === 0 ? (
-          <div className="planner-start">
-            <p className="plan-start-text">
-              No goals yet. Type one above, like a level you want, an item to make or a monster to farm. “+ Plan” on the other pages adds one too.
-            </p>
-            <PlanIdeas />
-          </div>
-        ) : (
-          <LiveContext.Provider value={shownLive}>
-            {current ? (
-              <GoalTabView
-                key={current.id}
-                tab={current}
-                tabs={tabs}
-                stats={stats.get(current.id)}
-                steps={steps}
-                result={stale ? undefined : plan.result}
-                skills={skills.value ?? []}
-                onOpenCalc={onOpenCalc}
-              />
-            ) : (
-              <PlannerFront tabs={tabs} stats={stats} skills={skills.value ?? []} steps={steps} live={shownLive} stale={stale}>
-                <PlannerOverview tabs={tabs} stats={stats} skills={skills.value ?? []} result={plan.result} />
-              </PlannerFront>
-            )}
-          </LiveContext.Provider>
-        )}
+        <LiveContext.Provider value={shownLive}>
+          {current ? (
+            <GoalTabView
+              key={current.id}
+              tab={current}
+              tabs={tabs}
+              stats={stats.get(current.id)}
+              steps={steps}
+              result={stale ? undefined : plan.result}
+              skills={skills.value ?? []}
+              onOpenCalc={onOpenCalc}
+            />
+          ) : (
+            <PlannerFront tabs={tabs} stats={stats} skills={skills.value ?? []} steps={steps} live={shownLive} stale={stale}>
+              <PlannerOverview tabs={tabs} stats={stats} skills={skills.value ?? []} result={plan.result} />
+            </PlannerFront>
+          )}
+        </LiveContext.Provider>
       </div>
     </div>
   );

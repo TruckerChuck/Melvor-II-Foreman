@@ -1,4 +1,5 @@
-import type { FightKind, GameQueueState, QueueFight, QueueStep, QueueThen } from "../api/types";
+import { useSyncExternalStore } from "react";
+import type { FightKind, GameQueueState, PlanGoal, QueueFight, QueueStep, QueueThen } from "../api/types";
 import { formatHours } from "../lib/format";
 import { fightSteps, rowKey } from "./gameQueue";
 import type { Dressed } from "./slayerSets";
@@ -18,12 +19,15 @@ export interface Extra {
   done?: boolean;
 }
 
-/** One line of the list for the game: a goal of the Planner (its tab) or something between them. */
-export type ListEntry = { goal: string } | { extra: Extra };
+/** One line of the list: a goal of the Planner (its tab) or something between them. limit: the hours it gets at most, before the game moves on (absent: as long as it takes). */
+export type ListEntry = ({ goal: string } | { extra: Extra }) & { limit?: number };
+
+/** What a line goes by, here and in the game: the goal's tab, or the extra's own key. */
+export const keyOf = (e: ListEntry) => ("goal" in e ? e.goal : e.extra.key);
 
 const KEY = "melvor-calc.queueList";
 
-export function loadList(): ListEntry[] {
+function loadList(): ListEntry[] {
   try {
     const list = JSON.parse(localStorage.getItem(KEY) ?? "[]") as ListEntry[];
     return Array.isArray(list) ? list.filter((e) => ("goal" in e ? typeof e.goal === "string" : typeof e.extra?.id === "string" && Number.isFinite(e.extra.amount))) : [];
@@ -32,27 +36,49 @@ export function loadList(): ListEntry[] {
   }
 }
 
-export function saveList(list: ListEntry[]): void {
+let list = loadList();
+const watching = new Set<() => void>();
+
+/** The list as it is kept: what is between the goals, and how long each line gets. The goals themselves are the Planner's (see arrange). */
+export const keptList = () => list;
+
+export function setList(next: ListEntry[]): void {
+  list = next;
   try {
-    localStorage.setItem(KEY, JSON.stringify(list));
+    localStorage.setItem(KEY, JSON.stringify(next));
   } catch {
     /* storage unavailable: only for this time */
   }
+  watching.forEach((w) => w());
 }
+
+const watch = (w: () => void) => {
+  watching.add(w);
+  return () => void watching.delete(w);
+};
+
+/** The same, for a page that shows it. */
+export const useKeptList = () => useSyncExternalStore(watch, keptList);
+
+/** Puts something at the end of the list. */
+export const addExtra = (extra: Extra) => setList([...list, { extra }]);
 
 /**
  * The list with the goals there are now, in the Planner's order: each goal is worked out from what the one before leaves. What was put between them
  * stays behind the goal it was behind; a goal that's new comes last.
  */
 export function arrange(kept: ListEntry[], goals: string[]): ListEntry[] {
-  const behind = new Map<string | undefined, Extra[]>();
+  const behind = new Map<string | undefined, ListEntry[]>();
+  const limits = new Map<string, number>();
   let last: string | undefined;
   for (const e of kept) {
-    if ("goal" in e) last = goals.includes(e.goal) ? e.goal : last;
-    else behind.set(last, [...(behind.get(last) ?? []), e.extra]);
+    if ("goal" in e) {
+      if (e.limit) limits.set(e.goal, e.limit);
+      last = goals.includes(e.goal) ? e.goal : last;
+    } else behind.set(last, [...(behind.get(last) ?? []), e]);
   }
-  const extras = (goal?: string) => (behind.get(goal) ?? []).map((extra) => ({ extra }));
-  return [...extras(), ...goals.flatMap((goal) => [{ goal }, ...extras(goal)])];
+  const extras = (goal?: string) => behind.get(goal) ?? [];
+  return [...extras(), ...goals.flatMap((goal): ListEntry[] => [limits.has(goal) ? { goal, limit: limits.get(goal) } : { goal }, ...extras(goal)])];
 }
 
 /** Two neighbours swapped. */
@@ -85,12 +111,59 @@ export function saveSent(sent: SentExtras): void {
   }
 }
 
+// ---- is the game's list still this one? ----
+
+/** The lines as they were sent, in order: what each goes by, and all there is to change about it. then: what comes when it's done. */
+export interface SentLines {
+  lines: [key: string, what: string][];
+  then?: string;
+}
+
+const LINES_KEY = "melvor-calc.queueLines";
+
+export function loadLines(): SentLines | undefined {
+  try {
+    return (JSON.parse(localStorage.getItem(LINES_KEY) ?? "null") as SentLines | null) ?? undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+export function saveLines(sent: SentLines): void {
+  try {
+    localStorage.setItem(LINES_KEY, JSON.stringify(sent));
+  } catch {
+    /* storage unavailable: it says nothing about changes then */
+  }
+}
+
+/** All of a line that the game would do otherwise when it changes. A goal's name and colour aren't. */
+export function lineOf(e: ListEntry, goals: (tab: string) => PlanGoal[]): [string, string] {
+  if ("extra" in e) {
+    const { kind, id, skill, stop, amount } = e.extra;
+    return [keyOf(e), JSON.stringify([kind, id, skill, stop, stop === "out" ? 0 : amount, e.limit ?? 0])];
+  }
+  return [keyOf(e), JSON.stringify([goals(e.goal).map((g) => ({ ...g, label: undefined, groupLabel: undefined, rowName: undefined, spot: undefined })), e.limit ?? 0])];
+}
+
+/** Whether the list is another one than the game has. over: lines there's nothing left to do of, which make no difference any more. */
+export function changedSince(sent: SentLines | undefined, now: SentLines, over: (key: string) => boolean): boolean {
+  if (!sent) return false;
+  const left = (l: SentLines) => l.lines.filter(([key]) => !over(key));
+  return sent.then !== now.then || JSON.stringify(left(sent)) !== JSON.stringify(left(now));
+}
+
+/** The game left it because it had all the hours it gets. */
+export const timeUp = (why: string | null | undefined) => !!why?.startsWith("moved on after");
+
 /** An extra as it is now: done, or what's left of it, after what the game did of the list sent last. */
 export function leftOf(x: Extra, sent: SentExtras, doing: GameQueueState["doing"]): Extra {
   const was = sent[x.key];
   if (x.done || !was || !doing?.taken) return x;
   const parts = was.parts ?? [was.amount];
   const on = doing.at - was.at;
+  // Left before it was there (out of arrows): that isn't done. How far it got isn't known, so all of it counts. Out of the time it got: that's what it got.
+  if (on >= parts.length && parts.some((_, i) => doing.ended?.[was.at + i] && !timeUp(doing.ended[was.at + i]))) return x;
   if (on >= parts.length || doing.then || doing.state === "done") return { ...x, done: true };
   const through = on < 0 ? 0 : parts.slice(0, on).reduce((n, p) => n + p, 0) + doing.share * parts[on];
   if (through <= 0 || (x.stop !== "actions" && x.stop !== "hours")) return x;
@@ -100,7 +173,7 @@ export function leftOf(x: Extra, sent: SentExtras, doing: GameQueueState["doing"
 }
 
 let made = 0;
-const newKey = () => `${Date.now().toString(36)}-${made++}`;
+export const newKey = () => `${Date.now().toString(36)}-${made++}`;
 
 /** The same once more. */
 export const again = (x: Extra): Extra => ({ ...x, key: newKey(), done: undefined });

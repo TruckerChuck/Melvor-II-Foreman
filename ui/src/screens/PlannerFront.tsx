@@ -1,25 +1,30 @@
 import { useMemo, useState, type KeyboardEvent, type ReactNode } from "react";
 import { api } from "../api/client";
-import type { CalcSkill, EnemySummary, ItemSummary, PlanGoal, PlanQuantity, PlanStep, PlanUnlock } from "../api/types";
+import type { CalcSkill, EnemySummary, ItemSummary, PlanGoal, PlanQuantity, PlanStep } from "../api/types";
 import { BusyBar } from "../components/BusyBar";
+import { InGameNow } from "../components/InGameNow";
 import { ItemIcon } from "../components/ItemIcon";
+import { MorningReport } from "../components/MorningReport";
+import { ALL } from "../components/RunInGame";
 import { useGameData } from "../data/GameDataContext";
 import { planRank } from "../data/planRank";
-import { addGoalBefore, addGoalTab, moveTab, newGoalId, planSnapshot, removeTab, restorePlan, selectTab, setGoalMeta, type PlanTab } from "../data/planStore";
+import { addGoalTab, newGoalId, selectTab, type PlanTab } from "../data/planStore";
 import { useFetch } from "../data/useFetch";
+import { useGameQueue } from "../data/useGameQueue";
 import { useNow } from "../data/useNow";
 import { clock } from "../lib/clock";
 import { formatHours, formatNumber } from "../lib/format";
 import { goalText } from "../lib/goalText";
 import { rankItems } from "../lib/rankItems";
 import { indexTab, phases, rowFraction, stretches, tabRoots } from "./plannerFlat";
-import { goalDone, n, planHours, qty, tabName, type LiveInfo, type TabStats } from "./plannerLogic";
+import { n, qty, tabName, type LiveInfo, type TabStats } from "./plannerLogic";
+import { PlanList } from "./PlanList";
 import { GoalDot } from "./PlannerTabs";
 import { readTicks, toggleTick } from "./plannerTicks";
 
 /**
- * The Planner's first page: a box to say what you want, the one thing to do now, what comes after it, and the goals with what
- * holds each of them up. The numbers behind it are further down (PlannerOverview).
+ * The Planner's first page: a box to say what you want, and the one list of goals, Slayer and the rest (PlanList), which the game works through. Further
+ * down, folded, are its steps for doing them yourself and the numbers behind it (PlannerOverview).
  */
 
 // ---- add a goal by typing -----------------------------------------------------------------------------------------
@@ -478,141 +483,7 @@ function TodoRow({ t, several, onTick }: { t: Todo; several: boolean; onTick: ()
   );
 }
 
-// ---- goals and what holds them up ---------------------------------------------------------------------------------
-
-/** What stops a goal, in plain words, and the level that would open it. */
-export interface Stop {
-  text: string;
-  unlock?: PlanUnlock;
-}
-
-function find(steps: PlanStep[], test: (s: PlanStep) => boolean): PlanStep | undefined {
-  for (const s of steps) {
-    if (test(s)) return s;
-    const deeper = find(s.children, test);
-    if (deeper) return deeper;
-  }
-  return undefined;
-}
-
-export function stopOf(roots: PlanStep[]): Stop | undefined {
-  const locked = find(roots, (s) => !s.reached && !!s.unlock);
-  if (locked?.unlock) {
-    const u = locked.unlock;
-    const what = `${u.skillRef.name} ${u.level}. You're ${u.now}.`;
-    return { text: locked === roots[0] ? `Needs ${what}` : `${u.action} needs ${what}`, unlock: u };
-  }
-  const stuck = find(roots, (s) => !s.reached);
-  if (!stuck) return undefined;
-  const fights = stuck.sources.filter((s) => s.kind === "enemy");
-  const why = stuck.sources.find((s) => !s.available && s.note && s.kind !== "enemy")?.note;
-  if (why) return { text: `${why[0].toUpperCase()}${why.slice(1)}.` };
-  // Not a level or a place that's missing: it drops where you can go, and the fight is too hard.
-  if (fights.length) return { text: `${stuck.item?.name ?? "This"} drops from ${fights[0].name}${fights.length > 1 ? " and others" : ""}, and the gear you own can't win that fight yet.` };
-  const short = stuck.missing[0];
-  if (short) return { text: `Nothing you can do yet gives ${short.item.name ?? "this"} (${qty(short.quantity)} needed).` };
-  if (stuck.enemy || /kills?/.test(stuck.title)) return { text: "The gear you own can't win this fight yet." };
-  return { text: stuck.notes[0] ?? "Something this needs isn't open yet." };
-}
-
-/** Says why a goal is stuck, with a button that puts the missing level in front of it. */
-export function StopNote({ stop, tab }: { stop: Stop; tab: PlanTab }) {
-  const u = stop.unlock;
-  return (
-    <span className="plan-stop" data-help="planner.stuck">
-      <span>{stop.text}</span>
-      {u ? (
-        <button
-          type="button"
-          className="btn btn--small"
-          onClick={(e) => {
-            e.stopPropagation();
-            addGoalBefore(tab.id, { id: newGoalId(), kind: "level", skill: u.skill, target: u.level, method: "fastest" });
-          }}
-        >
-          Add {u.skillRef.name} {u.level} first
-        </button>
-      ) : null}
-    </span>
-  );
-}
-
-function GoalList({ tabs, stats, steps, name }: { tabs: PlanTab[]; stats: Map<string, TabStats>; steps: Map<string, PlanStep>; name: (t: PlanTab) => string }) {
-  const [undo, setUndo] = useState<{ what: string; plan: ReturnType<typeof planSnapshot> }>();
-  const active = tabs.filter((t) => !t.meta.done);
-  const move = (t: PlanTab, dir: -1 | 1) => {
-    const to = active[active.indexOf(t) + dir];
-    if (to) moveTab(tabs.indexOf(t), tabs.indexOf(to));
-  };
-  const act = (what: string, run: () => void) => {
-    setUndo({ what, plan: planSnapshot() });
-    run();
-  };
-  return (
-    <section className="planner-card" data-help="planner.goals">
-      <div className="planner-card-head">
-        <h3>Your goals</h3>
-        <span className="planner-hint">Done from the top down. Each one can use what the ones above it make.</span>
-      </div>
-      {undo ? (
-        <div className="plan-undo">
-          {undo.what}
-          <button
-            type="button"
-            className="btn btn--ghost btn--small"
-            onClick={() => {
-              restorePlan(undo.plan);
-              setUndo(undefined);
-            }}
-          >
-            Undo
-          </button>
-        </div>
-      ) : null}
-      <ol className="plan-goals">
-        {active.map((t, i) => {
-          const s = stats.get(t.id);
-          const stop = stopOf(tabRoots(t, steps));
-          const part = s?.fraction;
-          return (
-            <li key={t.id} className={`plan-goal${stop ? " is-stuck" : ""}`}>
-              <span className="plan-goal-order">
-                <button type="button" disabled={i === 0} title="Do this one earlier" aria-label={`Move ${name(t)} up`} onClick={() => move(t, -1)}>
-                  ▲
-                </button>
-                <button type="button" disabled={i === active.length - 1} title="Do this one later" aria-label={`Move ${name(t)} down`} onClick={() => move(t, 1)}>
-                  ▼
-                </button>
-              </span>
-              <button type="button" className="plan-goal-main" title="Open this goal" onClick={() => selectTab(t.id)}>
-                <span className="plan-goal-name">
-                  <GoalDot color={t.meta.color} /> {name(t)}
-                  {s?.now ? <span className="planner-tab-now"> ▶ now</span> : null}
-                </span>
-                {part !== undefined && part > 0.001 ? (
-                  <span className="planner-tab-track" aria-hidden="true">
-                    <span style={{ width: `${(part * 100).toFixed(1)}%`, background: t.meta.color }} />
-                  </span>
-                ) : null}
-              </button>
-              <span className="plan-goal-state">{stop ? <StopNote stop={stop} tab={t} /> : s?.planned ? (goalDone(s) ? "done" : s.hours > 1e-9 ? planHours(s.hours) : "ready, nothing left to do") : "working it out…"}</span>
-              <span className="plan-goal-acts">
-                <button type="button" className="btn btn--ghost btn--small" title="Mark it done and take it out of the plan" onClick={() => act(`${name(t)} marked done.`, () => setGoalMeta(t.id, { done: true }))}>
-                  ✓
-                </button>
-                <button type="button" className="btn btn--ghost btn--small" title="Remove this goal" aria-label={`Remove ${name(t)}`} onClick={() => act(`Removed ${name(t)}.`, () => removeTab(t.id))}>
-                  ✕
-                </button>
-              </span>
-            </li>
-          );
-        })}
-      </ol>
-    </section>
-  );
-}
-
-/** The first page with goals in the plan. */
+/** The first page: what happened since you last looked, the list, and folded away the steps to do by hand and the numbers. */
 export function PlannerFront({
   tabs,
   stats,
@@ -632,27 +503,41 @@ export function PlannerFront({
   children: ReactNode;
 }) {
   const { lookup } = useGameData();
-  const now = useNow();
+  const clockNow = useNow();
+  const { queue, now, put } = useGameQueue();
+  const [sending, setSending] = useState(false);
   const [, redraw] = useState(0);
   const name = (t: PlanTab) => tabName(t, skills, lookup);
   const active = tabs.filter((t) => !t.meta.done);
   const list = todos(active, steps, live, readTicks(), name);
+  // Without the queue in the game it's all done by hand.
+  const byHand = !!queue && queue.state !== "on" && queue.state !== "older";
   return (
-    <div className={`plan-front${stale ? " is-stale" : ""}`}>
-      <TodoList
-        list={list}
-        live={live}
-        now={now}
-        onTick={(t) => {
-          toggleTick(t.tab.id, t.tick);
-          redraw((i) => i + 1);
-        }}
-      />
-      <GoalList tabs={tabs} stats={stats} steps={steps} name={name} />
-      <details className="planner-card plan-details" data-help="planner.details">
-        <summary>Materials, levels and the rest of the numbers</summary>
-        {children}
-      </details>
+    <div className={`plan-front${stale && active.length ? " is-stale" : ""}`}>
+      <MorningReport queue={queue} now={now} canSend={queue?.list?.title === ALL} onSend={() => setSending(true)} />
+      {queue?.list && queue.list.title !== ALL ? <InGameNow queue={queue} now={now} onQueue={put} /> : null}
+      <PlanList tabs={tabs} stats={stats} steps={steps} name={name} stale={stale} queue={queue} now={now} onQueue={put} sending={sending} onSending={setSending} />
+      {tabs.length === 0 ? <PlanIdeas /> : null}
+      {list.length ? (
+        <details className="planner-card plan-details" data-help="planner.byHand" key={byHand ? "open" : "folded"} open={byHand}>
+          <summary>The steps one by one, to do them yourself</summary>
+          <TodoList
+            list={list}
+            live={live}
+            now={clockNow}
+            onTick={(t) => {
+              toggleTick(t.tab.id, t.tick);
+              redraw((i) => i + 1);
+            }}
+          />
+        </details>
+      ) : null}
+      {tabs.length ? (
+        <details className="planner-card plan-details" data-help="planner.details">
+          <summary>Materials, levels and the rest of the numbers</summary>
+          {children}
+        </details>
+      ) : null}
     </div>
   );
 }

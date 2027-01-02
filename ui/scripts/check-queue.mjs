@@ -7,14 +7,15 @@ import { pathToFileURL } from "node:url";
 import { build } from "esbuild";
 
 const dir = mkdtempSync(join(tmpdir(), "check-queue-"));
+globalThis.localStorage ??= { getItem: () => null, setItem: () => {} };
 try {
   const out = join(dir, "queue.mjs");
   await build({
-    stdin: { contents: 'export * from "./src/data/gameQueue"; export * from "./src/data/fightGear"; export * from "./src/screens/plannerFlat"; export * from "./src/data/slayerSets"; export * from "./src/data/queueList"; export * from "./src/data/inGame"; export * from "./src/lib/goalText";', resolveDir: process.cwd(), loader: "ts" },
+    stdin: { contents: 'export * from "./src/data/gameQueue"; export * from "./src/data/fightGear"; export * from "./src/screens/plannerFlat"; export * from "./src/data/slayerSets"; export * from "./src/data/queueList"; export * from "./src/data/inGame"; export * from "./src/lib/goalText"; export * from "./src/data/fillNight"; export * from "./src/data/luck"; export * from "./src/data/useTools";', resolveDir: process.cwd(), loader: "ts" },
     bundle: true, format: "esm", platform: "node", outfile: out, logLevel: "error", jsx: "automatic",
     banner: { js: 'import { createRequire } from "node:module"; const require = createRequire(import.meta.url);' },
   });
-  const { gameQueue, gameQueues, fightsIn, geared, needKey, dressing, flattenSteps, stocked, fightSteps, inSet, leftOf, firstThen, thenSteps, rowsOf, goalText } = await import(pathToFileURL(out).href);
+  const { gameQueue, gameQueues, fightsIn, geared, needKey, dressing, flattenSteps, stocked, fightSteps, inSet, leftOf, firstThen, thenSteps, rowsOf, goalText, arrange, lineOf, changedSince, fillNight, unlucky, putsOn } = await import(pathToFileURL(out).href);
 
   const step = (x) => ({ title: "", hours: 1, totalHours: 1, reached: true, kills: 0, droppedBy: [], sources: [], segments: [], skills: [], consumed: [], produced: [], missing: [], fromBank: [], notes: [], children: [], ...x });
   const outfit = (weapon, stance) => ({ gear: [{ slot: "Weapon", id: weapon, name: weapon, stack: false }], stance, stanceName: stance });
@@ -186,6 +187,63 @@ try {
     // Still typing.
     for (const text of ["herblore to", "herblore to ", "herblore level"]) assert.deepEqual(of(text), ["herblore", undefined], text);
     assert.deepEqual([of("45")[0], of("")[0]], ["", ""]);
+  }
+  // The list: a line keeps its hours and its place, and the game's list is only another one when something that's still to come changed.
+  {
+    const slayer = { extra: { key: "k", kind: "slayer", id: "Ann", name: "Ann", stop: "actions", amount: 5 }, limit: 3 };
+    const kept = [{ goal: "a", limit: 2 }, slayer, { goal: "gone" }, { goal: "b" }];
+    const list = arrange(kept, ["b", "a", "new"]);
+    assert.deepEqual(list, [{ goal: "b" }, { goal: "a", limit: 2 }, slayer, { goal: "new" }]);
+    const goals = { a: [{ id: "a", kind: "item", item: "Gel", quantity: 5, label: "Five" }], b: [{ id: "b", kind: "level", skill: "mining", target: 40 }] };
+    const lines = (l, then = "money", g = goals) => ({ lines: l.map((e) => lineOf(e, (t) => g[t] ?? [])), then });
+    const sent = lines(list);
+    const never = () => false;
+    assert.equal(changedSince(sent, lines(list), never), false);
+    assert.equal(changedSince(undefined, lines(list), never), false);
+    // Another name for it is the same goal; another number isn't.
+    assert.equal(changedSince(sent, lines(list, "money", { ...goals, a: [{ ...goals.a[0], label: "Gels" }] }), never), false);
+    assert.equal(changedSince(sent, lines(list, "money", { ...goals, a: [{ ...goals.a[0], quantity: 6 }] }), never), true);
+    assert.equal(changedSince(sent, lines(list, "keep"), never), true);
+    assert.equal(changedSince(sent, lines(list.map((e) => ({ ...e, limit: undefined }))), never), true);
+    // Taken out after it was done.
+    assert.equal(changedSince(sent, lines(list.slice(1)), (k) => k === "b"), false);
+    assert.equal(changedSince(sent, lines(list.slice(1)), never), true);
+  }
+  // Left for want of arrows isn't done, and out of its hours is all it gets.
+  {
+    const x = { key: "k", kind: "slayer", id: "Ann", name: "Ann", stop: "actions", amount: 5 };
+    const after = (why) => leftOf(x, { k: { at: 0, amount: 5 } }, { taken: true, state: "running", at: 1, share: 0, ended: [why] });
+    assert.deepEqual([after(null).done, after("out of Arrow").done, after("moved on after 4 h").done], [true, undefined, true]);
+  }
+  // A line is known in the game by what it goes by here, and says when it was done.
+  {
+    const s = (name, x) => ({ name, hours: 1, then: false, ...x });
+    const steps = [s("Slayer: Ann", { group: "k" }), s("Slayer: Ann", { group: "k" }), s("Log", { goal: "Logs", group: "a" }), s("Log", { then: true })];
+    const rows = rowsOf(steps, 2, 0.5, [null, null], {}, 0, ["2027-01-02T01:00:00Z", "2027-01-02T02:00:00Z"]);
+    assert.deepEqual(rows.map((r) => [r.group, r.state, r.at]), [["k", "done", Date.parse("2027-01-02T02:00:00Z")], ["a", "now", undefined], [undefined, "later", undefined]]);
+    assert.equal(rows[2].then, true);
+  }
+  // A night: quickest first, one of each skill, and the last may go past the end.
+  {
+    const rank = (skill, hours) => ({ skill: `MelvorBase:${skill}`, hours, tasks: [{}] });
+    const next = { ranks: [rank("Mining", 2), rank("Fishing", 3), rank("Cooking", undefined), rank("Smithing", 9)], levels: [{ skill: "mining", hours: 1 }, { skill: "thieving", hours: 4 }, { skill: "fletching", hours: 0.5 }] };
+    const picked = (hours, taken = []) => fillNight(next, hours, new Set(taken)).map((p) => [p.skill, p.hours]);
+    assert.deepEqual(picked(8), [["fletching", 0.5], ["mining", 1], ["fishing", 3], ["thieving", 4]]);
+    assert.deepEqual(picked(2, ["fletching"]), [["mining", 1], ["fishing", 3]]);
+    assert.deepEqual(picked(0.2), []);
+  }
+  // Bad luck: one rare drop more than doubles its time; several aren't all late at once; and a little of it isn't said.
+  {
+    assert.equal(unlucky([step({ goalId: "1", unlucky: 2.6 })], 2), 2.6);
+    assert.equal(unlucky([step({ goalId: "1", unlucky: 3, children: [step({ goalId: "1", unlucky: 4 })] })], 10), 5);
+    assert.equal(unlucky([step({ goalId: "1", unlucky: 0.5 })], 10), undefined);
+  }
+  // What goes on is said once, until something else takes its place.
+  {
+    const potion = { item: { id: "P", name: "Mining Potion" }, count: 308.4 };
+    const tools = (index, id, fresh) => ({ index, tools: [{ slot: "Potion", id, name: id, stack: true }], new: fresh, hours: 1 });
+    const steps = ["mining", "mining", "fishing", "mining"].map((skill) => ({ skill }));
+    assert.deepEqual(putsOn(steps, [tools(0, "P", [potion]), tools(1, "P", [potion]), tools(3, "P", [potion])]), ["Mining Potion (308)", undefined, undefined, undefined]);
   }
   console.log("check-queue: ok");
 } finally {
