@@ -70,6 +70,8 @@ internal sealed class QueueFood(CalcView calc, SimView sim, SaveWatcher? save, L
             return rows;
         }
         string Name(string entity) => entity == Combat ? "Fights" : Skills.Name(entity);
+        // A fight for a drop: as unlucky as the stock for it allows for.
+        double Late(QueueStepDto s) => s is { Fight: "enemy", Item: { } drop } ? Math.Max(0.05, sim.QueueLate(s.Row, drop, s.Amount) - 1) : 0.05;
         string? Picked(string entity) => file.ReadSelectedFood(entity);
 
         // The steps that can hurt, with what they'd eat.
@@ -89,7 +91,7 @@ internal sealed class QueueFood(CalcView calc, SimView sim, SaveWatcher? save, L
             if (s.Fight is { } kind)
             {
                 if (Picked(Combat) is { } food && sim.QueueFight(kind, s.Row, s.Set, s.Sets) is { FoodPerHour: > 0 } f)
-                    eats = new Meal("Fights", s.Name, food, f.FoodPerHour, sim.QueueHours(s, f) * part, s.Stop == "actions" && kind == "slayer" ? 0.6 / Math.Sqrt(Math.Max(1, s.Amount)) : 0.05, s.Stop == "out");
+                    eats = new Meal("Fights", s.Name, food, f.FoodPerHour, sim.QueueHours(s, f) * part, s.Stop == "actions" && kind == "slayer" ? 0.6 / Math.Sqrt(Math.Max(1, s.Amount)) : s.Stop == "gain" ? Late(s) : 0.05, s.Stop == "out");
             }
             else if (key is "thieving" or "agility" && Rows(key, null).GetValueOrDefault(s.Row) is { } row && row.Values.GetValueOrDefault("damage") is > 0)
             {
@@ -118,7 +120,7 @@ internal sealed class QueueFood(CalcView calc, SimView sim, SaveWatcher? save, L
                 double need = 0, longer = 0;
                 foreach (var s in own)
                 {
-                    double luck = 1 + Luck(s.Step.Stop, s.Step.Amount);
+                    double luck = 1 + (s.Step is { Fight: not null, Stop: "gain" } ? Late(s.Step) : Luck(s.Step.Stop, s.Step.Amount));
                     if (s.Step.Fight is { } kind)
                     {
                         if (now is null || sim.QueueFight(kind, s.Step.Row, s.Step.Set, s.Step.Sets) is not { } fight) continue;

@@ -43,7 +43,8 @@ public sealed record QueueDto(string State, bool Playing, QueueDoingDto? Doing, 
 /// <summary>TookOff: gear a fight still to come counts on and that you no longer wear. PutsBack: the queue in the game puts it back on for that; an older one, or without all of it in the bank, leaves the fight out. Short: goals it is through with that the game doesn't call done, and what they miss.</summary>
 public sealed record QueueListDto(string Title, IReadOnlyList<QueueLineDto> Steps, IReadOnlyList<string>? TookOff = null, bool PutsBack = false, IReadOnlyDictionary<string, string>? Short = null);
 
-public sealed record QueueLineDto(string Name, string? Until, double Hours, string? Goal, bool Then);
+/// <summary>Feeds: a later step uses what this one gets, so that one's end says whether it was enough.</summary>
+public sealed record QueueLineDto(string Name, string? Until, double Hours, string? Goal, bool Then, bool Feeds = false);
 
 public sealed record QueueDoingDto(string State, string Title, string Text, int At, int Count, double Share, string? Character, bool Taken, string? Then = null, IReadOnlyList<string?>? Ended = null, DateTime Written = default);
 
@@ -89,9 +90,15 @@ internal sealed class QueueView(string? gameDir, SaveWatcher? save, string folde
             var sent = Read<Sent>("queue.json");
             return new QueueDto(state, playing, s is { PlanId: { } id, State: { } doing }
                 ? new QueueDoingDto(doing, s.Title ?? "", s.Text ?? "", s.At, s.Count, s.Share, s.Character, sent is null || sent.Id == id, s.Then, s.Ended, s.Written.ToUniversalTime()) : null,
-                sent is null ? null : new QueueListDto(sent.Title, sent.Steps.Select(x => new QueueLineDto(x.Name, x.Until, x.Hours, x.Goal, x.Then)).ToList(),
+                sent is null ? null : new QueueListDto(sent.Title, Lines(sent.Steps),
                     TookOff(sent, s?.PlanId == sent.Id ? s : null), sent.Set is not null && _installer?.Installed >= new Version(1, 2, 1) && Set?.Invoke(sent.Set) is not null, s?.PlanId == sent.Id ? Short(sent, s.At) : null), state == "on" || (state == "older" && CanDress), state is "on" or "older" && CanSwap);
         }
+    }
+
+    private static List<QueueLineDto> Lines(IReadOnlyList<QueueStepDto> steps)
+    {
+        var used = steps.SelectMany(s => s.Needs ?? []).ToHashSet();
+        return steps.Select((x, i) => new QueueLineDto(x.Name, x.Until, x.Hours, x.Goal, x.Then, used.Contains(i))).ToList();
     }
 
     private Dictionary<string, string>? Short(Sent sent, int at)
@@ -127,6 +134,9 @@ internal sealed class QueueView(string? gameDir, SaveWatcher? save, string folde
 
     /// <summary>Whether it can change sets between two Slayer tasks, and go back for food, arrows and runes in a fight.</summary>
     private bool CanSwap => _installer?.Installed is { } v && v >= new Version(1, 3, 0);
+
+    /// <summary>Whether arrows from the bank go on with the ones you wear already (a queue that isn't there yet will be new).</summary>
+    public bool FillsUp => _installer?.Installed is null || CanSwap;
 
     public string? Power(bool on)
     {

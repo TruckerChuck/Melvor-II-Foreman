@@ -25,7 +25,7 @@ export function StockFirst({ stock, hours, can, byHand, onHours }: { stock?: Que
         <ul className="queue-foes">
           {made.map((s) => (
             <li key={s.item.id}>
-              {s.item.name}: you have {n(s.have)} and the fights use about {n(s.need)}. The queue makes {n(s.make)} more first, enough for {formatHours(s.lasts)} of them.
+              {s.item.name}: you have {n(s.have)} and the fights use about {n(s.need)}{s.have > s.need ? ", or a lot more when a drop takes longer than usual" : ""}. The queue makes {n(s.make)} more first, enough for {formatHours(s.lasts)} of them.
               {s.other
                 ? s.other.fromBank && s.other.hours <= 0
                   ? ` You already have ${n(s.other.count)} ${s.other.item.name}, which heal as much: pick it for fights in the game to use that.`
@@ -37,7 +37,7 @@ export function StockFirst({ stock, hours, can, byHand, onHours }: { stock?: Que
       ) : null}
       {left.map((s) => (
         <p key={s.item.id}>
-          {s.item.name}: you have {n(s.have)} and the fights use about {n(s.need)}. {s.cannot ? `${s.cannot}.` : "Put more of it on yourself: the queue in your game can't fill up what you're wearing."}
+          {s.item.name}: you have {n(s.have)} and the fights use about {n(s.need)}{s.have > s.need ? ", or a lot more when a drop takes longer than usual" : ""}. {s.cannot ? `${s.cannot}.` : "Put more of it on yourself: the queue in your game can't fill up what you're wearing."}
           {s.other ? ` ${s.other.item.name} would do: pick it for fights in the game.` : ""}
         </p>
       ))}

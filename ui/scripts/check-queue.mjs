@@ -10,11 +10,11 @@ const dir = mkdtempSync(join(tmpdir(), "check-queue-"));
 try {
   const out = join(dir, "queue.mjs");
   await build({
-    stdin: { contents: 'export * from "./src/data/gameQueue"; export * from "./src/data/fightGear"; export * from "./src/screens/plannerFlat"; export * from "./src/data/slayerSets"; export * from "./src/data/queueList";', resolveDir: process.cwd(), loader: "ts" },
+    stdin: { contents: 'export * from "./src/data/gameQueue"; export * from "./src/data/fightGear"; export * from "./src/screens/plannerFlat"; export * from "./src/data/slayerSets"; export * from "./src/data/queueList"; export * from "./src/data/inGame";', resolveDir: process.cwd(), loader: "ts" },
     bundle: true, format: "esm", platform: "node", outfile: out, logLevel: "error", jsx: "automatic",
     banner: { js: 'import { createRequire } from "node:module"; const require = createRequire(import.meta.url);' },
   });
-  const { gameQueue, gameQueues, fightsIn, geared, needKey, dressing, flattenSteps, stocked, fightSteps, inSet, leftOf } = await import(pathToFileURL(out).href);
+  const { gameQueue, gameQueues, fightsIn, geared, needKey, dressing, flattenSteps, stocked, fightSteps, inSet, leftOf, firstThen, thenSteps, rowsOf } = await import(pathToFileURL(out).href);
 
   const step = (x) => ({ title: "", hours: 1, totalHours: 1, reached: true, kills: 0, droppedBy: [], sources: [], segments: [], skills: [], consumed: [], produced: [], missing: [], fromBank: [], notes: [], children: [], ...x });
   const outfit = (weapon, stance) => ({ gear: [{ slot: "Weapon", id: weapon, name: weapon, stack: false }], stance, stanceName: stance });
@@ -139,6 +139,34 @@ try {
     const sent = { k: { at: 2, amount: 5, parts: [1, 4] } };
     const at = (n, share) => leftOf(x, sent, { taken: true, state: "running", at: n, share });
     assert.deepEqual([at(1, 0.9), at(2, 0.5), at(3, 0), at(3, 0.5), at(4, 0)].map((l) => (l.done ? "done" : l.amount)), [5, 5, 4, 2, "done"]);
+  }
+  // What comes when it's done: a goal that ends with a fight for a drop doesn't go on with that fight, also not because that was picked some other time.
+  {
+    const goal = (stop, fighting) => [{ skill: fighting ? "combat" : "mining", row: "Tree", name: "Tree", stop, amount: 1, hours: 1, fight: fighting ? "enemy" : undefined }];
+    assert.equal(firstThen(goal("gain", true), false, undefined), "money");
+    assert.equal(firstThen(goal("gain", true), false, "keep"), "money");
+    assert.equal(firstThen(goal("gain", true), false, "slayer:Ann"), "slayer:Ann");
+    // Training goes on, and so does a fight you started yourself when you said so.
+    assert.equal(firstThen(goal("xp", false), false, undefined), "keep");
+    assert.equal(firstThen(goal("actions", true), true, "keep"), "keep");
+    const options = { hours: 8, money: [{ id: "Gem", name: "Gem", skillKey: "mining", skill: { name: "Mining" }, gp: 800, hours: 8, runsOut: false }], slayer: [], dungeons: [] };
+    const after = (then) => thenSteps(then, goal("gain", true), options, (f) => ({ fight: f })).map((s) => s.name);
+    assert.deepEqual(after(firstThen(goal("gain", true), false, "keep")), ["Gem"]);
+    assert.deepEqual(after("keep"), ["Tree", "Gem"]);
+  }
+
+  // What was left out of a goal is said, also when its last step was done.
+  {
+    const s = (name, x) => ({ name, hours: 1, goal: "Costume", then: false, ...x });
+    const steps = [s("Arrow", { goal: undefined }), s("Jack"), s("Slime"), s("Wisp"), s("Tree"), s("Log", { goal: undefined })];
+    const rows = (at, ended) => rowsOf(steps, at, 0, ended, {}, 0).map((r) => [r.name, r.state, r.sub]);
+    const out = "out of Stinger Arrow";
+    assert.deepEqual(rows(5, [null, null, out, out, null])[1], ["Costume", "short", `Slime, Wisp (${out})`]);
+    assert.match(rows(4, [null, null, out, out])[1][2], /^Tree, .* \(step 4 of 4\)\. Not finished: Slime, Wisp \(out of Stinger Arrow\)$/);
+    assert.deepEqual(rows(5, [null, null, null, null, null])[1], ["Costume", "done", ""]);
+    // One that was made for a later step is as good as that step says.
+    steps[1].feeds = true;
+    assert.deepEqual(rows(5, [null, "out of materials", null, null, null])[1], ["Costume", "done", ""]);
   }
   console.log("check-queue: ok");
 } finally {

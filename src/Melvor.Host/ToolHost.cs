@@ -151,7 +151,7 @@ public static class ToolHost
         api.MapPost("/queue/food", (List<GameQueue.QueueStepDto> req) => eaten.Check(req));
         api.MapGet("/queue/food", () => queue.Left() is var (left, share) ? eaten.Check(left, share) : []);
         // The food, arrows and runes its fights run out of, and how to make them first.
-        var stock = new GameQueue.QueueStock(sim, food, watcher, lookups) { Plan = planner.Make };
+        var stock = new GameQueue.QueueStock(sim, food, watcher, lookups) { Plan = planner.Make, FillsUp = () => queue.FillsUp };
         api.MapPost("/queue/stock", (GameQueue.QueueStockAskDto req) => stock.Check(req));
         api.MapGet("/queue/then", (double? hours) => sim.QueueThen(away, hours ?? 8));
         api.MapPost("/queue", (GameQueue.QueueSendDto req) => queue.Send(req) is { } error ? Results.BadRequest(new { error }) : Results.Ok(queue.Get()));

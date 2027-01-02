@@ -21,13 +21,23 @@ export interface WhatsNew {
 }
 
 export const WHATS_NEW: WhatsNew = {
-  version: "1.10.1",
-  title: "Melvor II Foreman 1.10.1",
+  version: "1.10.2",
+  title: "Melvor II Foreman 1.10.2",
   intro: "Run in game changes your gear for each fight.",
   sections: [
     {
-      heading: "Fixed in 1.10.1",
+      heading: "Fixed in 1.10.2",
       tone: "hotfix",
+      items: [
+        "When a goal ends with a fight, your character no longer stays in that fight once you have the drop. It goes on with what makes the most gold, unless you pick something else under When it's done. Send your list again: the one in your game still has the old choice.",
+        "Arrows, runes and food are made for the whole fight. For the first of a drop that comes several at a time, like 1 to 3 Pumpkins, the Planner counted on half the kills it takes. And one rare drop often takes longer than its average, so there's more made for that too.",
+        "A monster that drops several at once can give you more than you asked for. The Planner says so now.",
+        "When the queue leaves a fight out, like when the arrows are gone, the list on the Planner's first page says which one and why. It showed the whole goal as done.",
+        "A long fight isn't planned on supplies nothing gives, just because you have an hour's worth. The Materials table says what is short, where it counted that as in your bank.",
+      ],
+    },
+    {
+      heading: "Fixed in 1.10.1",
       items: [
         "A goal for 1 item from a fight asks the game for 1. It asked for 2, so it took twice as long, and bigger goals got 5% extra. Tools made for a later step had the same problem. Send your list again: the one in your game still has the old amounts.",
         "The Planner no longer rules out a monster because of what you're wearing. If you can't win in that, it plans the fight with the best gear you own, as Run in game already did. With a bow on and no arrows, even Rainbow Slime was out of reach.",

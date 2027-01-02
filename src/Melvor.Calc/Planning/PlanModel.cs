@@ -242,6 +242,17 @@ public sealed record PlanCombatSource(string EnemyId, string Name, double KillsP
 
     /// <summary>The loadout was looked for because what you wear can't win the fight.</summary>
     public bool WornCannot { get; init; }
+
+    /// <summary>How it gives its items: how often, and how many at once (null, or an item that isn't there: only the rate is known).</summary>
+    public IReadOnlyDictionary<string, DropOdds>? Odds { get; init; }
+
+    /// <summary>Hours until it has given this many, on average. Few of something that drops several at once take longer than the rate says.</summary>
+    public double HoursFor(string itemId, double need)
+    {
+        double rate = Gives.GetValueOrDefault(itemId);
+        if (!(rate > 0)) return double.PositiveInfinity;
+        return Odds?.GetValueOrDefault(itemId) is { } odds && KillsPerHour > 0 ? odds.Kills(need, rate / KillsPerHour) / KillsPerHour : need / rate;
+    }
 }
 
 /// <summary>
