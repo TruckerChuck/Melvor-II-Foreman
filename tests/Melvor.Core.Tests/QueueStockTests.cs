@@ -1,3 +1,5 @@
+using Melvor.Core.Index;
+using Melvor.Host;
 using Melvor.Host.GameQueue;
 using Xunit;
 
@@ -72,5 +74,58 @@ public class QueueStockTests
         var stock = none.Stock.Check(new([Fight("Cloth", 500, Bow(none))]));
         Assert.NotNull(Assert.Single(stock.Short).Cannot);
         Assert.Empty(stock.Steps);
+    }
+
+    private static QueueStock.Use Use(double have, double late = 1, double hours = 2) => new("Jack", "Arrow", 100, hours, have, late);
+
+    // One drop in 600 kills takes longer than 660 in 1 fight out of 3. There were arrows for 660.
+    [Fact]
+    public void A_fight_for_one_rare_drop_has_arrows_for_bad_luck_too()
+    {
+        Assert.Null(QueueStock.Lack([Use(230)], 8));
+        var (need, make, lasts) = QueueStock.Lack([Use(230, 3)], 8)!.Value;
+        Assert.Equal(200, need);
+        Assert.Equal(570, make);
+        Assert.Equal(8, lasts, 6);
+        Assert.Null(QueueStock.Lack([Use(600, 3)], 8));
+        // Never for more hours of bad luck than you asked for: 100 hours for a drop could be 300.
+        Assert.Null(QueueStock.Lack([Use(11_801, 3, 100)], 8));
+        Assert.NotNull(QueueStock.Lack([Use(11_700, 3, 100)], 8));
+        // Just enough is just enough.
+        Assert.Null(QueueStock.Lack([Use(221, 3)], 0));
+        // Two of them aren't both that unlucky.
+        Assert.Null(QueueStock.Lack([Use(1000, 3), Use(1000, 3)], 24));
+        Assert.NotNull(QueueStock.Lack([Use(900, 3), Use(900, 3)], 24));
+    }
+
+    [Fact]
+    public void Food_for_a_fight_for_a_drop_allows_for_bad_luck()
+    {
+        static (double Need, int Short) For(Func<double, double> fish, string stop)
+        {
+            using var any = new MadeUpGame(MadeUpGame.With());
+            var fight = any.Sim.QueueFight("enemy", "MelvorBase:Cloth", null)!;
+            double hours = 50 / fight.KillsPerHour, eaten = fight.FoodPerHour * hours;
+            using var game = new MadeUpGame(MadeUpGame.With(fish: (int)Math.Ceiling(fish(eaten))));
+            var step = Fight("Cloth", 50) with { Stop = stop, Amount = stop == "gain" ? 1 : 50, Item = "MelvorBase:Gourd", Hours = hours };
+            return (eaten, game.Stock.Check(new([step])).Short.Count);
+        }
+        Assert.Equal(1, For(x => 1.5 * x + 1, "gain").Short);
+        Assert.Equal(0, For(x => 3.1 * x + 1, "gain").Short);
+        // Fifty kills are fifty kills.
+        Assert.Equal(0, For(x => 1.5 * x + 1, "actions").Short);
+    }
+
+    // An older queue leaves the arrows you wear as they are, so the bank's don't count for a fight that begins with a few.
+    [Fact]
+    public void An_older_queue_has_only_the_arrows_you_wear()
+    {
+        var worn = new Dictionary<string, (string, int)> { ["Weapon"] = ("Bow", 1), ["Torso"] = ("Plate", 1), ["Ammo"] = ("Arrow", 20) };
+        using var game = new MadeUpGame(MadeUpGame.With(new() { ["Arrow"] = 50000 }, worn: worn, fish: 100000));
+        var steps = new[] { Fight("Cloth", 500, game.Sim.QueueOutfit(null)) };
+        Assert.Empty(game.Stock.Check(new(steps)).Short);
+        var arrows = Assert.Single(new QueueStock(game.Sim, game.Foods, game.Save, new Lookups(game.Data, ReverseIndex.Build(game.Data))) { Plan = game.Plans.Make, FillsUp = () => false }.Check(new(steps)).Short);
+        Assert.Equal(20, arrows.Have);
+        Assert.True(arrows.Worn);
     }
 }

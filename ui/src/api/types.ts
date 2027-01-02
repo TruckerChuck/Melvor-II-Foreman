@@ -2418,7 +2418,8 @@ export interface GameQueueState {
   /** The queue sent last. */
   list?: {
     title: string;
-    steps: { name: string; until?: string; hours: number; goal?: string; then: boolean }[];
+    /** feeds: a later step uses what it gets, so that one says whether it was enough. */
+    steps: { name: string; until?: string; hours: number; goal?: string; then: boolean; feeds?: boolean }[];
     /** Gear a fight still to come counts on and that you no longer wear. */
     tookOff?: string[];
     /** The queue in the game puts it back on for that fight; an older one, or without all of it in the bank, leaves the fight out. */

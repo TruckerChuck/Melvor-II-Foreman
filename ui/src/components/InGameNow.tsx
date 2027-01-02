@@ -5,59 +5,12 @@ import { useGameData } from "../data/GameDataContext";
 import { useFetch } from "../data/useFetch";
 import { clock } from "../lib/clock";
 import { formatHours } from "../lib/format";
+import { rowsOf } from "../data/inGame";
 import { FoodWarning } from "./FoodWarning";
 
 /** How often it asks how the queue is doing. */
 const LOOK_MS = 5000;
 const HOUR = 3_600_000;
-
-/** One line: a goal's steps together, or a step that's no goal's. from: about when it starts, as far as that can be said. */
-interface Row {
-  name: string;
-  sub: string;
-  hours: number;
-  from?: number;
-  state: "done" | "short" | "now" | "later";
-  share: number;
-}
-
-type Step = NonNullable<GameQueueState["list"]>["steps"][number];
-
-/** The list sent last by goal, with what is done and about when the rest starts. */
-function rowsOf(steps: Step[], at: number, share: number, ended: (string | null)[], missing: Record<string, string>, began: number | undefined): Row[] {
-  const groups: { first: number; steps: Step[] }[] = [];
-  steps.forEach((s, i) => {
-    const last = groups[groups.length - 1];
-    if (last && s.goal && last.steps[0].goal === s.goal) last.steps.push(s);
-    else groups.push({ first: i, steps: [s] });
-  });
-  let time = began;
-  return groups.map(({ first, steps: own }) => {
-    const end = first + own.length;
-    // Its last step can be over without the goal being there: the game has the last word.
-    const why = ended[end - 1] ?? (own[0].goal ? missing[own[0].goal] : undefined);
-    const state = end <= at ? (why ? "short" : "done") : first <= at ? "now" : "later";
-    const now = own[at - first] ?? own[0];
-    const left = own.reduce((h, s, i) => h + (first + i < at ? 0 : first + i === at ? s.hours * (1 - share) : s.hours), 0);
-    const from = state === "later" ? time : undefined;
-    // Slayer tasks differ in length, and what comes when it's done has no end: after those, nobody knows when.
-    if (state === "now" || state === "later") time = time !== undefined && own.every((s) => s.hours > 0) ? time + left * HOUR : undefined;
-    const name = own[0].goal ?? own[0].name;
-    const sub =
-      state === "short"
-        ? (why ?? "")
-        : state === "done"
-          ? ""
-          : own[0].goal
-            ? state === "now"
-              ? `${now.name}, ${now.until ?? ""}${own.length > 1 ? ` (step ${at - first + 1} of ${own.length})` : ""}`
-              : own.length > 1
-                ? `${own.length} steps, first ${now.name}`
-                : `${now.name}, ${now.until ?? ""}`
-            : (now.until ?? "");
-    return { name, sub, hours: left, from, state, share: state === "now" ? share : 0 };
-  });
-}
 
 /** What the queue in the game is doing and everything that comes after it, on the Planner's first page. Nothing when there's no list. */
 export function InGameNow() {

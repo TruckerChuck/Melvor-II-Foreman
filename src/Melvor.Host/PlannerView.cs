@@ -1349,8 +1349,21 @@ internal sealed class PlannerView(Lookups lk, SaveWatcher? save, CalcView calc, 
             return reachable
                 .Select(e => bestFor.Contains(e.Id) || searched.Contains(e.Id) ? Best(e, progress, cancel) : new PlanCombatSource(e.Id, e.Name, e.Values["kills"] ?? 0,
                     e.XpBySkill ?? new Dictionary<string, double>(),
-                    Sum(e.Drops), Sum(e.Used), null, e.Hp, FoodHp: FoodNeed(e.Values.GetValueOrDefault("food") ?? 0, CurrentFood())))
+                    Sum(e.Drops), Sum(e.Used), null, e.Hp, FoodHp: FoodNeed(e.Values.GetValueOrDefault("food") ?? 0, CurrentFood())) { Odds = Odds(e) })
                 .ToList();
+        }
+
+        private readonly Dictionary<string, IReadOnlyDictionary<string, Melvor.Calc.DropOdds>> _odds = new(StringComparer.Ordinal);
+
+        /// <summary>How often an enemy drops each of its items, and how many at once.</summary>
+        private IReadOnlyDictionary<string, Melvor.Calc.DropOdds> Odds(CombatEnemyRowDto e)
+        {
+            if (_odds.TryGetValue(e.Id, out var known)) return known;
+            var odds = new Dictionary<string, Melvor.Calc.DropOdds>(StringComparer.Ordinal);
+            if (lk.Data.Get("Enemy", e.Id) is { } enemy)
+                foreach (string id in e.Drops.Select(d => d.Item.Id).Distinct())
+                    if (Melvor.Calc.DropOdds.Of(enemy, id) is { } o) odds[id] = o;
+            return _odds[e.Id] = odds;
         }
 
         public PlanCombatSource? BestFight(string enemyId, Action<string, int, int>? progress, CancellationToken cancel) =>
@@ -1394,11 +1407,28 @@ internal sealed class PlannerView(Lookups lk, SaveWatcher? save, CalcView calc, 
             return hp > 0 ? new PlanFoodNeed(foodPerHour * hp, food, hp) : null;
         }
 
-        /// <summary>Consumables a run uses (ammo, runes, potions) that the plan's starting stock has for under an hour of it.</summary>
-        private HashSet<string> Short(Melvor.Calc.RunSummary run) =>
+        /// <summary>Hours that something nothing gives has to last: a fight can take longer than an hour, and there is no more of it then.</summary>
+        private const double OnlyStock = 24;
+
+        /// <summary>
+        /// Consumables a run uses (ammo, runes, potions) that the plan's starting stock has for under an hour of it. <paramref name="sure"/>: and those
+        /// that can't be made, found or bought when there are, for under <see cref="OnlyStock"/>.
+        /// </summary>
+        private HashSet<string> Short(Melvor.Calc.RunSummary run, bool sure = true) =>
             run.UsedPerHour.Where(kv => kv.Value > 0 && double.IsFinite(kv.Value) && lk.Data.Get("Item", kv.Key) is not null
-                    && stock.GetValueOrDefault(kv.Key) < kv.Value)
+                    && stock.GetValueOrDefault(kv.Key) is var have && (have < kv.Value || sure && have < kv.Value * OnlyStock && !CanGet(kv.Key)))
                 .Select(kv => kv.Key).ToHashSet(StringComparer.Ordinal);
+
+        private readonly Dictionary<string, bool> _canGet = new(StringComparer.Ordinal);
+
+        /// <summary>The planner knows a way to more of it (a fight's supplies aren't fought for).</summary>
+        private bool CanGet(string itemId)
+        {
+            if (_canGet.TryGetValue(itemId, out bool known)) return known;
+            var xp = state.Xp;
+            return _canGet[itemId] = UnitHours(itemId) is { } h && double.IsFinite(h) || Recipes(itemId, xp).Any(r => r.Available) || Passives(itemId, xp).Any(p => p.Available)
+                || Producers(itemId).Any(p => Rows(p.Skill, xp).Any(r => r.RowId == p.RowId && r.Unlocked));
+        }
 
         /// <summary>
         /// A loadout search again without the consumables the bank is short of (and those the new one is short of, a few rounds):
@@ -1408,15 +1438,18 @@ internal sealed class PlannerView(Lookups lk, SaveWatcher? save, CalcView calc, 
         {
             var exclude = Short(run);
             if (exclude.Count == 0) return null;
+            T? lasts = null;
             for (int round = 0; round < 3; round++)
             {
-                if (search(exclude) is not { } found || runOf(found) is not { } r) return null;
+                if (search(exclude) is not { } found || runOf(found) is not { } r) return lasts;
                 var more = Short(r);
                 more.ExceptWith(exclude);
                 if (more.Count == 0) return found;
+                // At least an hour of everything: better than nothing when the next ones don't do.
+                if (Short(r, sure: false).Count == 0) lasts ??= found;
                 exclude.UnionWith(more);
             }
-            return null;
+            return lasts;
         }
 
         /// <summary>The fight from a searched loadout, with its stocked variant (<see cref="PlanCombatSource.Stocked"/>) when the bank is short of its consumables.</summary>
@@ -1448,7 +1481,7 @@ internal sealed class PlannerView(Lookups lk, SaveWatcher? save, CalcView calc, 
             foreach (var (id, q) in run.DropsPerHour) if (lk.Data.Get("Item", id) is not null && double.IsFinite(q) && q >= 0) gives[id] = q;
             var costs = Supplies(run);
             return new PlanCombatSource(e.Id, e.Name, run.KillsPerHour, xp, gives, costs, key, e.Hp, run.BigHitsPerHour, FoodNeed(run.FoodPerHour, run.Food))
-                { EvadesPerHour = run.EvadesPerHour };
+                { EvadesPerHour = run.EvadesPerHour, Odds = Odds(e) };
 
             static Dictionary<string, double> Zero(IEnumerable<ItemRateDto> rates) =>
                 rates.GroupBy(r => r.Item.Id).ToDictionary(g => g.Key, _ => 0.0, StringComparer.Ordinal);

@@ -370,6 +370,16 @@ export function saveThen(then: Then): void {
   }
 }
 
+/**
+ * What comes when it's done, until you pick something for this list. A goal's last fight isn't gone on with because you picked that some other time: it
+ * uses up your food and arrows for a drop you have by then. fight: the list is a fight of your own, and not a goal's steps.
+ */
+export function firstThen(steps: QueueStep[], fight: boolean, kept = loadThen()): Then {
+  const last = steps[steps.length - 1];
+  if (kept && !(kept === "keep" && last?.fight && !fight)) return kept;
+  return fight || last?.fight ? "money" : "keep";
+}
+
 /** Something in the list, as a value of it. */
 export const rowKey = (m: { skillKey: string; id: string }): Then => `row:${m.skillKey}|${m.id}`;
 

@@ -29,16 +29,24 @@ internal sealed class QueueStock(SimView sim, FoodView foods, SaveWatcher? save,
     /// <summary>Makes these items (id, how many more) from the bank as it is: the planner's steps.</summary>
     public Func<IReadOnlyList<PlanGoalDto>, IReadOnlyList<PlanStepDto>>? Plan { get; init; }
 
-    /// <summary>What a fight uses in the time it takes.</summary>
-    internal sealed record Use(string Fight, string Item, double PerHour, double Hours, double Have);
+    /// <summary>The queue in the game fills up the arrows you wear from the bank.</summary>
+    public Func<bool> FillsUp { get; init; } = () => true;
+
+    /// <summary>What a fight uses in the time it takes. Late: how many times longer it takes when its drop is unlucky.</summary>
+    internal sealed record Use(string Fight, string Item, double PerHour, double Hours, double Have, double Late = 1);
 
     /// <summary>How many more of an item its fights need, and how many hours it lasts then (null: there's enough).</summary>
     internal static (double Need, double Make, double Lasts)? Lack(IReadOnlyList<Use> uses, double hours)
     {
         double time = uses.Sum(u => u.Hours), need = uses.Sum(u => u.PerHour * u.Hours), have = uses.Max(u => u.Have);
-        if (time <= 0 || need * Spare <= have) return null;
+        if (time <= 0) return null;
+        // One rare drop takes longer than its average in 1 fight out of 3, and up to 3 times as long: that much too, but no more hours of it than asked
+        // for. They aren't all unlucky at once.
+        double each = need / time, late = Math.Sqrt(uses.Sum(u => Math.Pow(u.PerHour * u.Hours * (u.Late - 1), 2)));
+        double sure = Math.Max(need * Spare, Math.Min(need + late, need * Spare + each * hours));
+        if (sure <= have) return null;
         // Running out anyway: enough for hours of it at once, so the next list has some too.
-        double each = need / time, want = Math.Max(need * Spare, each * hours);
+        double want = Math.Max(sure, each * hours);
         return (need, Math.Ceiling(want - have - 1e-6), want / each);
     }
 
@@ -53,9 +61,13 @@ internal sealed class QueueStock(SimView sim, FoodView foods, SaveWatcher? save,
             if (sim.QueueFight(s.Fight!, s.Row, s.Set, s.Sets) is not { Uses: { Count: > 0 } used } f) continue;
             // As many as food allows: for a night.
             double hours = s.Stop == "out" ? night : sim.QueueHours(s, f);
-            uses.AddRange(used.Select(u => new Use(s.Name, u.Item.Id, u.PerHour, hours, u.Have)));
+            double late = s is { Stop: "gain", Fight: "enemy", Item: { } drop } ? sim.QueueLate(s.Row, drop, s.Amount) : 1;
+            uses.AddRange(used.Select(u => new Use(s.Name, u.Item.Id, u.PerHour, hours, u.Have, late)));
         }
-        var worn = (file.ReadEquipment()?.Slots ?? []).Where(s => s.ItemId is not null && !s.IsOccupied && s.Quantity > 0).Select(s => s.ItemId!).ToHashSet(StringComparer.Ordinal);
+        var worn = (file.ReadEquipment()?.Slots ?? []).Where(s => s.ItemId is not null && !s.IsOccupied && s.Quantity > 0).GroupBy(s => s.ItemId!)
+            .ToDictionary(g => g.Key, g => (double)g.Sum(s => s.Quantity), StringComparer.Ordinal);
+        // An older queue leaves a quiver that's on as it is: the bank's arrows don't help a fight that begins with a few.
+        if (!FillsUp()) uses = uses.Select(u => worn.TryGetValue(u.Item, out double on) && on < u.Have ? u with { Have = on } : u).ToList();
         var bank = save.Bank;
         var found = new List<QueueShortDto>();
         var goals = new List<PlanGoalDto>();
@@ -65,7 +77,7 @@ internal sealed class QueueStock(SimView sim, FoodView foods, SaveWatcher? save,
             bool food = of.Key == picked;
             var item = lk.Ref("Item", of.Key);
             found.Add(new QueueShortDto(item, food, of.Max(u => u.Have), lack.Need, lack.Make, lack.Lasts, of.Select(u => u.Fight).Distinct().ToList(),
-                null, worn.Contains(of.Key), food ? Cook(of.Key, lack.Make) : null));
+                null, worn.ContainsKey(of.Key), food ? Cook(of.Key, lack.Make) : null));
             goals.Add(new PlanGoalDto($"stock:{of.Key}", "item", Item: of.Key, Quantity: bank.GetValueOrDefault(of.Key) + lack.Make, UseBank: true, Label: item.Name));
         }
         bool none = picked is null && asked.Steps.Any(s => s.Fight is not null);

@@ -1,3 +1,4 @@
+using Melvor.Calc;
 using Melvor.Calc.Planning;
 using Melvor.Core.Saves;
 using Melvor.Host;
@@ -970,6 +971,30 @@ public class PlannerTests
         Assert.False(step.Reached);
         Assert.Null(step.Enemy);
         Assert.Contains(step.Notes, n => n.Contains("Dragon") && n.Contains("kills none"));
+    }
+
+    // One Pumpkin from something that drops 1 to 3 of them was planned as half a drop: half the kills, and half the arrows for them.
+    [Fact]
+    public void One_of_a_drop_that_brings_several_takes_a_whole_drop_and_is_still_one()
+    {
+        var rates = new FakeRates();
+        rates.Hours["arrows"] = 0.001;
+        rates.Fights.Add(new PlanCombatSource("jack", "Jack", 300, D(), D(("pumpkin", 1), ("bones", 300)), D(("arrows", 100)))
+            { Odds = new Dictionary<string, DropOdds> { ["pumpkin"] = new([new DropRoll(1 / 600.0, 1, 3)]) } });
+        PlanStep Get(double n) => new Planner(rates, Xp(), D()).Run([new ItemGoal("g", "pumpkin", n, false)]).Steps[0];
+        var one = Get(1);
+        Assert.Equal(600, one.Kills, 6);
+        Assert.Equal(2, one.Hours, 6);
+        Assert.Equal(200, one.Consumed["arrows"], 6);
+        Assert.Equal(600, one.Produced["bones"], 6);
+        // What the queue asks for is still one, and it is said that there can be more.
+        Assert.Equal(1, one.Produced["pumpkin"], 6);
+        Assert.Contains(one.Notes, n => n.StartsWith("Jack drops 1 to 3 pumpkin at a time", StringComparison.Ordinal));
+        // Hundreds of them are as the rate says.
+        var many = Get(500);
+        Assert.InRange(many.Hours, 500, 501);
+        Assert.Equal(500, many.Produced["pumpkin"], 6);
+        Assert.DoesNotContain(many.Notes, n => n.Contains("at a time"));
     }
 
     private static PlanCombatSource Worn(string id, string item) => new(id, id.ToUpperInvariant(), 0, D(), D((item, 0)), D());

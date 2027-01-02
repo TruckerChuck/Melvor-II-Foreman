@@ -998,8 +998,8 @@ public sealed class Planner
         (PlanCombatSource F, double H)? pick = null;
         foreach (var f in Variants(src).Where(f => f.Gives.ContainsKey(itemId)))
         {
-            double rate = f.Gives[itemId];
-            double h = rate > 0 ? UnitCost(1 / rate, FightSupplies(Fed(f, need / rate), need / rate).Select(x => (x.Id, x.Need / need)), need) : double.PositiveInfinity;
+            double all = f.HoursFor(itemId, need);
+            double h = double.IsFinite(all) ? UnitCost(all / need, FightSupplies(Fed(f, all), all).Select(x => (x.Id, x.Need / need)), need) : double.PositiveInfinity;
             if (pick is null || h < pick.Value.H) pick = (f, h);
         }
         var (best, hours) = pick!.Value;
@@ -1172,7 +1172,7 @@ public sealed class Planner
         {
             step.Source = pick.Key;
             visiting.Add(itemId);
-            try { Fight(step, fight, need / fight.Gives[itemId], goalId, depth, visiting); }
+            try { Fight(step, fight, fight.HoursFor(itemId, need), goalId, depth, visiting, (itemId, need)); }
             finally { visiting.Remove(itemId); }
             return step;
         }
@@ -1375,9 +1375,9 @@ public sealed class Planner
 
     /// <summary>
     /// Fights the enemy for <paramref name="hours"/>: its supplies first (sub-steps, unless fight supplies are off), then its
-    /// drops, uses and XP through the plan.
+    /// drops, uses and XP through the plan. <paramref name="want"/>: the drop it is fought for; it ends when there are that many.
     /// </summary>
-    private void Fight(PlanStep step, PlanCombatSource f, double hours, string goalId, int depth, HashSet<string> visiting)
+    private void Fight(PlanStep step, PlanCombatSource f, double hours, string goalId, int depth, HashSet<string> visiting, (string Id, double Need)? want = null)
     {
         if (f.BankSupplies)
             step.Notes.Add("Loadout without the ammo, runes or potions the bank is short of: sooner than making them for the fastest loadout.");
@@ -1395,7 +1395,15 @@ public sealed class Planner
             try { GetInputs(step, goalId, supplies.Select(x => (x.Id, x.Need)), depth, visiting); }
             finally { _inFightSupplies--; }
         }
-        Apply(step, new PlanRow("enemy:" + f.EnemyId, f.Name, true, 0, f.XpPerHour.Values.Sum(), f.KillsPerHour, f.Gives, f.Costs), hours);
+        var gives = f.Gives;
+        if (want is { } w && f.Odds?.GetValueOrDefault(w.Id) is { } odds)
+        {
+            // The last drop can bring more than are left to get. That's luck: nothing later counts on it.
+            if (gives.GetValueOrDefault(w.Id) * hours > w.Need) gives = new Dictionary<string, double>(gives, StringComparer.Ordinal) { [w.Id] = w.Need / hours };
+            if (odds.Most > 1 && w.Need < odds.Most)
+                step.Notes.Add($"{f.Name} drops {(odds.Least < odds.Most ? $"{odds.Least:N0} to {odds.Most:N0}" : $"{odds.Most:N0}")} {_rates.ItemName(w.Id)} at a time, so you can end up with more than you asked for.");
+        }
+        Apply(step, new PlanRow("enemy:" + f.EnemyId, f.Name, true, 0, f.XpPerHour.Values.Sum(), f.KillsPerHour, gives, f.Costs), hours);
         foreach (var (skill, perHour) in f.XpPerHour)
         {
             if (perHour <= 0) continue;

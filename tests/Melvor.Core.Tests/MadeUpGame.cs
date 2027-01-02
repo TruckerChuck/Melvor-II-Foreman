@@ -29,7 +29,7 @@ internal sealed class MadeUpGame : IDisposable
         return new { Id = id, DisplayName = id, Capabilities = caps };
     }
 
-    private static object Monster(string id, int stabDefence, int crushDefence, int hitpoints = 20, int strength = 10, int attack = 20, string? drops = null) => new
+    private static object Monster(string id, int stabDefence, int crushDefence, int hitpoints = 20, int strength = 10, int attack = 20, string? drops = null, string? rarely = null) => new
     {
         Id = id, DisplayName = id, DamageType = "MelvorBase:Normal", Element = "MelvorBase:Neutral",
         Stances = new[] { new { Stance = "MelvorBase:Stab", Weight = 1.0 } },
@@ -39,7 +39,12 @@ internal sealed class MadeUpGame : IDisposable
             Stats = new[] { Stat("AttackInterval", 3000), Stat("StabDefence", stabDefence), Stat("CrushDefence", crushDefence), Stat("AccurateDefence", 200) },
             PowerRatings = new[] { Rating(100) }, ProtectionRatings = new[] { Rating(20) },
         },
-        Drops = new { FixedItems = drops is null ? [] : new[] { new { Item = "MelvorBase:" + drops, MinQuantity = 1, MaxQuantity = 1 } } },
+        Drops = new
+        {
+            FixedItems = drops is null ? [] : new[] { new { Item = "MelvorBase:" + drops, MinQuantity = 1, MaxQuantity = 1 } },
+            // One kill in fifty, and then one to three of it.
+            ItemTables = rarely is null ? [] : new[] { new { Chance = 0.1, Table = new object[] { new { Item = "MelvorBase:" + rarely, MinQuantity = 1, MaxQuantity = 3, Weight = 1 }, new { Weight = 4 } } } },
+        },
     };
 
     private static object Food(string id, int heals) => new { Id = id, DisplayName = id, Capabilities = new Dictionary<string, object> { ["MelvorBase:Food"] = new { BaseHealing = heals } } };
@@ -109,12 +114,14 @@ internal sealed class MadeUpGame : IDisposable
                     Gear("Bow", "Weapon", [Stat("AttackInterval", 3000), Stat("AccurateAttack", 60), Stat("RangedStrength", 40)], 300, weapon: "Bow", needsAmmo: "Arrows", twoHands: true),
                     Gear("Arrow", "Ammo", [Stat("RangedStrength", 10)], ammo: "Arrows"),
                     Gear("Dart", "Ammo", [Stat("RangedStrength", 5)], ammo: "Arrows"),
+                    // The best there is, and nothing gives it: only what you have.
+                    Gear("Thorn", "Ammo", [Stat("RangedStrength", 60)], ammo: "Arrows"),
                     Gear("Shield", "Offhand", [Stat("StabDefence", 40)], protection: 60),
                     Gear("Plate", "Torso", [Stat("StabDefence", 60)], protection: 120),
                     Gear("Shirt", "Torso", [Stat("StabDefence", 5)], protection: 5),
                     Food("Fish", 100), Food("Eel", 200), Food("Bread", 100), Food("Carp", 120),
                     new { Id = "RawFish", DisplayName = "RawFish" }, new { Id = "RawEel", DisplayName = "RawEel" }, new { Id = "RawCarp", DisplayName = "RawCarp" }, new { Id = "Log", DisplayName = "Log" },
-                    new { Id = "Gel", DisplayName = "Gel" }, new { Id = "Tusk", DisplayName = "Tusk" },
+                    new { Id = "Gel", DisplayName = "Gel" }, new { Id = "Tusk", DisplayName = "Tusk" }, new { Id = "Gourd", DisplayName = "Gourd" },
                 },
                 // An eel heals twice as much as a fish and takes four times as long to catch. Half the carp burn at level 50. Nobody bakes bread.
                 ["FishingRecipe"] = new[] { Catch("RawFish", 4000), Catch("RawEel", 16000), Catch("RawCarp", 4000) },
@@ -127,7 +134,7 @@ internal sealed class MadeUpGame : IDisposable
                 ["ShopPurchase"] = new[] { Upgrade("SturdyPens", "EnclosureMaintenanceSkipChance", 0.25), Upgrade("SlowRot", "PercentMaintenanceInterval", 0.25) },
                 ["EntityConfig"] = new[] { Skill("Fishing", "RawFish", "RawEel", "RawCarp"), Skill("Cooking", "Fish", "Eel", "Carp"), Skill("Fletching", "Arrow") },
                 // Shell: crush it. Cloth: stab it. Ogre: one hit can kill whatever you wear.
-                ["Enemy"] = new[] { Monster("Shell", 250, 0, drops: "Gel"), Monster("Cloth", 0, 250), Monster("Ogre", 100, 100, 200, 900, 900, "Tusk") },
+                ["Enemy"] = new[] { Monster("Shell", 250, 0, drops: "Gel"), Monster("Cloth", 0, 250, rarely: "Gourd"), Monster("Ogre", 100, 100, 200, 900, 900, "Tusk") },
                 ["CombatArea"] = new object[]
                 {
                     new { Id = "Meadow", DisplayName = "Meadow", Enemies = new[] { "MelvorBase:Shell", "MelvorBase:Cloth" } },

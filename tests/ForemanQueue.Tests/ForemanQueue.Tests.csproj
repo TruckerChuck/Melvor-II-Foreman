@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The queue that runs in the game (mod/ForemanQueue), against a stand-in for the game: Game.cs has just the names the queue uses. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <IsPackable>false</IsPackable>
+    <NoWarn>$(NoWarn);CS0649</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="3.1.4" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="../../mod/ForemanQueue/Model.cs;../../mod/ForemanQueue/Fights.cs;../../mod/ForemanQueue/Runner.cs;../../mod/ForemanQueue/Log.cs" LinkBase="Queue" />
+  </ItemGroup>
+</Project>

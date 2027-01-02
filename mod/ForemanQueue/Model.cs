@@ -36,9 +36,11 @@ public sealed class Step
     public List<Named> Risky { get; set; } = [];
     /// <summary>For a fight: the set to put on before it (null: what the plan was made with).</summary>
     public Outfit? Set { get; set; }
+    /// <summary>For a master: the set for each of its monsters, by id (one that isn't in it: Set).</summary>
+    public Dictionary<string, Outfit>? Sets { get; set; }
     /// <summary>What to do when the plan is done, rather than a part of it.</summary>
     public bool Then { get; set; }
-    /// <summary>The steps that get what this one uses: when it runs out, they do a little more.</summary>
+    /// <summary>The steps that get what this one uses (a fight: its food, arrows and runes): when it runs out, they do a little more.</summary>
     public List<int> Needs { get; set; } = [];
     /// <summary>The guild tasks it is for: the game says when they're done, not a count of its own.</summary>
     public List<string> Tasks { get; set; } = [];
@@ -126,6 +128,8 @@ public sealed class Job
     public double Had { get; set; }
     public double Xp { get; set; }
     public int Actions { get; set; }
+    /// <summary>A fight that ran out of something: what was made of it is put on before it goes on.</summary>
+    public bool Refill { get; set; }
     /// <summary>How many actions it had done when it last ran out (-1: it never did).</summary>
     public double Stuck { get; set; } = -1;
     /// <summary>How far each of its guild tasks was when it began; how far they got in all, and after how many actions that was.</summary>

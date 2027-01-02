@@ -150,6 +150,25 @@ public class QueueGearTests
         Assert.Equal(before, Of(new() { ["Bow"] = 1 }, new() { ["Weapon"] = ("Sword", 1) }).InputSignature);
     }
 
+    // Nothing gives thorns. A plan took them as long as there was an hour's worth, and then missed thousands.
+    [Fact]
+    public void A_long_fight_is_not_planned_on_what_nothing_gives()
+    {
+        static PlanStepDto For(int thorns)
+        {
+            using var game = new MadeUpGame(MadeUpGame.With(new() { ["Bow"] = 1, ["Arrow"] = 5000, ["Log"] = 100000, ["Thorn"] = thorns }, worn: new() { ["Weapon"] = ("Bow", 1), ["Ammo"] = ("Arrow", 1) }));
+            var id = game.Plans.Start(new PlanRequestDto([new PlanGoalDto("g", "item", Item: "MelvorBase:Gourd", Quantity: 2000)], AlwaysBestLoadout: true)).JobId;
+            for (int i = 0; i < 600 && game.Plans.Status(id) is { Finished: false }; i++) Thread.Sleep(50);
+            return Assert.Single(game.Plans.Status(id)!.Result!.Steps);
+        }
+        string? Ammo(PlanStepDto s) => s.Loadout?.Equipment.GetValueOrDefault("MelvorBase:Ammo");
+        var all = For(10_000_000);
+        Assert.Equal("MelvorBase:Thorn", Ammo(all));
+        var some = For(1500);
+        Assert.NotEqual("MelvorBase:Thorn", Ammo(some));
+        Assert.Empty(some.Missing);
+    }
+
     // The Planner keeps the loadouts it searched: they were kept after you sold the sword they were for, or picked another food.
     [Fact]
     public void The_planner_searches_again_when_your_gear_or_food_changes()

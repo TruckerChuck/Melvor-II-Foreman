@@ -3,7 +3,7 @@ import { api } from "../api/client";
 import type { FightKind, GameQueueState, PlanGoal, PlanStep, QueueFight, QueueOutfit, QueueShort, QueueStep, QueueThen } from "../api/types";
 import { useGameData } from "../data/GameDataContext";
 import { dressing, useFightGear } from "../data/fightGear";
-import { COUNTED, fightsIn, fightSteps, gameQueue, loadStockHours, loadThen, rowKey, saveStockHours, saveThen, stocked, thenSteps, type Then } from "../data/gameQueue";
+import { COUNTED, fightsIn, fightSteps, firstThen, gameQueue, loadStockHours, rowKey, saveStockHours, saveThen, stocked, thenSteps, type Then } from "../data/gameQueue";
 import { inSet, useMasterSets } from "../data/slayerSets";
 import { useFetch } from "../data/useFetch";
 import { useFreshPlan } from "../data/useFreshPlan";
@@ -169,15 +169,15 @@ function FightFacts({ fight: f, about }: { fight: QueueFight; about: string }) {
 
 const gold = (n: number) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e4 ? `${Math.round(n / 1e3)}k` : formatNumber(Math.round(n)));
 
-/** "When it's done": go on with the last thing, make money, or a fight. Remembered for the next time. */
-function ThenPicker({ then, options, error, fight, onPick }: { then: Then; options?: QueueThen; error?: string; fight: boolean; onPick: (t: Then) => void }) {
+/** "When it's done": go on with the last thing, make money, or a fight. Remembered for the next time, but for going on with a fight. */
+function ThenPicker({ then, options, error, last, onPick }: { then: Then; options?: QueueThen; error?: string; last?: QueueStep; onPick: (t: Then) => void }) {
   if (!options) return <p className="live-sub">{error ? "What to do when it's done couldn't be worked out, so it keeps doing the last step." : "Working out what makes the most money…"}</p>;
   const best = options.money[0];
   return (
     <label className="queue-row" data-help="queue.then">
       <span>When it's done</span>
       <Select className="select" aria-label="When it's done" value={then} onChange={(v) => onPick(v as Then)}>
-        <option value="keep">{fight ? "Keep fighting" : "Keep doing the last step"}</option>
+        <option value="keep">{last ? `${last.fight ? "Keep fighting" : "Keep going with"} ${last.name}${last.stop === "gain" ? ", past what you asked for" : ""}` : "Keep doing the last step"}</option>
         {best ? <option value="money">{`Make money: ${best.name} (${gold(best.gp / options.hours)} GP/h)`}</option> : null}
         {options.money.slice(1).map((m) => (
           <option key={rowKey(m)} value={rowKey(m)}>
@@ -229,9 +229,8 @@ export function QueueDialog({ title, heading, steps: own, worn, fight = false, l
   const [sent, setSent] = useState(false);
   const [error, setError] = useState<string>();
   const options = useFetch(() => api.queueThen(NIGHT), `queue-then|${version}`);
-  // Food runs out, so after a fight it is money unless you say otherwise.
-  const [picked, setPicked] = useState<Then>(() => loadThen() ?? (fight ? "money" : "keep"));
-  const then = known(picked, options.value);
+  const [picked, setPicked] = useState<Then>();
+  const then = known(picked ?? firstThen(own, fight), options.value);
   const after = then.startsWith("slayer:") ? then.slice("slayer:".length) : undefined;
   const sets = useMasterSets(after ? [after] : []);
   const can = { dress: !!queue?.canDress, swap: !!queue?.canSwap };
@@ -312,7 +311,7 @@ export function QueueDialog({ title, heading, steps: own, worn, fight = false, l
           {on && !sent && there ? <InGame title={title} there={there} doing={queue!.doing!} playing={queue!.playing} /> : null}
           {children}
           {own.length > 0 ? (
-            <ThenPicker then={then} options={options.value} error={options.error} fight={fight} onPick={(t) => (setPicked(t), saveThen(t), setSent(false))} />
+            <ThenPicker then={then} options={options.value} error={options.error} last={own[own.length - 1]} onPick={(t) => (setPicked(t), saveThen(t), setSent(false))} />
           ) : null}
           {own.length > 0 && after ? <SetChoice master={after} name={options.value?.slayer.find((f) => f.id === after)?.name ?? "this master"} sets={sets} can={can} /> : null}
           {stocking ? <p className="live-sub">Checking whether your food, arrows and runes last…</p> : own.length > 0 ? <StockFirst stock={stock.value} hours={stockHours} can={canStock} byHand={byHand} onHours={(h) => (setStockHours(h), saveStockHours(h), setSent(false))} /> : null}
@@ -331,7 +330,7 @@ export function QueueDialog({ title, heading, steps: own, worn, fight = false, l
           ) : null}
           {own.length > 0 && !fight ? <p className="live-sub">About {formatHours(hours)}{own.some((s) => s.fight === "slayer" && s.hours === 0) ? ", and the Slayer tasks" : ""}.{own.some((s) => s.fight) ? " Fights are counted without prayers and potions, so the Planner's own time can be a little off from this." : ""} If a step runs a little short of materials, it goes back for more.</p> : null}
           {own.length > 0 ? <FoodWarning short={food.value} /> : null}
-          {state === "older" ? <p className="live-sub">There's a newer queue for your game. This one works too: update it some time when the game is closed.</p> : null}
+          {state === "older" ? <p className="live-sub">There's a newer queue for your game. When a fight runs out of arrows, runes or food, it goes back to make more, where this one leaves the fight out. Close the game to update it.</p> : null}
           {sent ? (
             <p className="queue-sent" role="status">
               {queue?.playing ? "Sent. It's running in the game now." : "Sent. It starts as soon as you open the game (restart it once if it's open)."}

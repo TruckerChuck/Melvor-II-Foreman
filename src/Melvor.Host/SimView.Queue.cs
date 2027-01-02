@@ -168,6 +168,10 @@ internal sealed partial class SimView
         return step.Amount * (shortest + 1.5 * (State?.Level(SlayerEntity) ?? 1)) / fight.KillsPerHour;
     }
 
+    /// <summary>How many times longer than its average a fight for a drop can take (see <see cref="DropOdds.Unlucky"/>).</summary>
+    internal double QueueLate(string enemyId, string itemId, double amount) =>
+        Data.Get("Enemy", GameData.Qualify("MelvorBase", enemyId)) is { } enemy && DropOdds.Of(enemy, GameData.Qualify("MelvorBase", itemId)) is { } odds ? odds.Unlucky(amount) : 1;
+
     private const string SlayerEntity = "MelvorBase:Slayer";
 
     /// <summary>What to go on with when a plan is done. Dungeons only the ones you live through; masters all you unlocked, with what they'd give.</summary>

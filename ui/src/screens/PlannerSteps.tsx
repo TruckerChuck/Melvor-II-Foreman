@@ -673,6 +673,7 @@ function StepRow({
 function tabTotals(roots: PlanStep[]) {
   const bank = new Map<string, number>();
   const make = new Map<string, number>();
+  const missing = new Map<string, number>();
   const refs = new Map<string, Ref>();
   const levels = new Map<string, { skill: Ref; from: number; to: number }>();
   const walk = (s: PlanStep) => {
@@ -683,6 +684,10 @@ function tabTotals(roots: PlanStep[]) {
     for (const q of s.produced) {
       refs.set(q.item.id, q.item);
       make.set(q.item.id, (make.get(q.item.id) ?? 0) + q.quantity);
+    }
+    for (const q of s.missing) {
+      refs.set(q.item.id, q.item);
+      missing.set(q.item.id, (missing.get(q.item.id) ?? 0) + q.quantity);
     }
     for (const q of s.consumed) refs.set(q.item.id, q.item);
     if (s.item) refs.set(s.item.id, s.item);
@@ -705,6 +710,7 @@ function tabTotals(roots: PlanStep[]) {
   return {
     bank,
     make,
+    missing,
     refs,
     levels: [...levels.values()].filter((l) => l.to > l.from),
   };
@@ -725,9 +731,17 @@ export function GoalSide({
 }) {
   const t = useMemo(() => tabTotals(roots), [roots]);
   const items = [...index.need.entries()].filter(([, q]) => q > 1e-9);
-  // Steps also take what earlier steps made "from the bank": only the rest came from your own bank.
-  const bankOf = (id: string) =>
-    Math.max(0, (t.bank.get(id) ?? 0) - (t.make.get(id) ?? 0));
+  // Steps also take what earlier steps made "from the bank", and what you still have to get: only the rest came from your own bank.
+  const bankOf = (id: string, need: number) =>
+    Math.max(
+      0,
+      Math.min(
+        (t.bank.get(id) ?? 0) - (t.make.get(id) ?? 0),
+        t.missing.has(id)
+          ? need - (t.make.get(id) ?? 0) - t.missing.get(id)!
+          : Infinity,
+      ),
+    );
   const nextRoots = next ? next.index : undefined;
   const handed = nextRoots
     ? [...nextRoots.need.keys()].filter(
@@ -769,10 +783,21 @@ export function GoalSide({
                   </td>
                   <td className="num">{formatNumber(qty(need))}</td>
                   <td className="num">
-                    {bankOf(id) > 1e-9 ? formatNumber(qty(bankOf(id))) : "—"}
+                    {bankOf(id, need) > 1e-9
+                      ? formatNumber(qty(bankOf(id, need)))
+                      : "—"}
                   </td>
                   <td className="num planner-side-make">
-                    {t.make.get(id) ? formatNumber(qty(t.make.get(id)!)) : "—"}
+                    {t.make.get(id) ? formatNumber(qty(t.make.get(id)!)) : t.missing.has(id) ? null : "—"}
+                    {t.missing.has(id) ? (
+                      <span
+                        className="planner-ledger-neg"
+                        title="Nothing in this plan gets these: they're for you to get"
+                      >
+                        {" "}
+                        {formatNumber(qty(t.missing.get(id)!))} short
+                      </span>
+                    ) : null}
                   </td>
                 </tr>
               ))}
