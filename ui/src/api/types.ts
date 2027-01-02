@@ -984,7 +984,7 @@ export interface RouteLeg {
 
 /** What something is still needed for; quantity missing: no set number. */
 export interface KeepReason {
-  kind: "quest" | "make" | "build" | "guild" | "use";
+  kind: "goal" | "quest" | "make" | "build" | "guild" | "use";
   text: string;
   quantity?: number;
 }
@@ -999,7 +999,14 @@ interface BankPile {
   goldHours?: number;
 }
 
-/** GET /api/sell */
+/** What a goal of the Planner takes from the bank. guild: its tasks are counted for the guild already. */
+export interface SellGoal {
+  name: string;
+  guild: boolean;
+  items: { item: string; quantity: number }[];
+}
+
+/** POST /api/sell, with what the Planner's goals take */
 export interface SellOrKeep {
   gold: number;
   bestGp: number;

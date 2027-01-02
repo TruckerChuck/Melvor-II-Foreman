@@ -219,6 +219,8 @@ public static class ToolHost
 
         // Sell or keep: the bank, sorted into what you're done with and what you still need; 404 without a save.
         api.MapGet("/sell", () => next.SellOrKeep() is { } s ? Results.Ok(s) : Results.NotFound());
+        // The same, with what the Planner's goals take held back.
+        api.MapPost("/sell", (SellRequestDto req) => next.SellOrKeep(req.Goals) is { } s ? Results.Ok(s) : Results.NotFound());
 
         // The fastest way from the save's XP to level ?to= of the skill, materials counted (404: no save, passive skill, or a level you have).
         api.MapGet("/calc/{skill}/route", (string skill, int to) => next.Route(skill, to) is { } r ? Results.Ok(r) : Results.NotFound());

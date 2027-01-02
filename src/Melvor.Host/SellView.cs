@@ -14,7 +14,15 @@ namespace Melvor.Host;
 /// </summary>
 public sealed record SellItemDto(ObjectRefDto Item, double Quantity, double Owned, double Gold, string Why, string? Note, double? BackHours, double? GoldHours);
 
-/// <summary>What something is still needed for: Kind is quest, make, build, guild or use; Quantity: how many of it (null: no set number).</summary>
+/// <summary>What a goal of the Planner takes from the bank (Guild: a guild task or rank, which is counted for the guild too).</summary>
+public sealed record SellGoalDto(string Name, IReadOnlyList<SellGoalItemDto> Items, bool Guild = false);
+
+public sealed record SellGoalItemDto(string Item, double Quantity);
+
+/// <summary>POST /api/sell: the Planner's goals live in its page, so the page says what they take.</summary>
+public sealed record SellRequestDto(IReadOnlyList<SellGoalDto>? Goals);
+
+/// <summary>What something is still needed for: Kind is goal, quest, make, build, guild or use; Quantity: how many of it (null: no set number).</summary>
 public sealed record KeepReasonDto(string Kind, string Text, double? Quantity);
 
 /// <summary>Something to hold on to: how many, what they'd sell for, and what for.</summary>
@@ -33,17 +41,19 @@ public sealed record LaterItemDto(ObjectRefDto Item, double Quantity, double Gol
 /// </summary>
 internal sealed partial class NextView
 {
-    private (SaveFile Save, SellDto Dto)? _sell;
+    private (SaveFile Save, string Goals, SellDto Dto)? _sell;
 
-    /// <summary>Null without a save. Worked out once per save read.</summary>
-    public SellDto? SellOrKeep()
+    /// <summary>Null without a save. Worked out once per save read and set of goals.</summary>
+    public SellDto? SellOrKeep(IReadOnlyList<SellGoalDto>? goals = null)
     {
+        goals ??= [];
+        string key = JsonSerializer.Serialize(goals);
         if (save?.Current is not { } current || calc.State is not { } state) return null;
         lock (_gate)
         {
-            if (_sell is { } c && ReferenceEquals(c.Save, current)) return c.Dto;
-            var dto = PassFor(current, state).SellOrKeep(current);
-            _sell = (current, dto);
+            if (_sell is { } c && ReferenceEquals(c.Save, current) && c.Goals == key) return c.Dto;
+            var dto = PassFor(current, state).SellOrKeep(current, goals);
+            _sell = (current, key, dto);
             return dto;
         }
     }
@@ -87,6 +97,23 @@ internal sealed partial class NextView
             double missing = Math.Max(0, before + quantity - have) - Math.Max(0, before - have);
             if (missing > 1e-9)
                 foreach (var (input, each) in Materials(item)) Want(input, missing * each, kind, text, depth + 1);
+        }
+
+        /// <summary>
+        /// What the Planner's goals take. The plan has the steps for what the bank is short of, so nothing is added to it here; and what a guild goal
+        /// takes is what its tasks were counted for already.
+        /// </summary>
+        private void WantGoals(IReadOnlyList<SellGoalDto> goals)
+        {
+            foreach (var goal in goals)
+                foreach (var (item, quantity) in goal.Items)
+                {
+                    double own = quantity - (goal.Guild ? neededFor.GetValueOrDefault(item)?.Where(r => r.Key.Kind == "guild").Sum(r => r.Value) ?? 0 : 0);
+                    if (own > 1e-9) needed[item] = needed.GetValueOrDefault(item) + own;
+                    if (quantity <= 1e-9) continue;
+                    if (!neededFor.TryGetValue(item, out var why)) neededFor[item] = why = [];
+                    why[("goal", goal.Name)] = why.GetValueOrDefault(("goal", goal.Name)) + quantity;
+                }
         }
 
         private readonly Dictionary<string, IReadOnlyDictionary<string, double>> materials = new(StringComparer.Ordinal);
@@ -315,11 +342,15 @@ internal sealed partial class NextView
 
         // ---------- the bank, sorted ----------
 
-        public SellDto SellOrKeep(SaveFile current)
+        public SellDto SellOrKeep(SaveFile current, IReadOnlyList<SellGoalDto> goals)
         {
+            needed.Clear();
+            neededFor.Clear();
+            live.Clear();
             WantQuests(current);
             WantGuild();
             WantNew(current);
+            WantGoals(goals);
 
             var gold = CalcView.SkillKeys.Where(s => !Passive(s.Key)).Select(s => Now(s.Key)).Where(b => b.GpRow is not null).MaxBy(b => b.Gp);
             double rate = gold?.Gp ?? 0;
@@ -336,12 +367,12 @@ internal sealed partial class NextView
             foreach (var (id, count) in bank.Where(b => b.Value > 0))
             {
                 if (lk.Data.Get("Item", id) is not { } item || v.Sell(id) is not (> 0 and var price)) continue;
-                var why = neededFor.GetValueOrDefault(id)?.OrderBy(r => r.Key.Kind == "quest" ? 0 : 1).ThenByDescending(r => r.Value)
+                var why = neededFor.GetValueOrDefault(id)?.OrderBy(r => r.Key.Kind switch { "goal" => 0, "quest" => 1, _ => 2 }).ThenByDescending(r => r.Value)
                     .Select(r => new KeepReasonDto(r.Key.Kind, r.Key.Text, Math.Ceiling(r.Value - 1e-6))).ToList() ?? [];
                 double held = Math.Min(count, Math.Ceiling(needed.GetValueOrDefault(id) - 1e-6)), spare = count - held;
                 string? reason = null, use = running.Contains(id) ? "You're using these right now" : live.GetValueOrDefault(id);
                 double? back = null, earn = rate > 0 ? count * price / rate : null;
-                bool quest = why.Any(w => w.Kind == "quest"), gearLike = (Cap(item, "Equipment") ?? Cap(item, "Toolbelt")) is not null && Inherent(item) is null;
+                bool quest = why.Any(w => w.Kind is "goal" or "quest"), gearLike = (Cap(item, "Equipment") ?? Cap(item, "Toolbelt")) is not null && Inherent(item) is null;
 
                 if (gearLike)
                 {

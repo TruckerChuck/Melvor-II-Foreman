@@ -83,6 +83,7 @@ internal sealed class MadeUpGame : IDisposable
     public FoodView Foods { get; }
     public QueueStock Stock { get; }
     public PlannerView Plans { get; }
+    public NextView Next { get; }
 
     public MadeUpGame(MadeUpSave save)
     {
@@ -120,7 +121,7 @@ internal sealed class MadeUpGame : IDisposable
                     Gear("Plate", "Torso", [Stat("StabDefence", 60)], protection: 120),
                     Gear("Shirt", "Torso", [Stat("StabDefence", 5)], protection: 5),
                     Food("Fish", 100), Food("Eel", 200), Food("Bread", 100), Food("Carp", 120),
-                    new { Id = "RawFish", DisplayName = "RawFish" }, new { Id = "RawEel", DisplayName = "RawEel" }, new { Id = "RawCarp", DisplayName = "RawCarp" }, new { Id = "Log", DisplayName = "Log" },
+                    new { Id = "RawFish", DisplayName = "RawFish" }, new { Id = "RawEel", DisplayName = "RawEel" }, new { Id = "RawCarp", DisplayName = "RawCarp" }, new { Id = "Log", DisplayName = "Log", SellsFor = new { Currency = "MelvorBase:GoldPieces", Quantity = 100 } },
                     new { Id = "Gel", DisplayName = "Gel" }, new { Id = "Tusk", DisplayName = "Tusk" }, new { Id = "Gourd", DisplayName = "Gourd" },
                 },
                 // An eel heals twice as much as a fish and takes four times as long to catch. Half the carp burn at level 50. Nobody bakes bread.
@@ -153,7 +154,9 @@ internal sealed class MadeUpGame : IDisposable
         Items = items;
         Foods = new FoodView(lk, Save) { Combat = combat, Calc = calc, Items = items };
         Sim = new SimView(lk, Save, combat, enemies) { Calc = calc, Foods = Foods };
-        Plans = new PlannerView(lk, Save, calc, items, Sim, new MasteryView(lk, Save, enemies), combat);
+        var mastery = new MasteryView(lk, Save, enemies);
+        Plans = new PlannerView(lk, Save, calc, items, Sim, mastery, combat);
+        Next = new NextView(lk, Save, calc, items, mastery, Plans) { Combat = combat };
         Stock = new QueueStock(Sim, Foods, Save, lk) { Plan = Plans.Make };
     }
 
