@@ -54,7 +54,20 @@ internal sealed class MadeUpGame : IDisposable
         Id = id, DisplayName = id, BaseInterval = ms, BaseExperience = 10, Level = 1, Steps = 1, Difficulty = difficulty,
         Products = new[] { new { Item = "MelvorBase:" + id, Quantity = makes, Chance = 1.0 } }, Ingredients = new { Items = new[] { new { Item = "MelvorBase:" + from, Quantity = 1 } } },
     };
-    private static object Skill(string id, params string[] recipes) => new { Id = id, Recipes = recipes.Select(r => new { Id = "MelvorBase:" + r }).ToArray() };
+    private static object Skill(string id, string[] recipes, params string[] belt) => new { Id = id, Recipes = recipes.Select(r => new { Id = "MelvorBase:" + r }).ToArray(), ToolbeltSlots = belt.Select(s => new { Id = "MelvorBase:" + s }).ToArray() };
+    /// <summary>For Fletching's toolbelt. Uses: one goes with every craft.</summary>
+    private static object Tool(string id, string slot, string stat, double value, bool uses = false) => new
+    {
+        Id = id, DisplayName = id,
+        Capabilities = new Dictionary<string, object>
+        {
+            ["MelvorBase:Toolbelt"] = new
+            {
+                FitsInSlot = "MelvorBase:" + slot, CanEquipQuantity = uses, ConsumesOn = uses ? new[] { new { Type = "MelvorBase:ArtisanPerformStep", Data = new { Component = new { Entity = "MelvorBase:Fletching", Component = "Action" }, Chance = 1.0 } } } : [],
+                Bonuses = new { Component = new[] { new { Stat = new { StatsType = "MelvorBase:ArtisanAction", Name = stat }, Value = value, LocalContext = new { Component = new { Entity = "MelvorBase:Fletching", Component = "Action" } } } } },
+            },
+        },
+    };
 
     private static object Style(string id, string strength, string level) => new
     {
@@ -84,6 +97,7 @@ internal sealed class MadeUpGame : IDisposable
     public QueueStock Stock { get; }
     public PlannerView Plans { get; }
     public NextView Next { get; }
+    public Lookups Lookups { get; }
 
     public MadeUpGame(MadeUpSave save)
     {
@@ -123,6 +137,7 @@ internal sealed class MadeUpGame : IDisposable
                     Food("Fish", 100), Food("Eel", 200), Food("Bread", 100), Food("Carp", 120),
                     new { Id = "RawFish", DisplayName = "RawFish" }, new { Id = "RawEel", DisplayName = "RawEel" }, new { Id = "RawCarp", DisplayName = "RawCarp" }, new { Id = "Log", DisplayName = "Log", SellsFor = new { Currency = "MelvorBase:GoldPieces", Quantity = 100 } },
                     new { Id = "Gel", DisplayName = "Gel" }, new { Id = "Tusk", DisplayName = "Tusk" }, new { Id = "Gourd", DisplayName = "Gourd" },
+                    Tool("Knife", "Tool", "PercentInterval", -0.1), Tool("SharpKnife", "Tool", "PercentInterval", -0.2), Tool("Brew", "Brew", "PercentInterval", -0.5, uses: true), Tool("Gloves", "Gloves", "PreservationChance", 0.2),
                 },
                 // An eel heals twice as much as a fish and takes four times as long to catch. Half the carp burn at level 50. Nobody bakes bread.
                 ["FishingRecipe"] = new[] { Catch("RawFish", 4000), Catch("RawEel", 16000), Catch("RawCarp", 4000) },
@@ -133,7 +148,8 @@ internal sealed class MadeUpGame : IDisposable
                 ["RanchingAnimal"] = new[] { new { Id = "Hen", DisplayName = "Hen", BaseExperience = 10, LifespanInterval = 360_000_000, BaseVariantInterval = 0 } },
                 ["RanchingEnclosure"] = new[] { new { Id = "Pen", DisplayName = "Pen", AnimalLimit = 4, Animals = new[] { "MelvorBase:Hen" }, Costs = new { Items = new[] { new { Item = "MelvorBase:Log", Quantity = 4000 } } } } },
                 ["ShopPurchase"] = new[] { Upgrade("SturdyPens", "EnclosureMaintenanceSkipChance", 0.25), Upgrade("SlowRot", "PercentMaintenanceInterval", 0.25) },
-                ["EntityConfig"] = new[] { Skill("Fishing", "RawFish", "RawEel", "RawCarp"), Skill("Cooking", "Fish", "Eel", "Carp"), Skill("Fletching", "Arrow") },
+                ["EntityConfig"] = new[] { Skill("Fishing", ["RawFish", "RawEel", "RawCarp"]), Skill("Cooking", ["Fish", "Eel", "Carp"]), Skill("Fletching", ["Arrow"], "Tool", "Brew", "Gloves") },
+                ["ToolbeltSlot"] = new[] { "Tool", "Brew", "Gloves" }.Select(s => new { Id = s, DisplayName = s, FitsType = "MelvorBase:" + s, UnlockRequirements = Array.Empty<object>() }).ToArray(),
                 // Shell: crush it. Cloth: stab it. Ogre: one hit can kill whatever you wear.
                 ["Enemy"] = new[] { Monster("Shell", 250, 0, drops: "Gel"), Monster("Cloth", 0, 250, rarely: "Gourd"), Monster("Ogre", 100, 100, 200, 900, 900, "Tusk") },
                 ["CombatArea"] = new object[]
@@ -154,7 +170,9 @@ internal sealed class MadeUpGame : IDisposable
         Items = items;
         Foods = new FoodView(lk, Save) { Combat = combat, Calc = calc, Items = items };
         Sim = new SimView(lk, Save, combat, enemies) { Calc = calc, Foods = Foods };
+        calc.ToolbeltSlotsOf = Sim.ToolbeltSlotDtos;
         var mastery = new MasteryView(lk, Save, enemies);
+        Lookups = lk;
         Plans = new PlannerView(lk, Save, calc, items, Sim, mastery, combat);
         Next = new NextView(lk, Save, calc, items, mastery, Plans) { Combat = combat };
         Stock = new QueueStock(Sim, Foods, Save, lk) { Plan = Plans.Make };
@@ -162,12 +180,12 @@ internal sealed class MadeUpGame : IDisposable
 
     /// <summary>All combat levels 50, a sword on, fish picked.</summary>
     public static MadeUpSave With(Dictionary<string, int>? bank = null, Dictionary<string, (string, int)>? stored = null, Dictionary<string, (string, int)>? worn = null, Dictionary<string, (string, int, int)>? tasks = null, int fish = 1000, string food = "Fish",
-        Dictionary<string, int>? bought = null, int hens = 0) => new()
+        Dictionary<string, int>? bought = null, int hens = 0, Dictionary<string, (string, int)>? belt = null) => new()
     {
         Levels = new[] { "Attack", "Strength", "Defence", "Hitpoints", "Ranged", "Magic", "Slayer", "Fishing", "Cooking", "Fletching" }.ToDictionary(l => l, _ => 50),
         Bank = new Dictionary<string, int>(bank ?? []) { ["Fish"] = fish },
         Worn = worn ?? new() { ["Weapon"] = ("Sword", 1), ["Torso"] = ("Plate", 1) },
-        Stored = stored ?? [], Food = food, Tasks = tasks ?? [], Bought = bought ?? [], Hens = hens,
+        Stored = stored ?? [], Food = food, Tasks = tasks ?? [], Bought = bought ?? [], Hens = hens, Toolbelts = belt is null ? [] : new() { ["Fletching"] = belt },
     };
 
     public void Dispose() { Save.Dispose(); Data.Dispose(); }

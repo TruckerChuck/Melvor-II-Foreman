@@ -153,8 +153,20 @@ public static class ToolHost
         // The food, arrows and runes its fights run out of, and how to make them first.
         var stock = new GameQueue.QueueStock(sim, food, watcher, lookups) { Plan = planner.Make, FillsUp = () => queue.FillsUp };
         api.MapPost("/queue/stock", (GameQueue.QueueStockAskDto req) => stock.Check(req));
+        // The best tools and potions you own for each step of a list.
+        api.MapPost("/queue/tools", (QueueToolsAskDto req) => next.ToolsFor(req));
+        api.MapPost("/queue/clear", () => queue.Clear() is { } error ? Results.BadRequest(new { error }) : Results.Ok(queue.Get()));
         api.MapGet("/queue/then", (double? hours) => sim.QueueThen(away, hours ?? 8));
-        api.MapPost("/queue", (GameQueue.QueueSendDto req) => queue.Send(req) is { } error ? Results.BadRequest(new { error }) : Results.Ok(queue.Get()));
+        // What happened since the last list was sent, or since you last read this.
+        var report = new ReportView(lookups, watcher, Path.Combine(Path.GetDirectoryName(Path.GetFullPath(o.CacheRoot))!, "report"));
+        api.MapGet("/report", () => report.Get() is { } r ? Results.Ok(r) : Results.NoContent());
+        api.MapPost("/report/seen", () => { report.Mark(); return Results.NoContent(); });
+        api.MapPost("/queue", (GameQueue.QueueSendDto req) =>
+        {
+            if (queue.Send(req) is { } error) return Results.BadRequest(new { error });
+            report.Mark();
+            return Results.Ok(queue.Get());
+        });
         // Update check against GitHub's latest release (cached; ?force=true asks again). The UI calls it only while
         // the "Check for updates" setting is on, so with it off the app makes no request to GitHub.
         api.MapGet("/update", (bool? force, CancellationToken ct) => updates.CheckAsync(force ?? false, ct));

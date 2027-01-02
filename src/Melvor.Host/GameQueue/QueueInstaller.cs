@@ -62,6 +62,24 @@ internal sealed class QueueInstaller(string gameDir, byte[] queue)
         return new Version(0, 0);
     }
 
+    private (string Game, bool Has)? _belt;
+
+    /// <summary>
+    /// Whether this game version has the toolbelt the queue (1.4.0 and up) knows how to fill. It looks for that by name while it runs, and leaves the
+    /// tools alone without it, so this is not one of the things it can't do without.
+    /// </summary>
+    public bool HasToolbelt()
+    {
+        if (GameData is not { } data) return false;
+        string game = Fingerprint(data);
+        if (_belt is { } known && known.Game == game) return known.Has;
+        var have = Members(data);
+        bool Is(string type, string member) => have.Any(t => (t.Key == type || t.Key.EndsWith("." + type, StringComparison.Ordinal)) && t.Value.Contains(member));
+        bool has = Is("ToolbeltEquippingComponent", "EquipItem") && Is("ToolbeltComponent", "GetAvailableSlotsForItem");
+        _belt = (game, has);
+        return has;
+    }
+
     private string? Known(string data) => Path.Combine(Mine(data), "game.sha256") is var f && File.Exists(f) ? File.ReadAllText(f).Trim() : null;
 
     private (string File, long Length, DateTime Written, string Hash)? _hashed;
@@ -133,8 +151,8 @@ internal sealed class QueueInstaller(string gameDir, byte[] queue)
         ("GamesByMalcs.Melvor2.Components.CraftingAction.CraftingRecipeCreatedEventArgs`1", "get_IsSuccess"),
     ];
 
-    /// <summary>What the queue uses of the game and the engine that this version doesn't have (empty: it fits).</summary>
-    internal IReadOnlyList<string> Missing(string data)
+    /// <summary>Every type of the game and the engine, with its methods and fields.</summary>
+    private static Dictionary<string, HashSet<string>> Members(string data)
     {
         var have = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
         foreach (string dll in new[] { GameAssembly, "GodotSharp" })
@@ -151,6 +169,13 @@ internal sealed class QueueInstaller(string gameDir, byte[] queue)
                 foreach (var f in t.GetFields()) members.Add(md.GetString(md.GetFieldDefinition(f).Name));
             }
         }
+        return have;
+    }
+
+    /// <summary>What the queue uses of the game and the engine that this version doesn't have (empty: it fits).</summary>
+    internal IReadOnlyList<string> Missing(string data)
+    {
+        var have = Members(data);
         var missing = new List<string>();
         using var minePe = new PEReader(new MemoryStream(queue));
         var mine = minePe.GetMetadataReader();

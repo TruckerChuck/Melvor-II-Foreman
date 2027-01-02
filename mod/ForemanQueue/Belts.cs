@@ -45,7 +45,7 @@ internal static class Belts
         bool On(object slot) => ReferenceEquals(Get(Get(slot, "Equipped"), "Item"), item);
         int have = bank.Inventory.GetQuantity(item);
         // The one there is can be on already, also in another slot of the same kind.
-        if (have <= 0 || (!tool.Stack && slots.Any(On))) return slots.Any(On);
+        if (have <= 0 || (!tool.Stack && slots.Any(On))) return tool.Stack || slots.Any(On); // Potions get used up: that's what they are for.
         if ((slots.FirstOrDefault(On) ?? slots.FirstOrDefault(s => Get(Get(s, "Slot"), "Id") as string == tool.Slot) ?? slots.FirstOrDefault(s => Get(s, "Equipped") is null) ?? slots.FirstOrDefault()) is not { } to) return false;
         var slot = Get(to, "Slot")!;
         int many = tool.Stack ? have : 1;

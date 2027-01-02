@@ -78,6 +78,7 @@ public sealed record PlanQuantityDto(ObjectRefDto Item, double Quantity);
 /// combat goal searched (enemy, loadout, XP per hour). Options: the calculator options that shape this step's rows (hunting:
 /// the trap of each trap type it uses, trapless, bait), with the goal's choices selected; null when the step has none.
 /// Task: the guild task its goal is for, and Left: what that still counted to when this was planned (a goal's own step only).
+/// Unlucky: how many hours longer than its own hours it takes when its drops come late, which 1 time in 10 is even more (0: luck hardly matters).
 /// </summary>
 public sealed record PlanStepDto(string GoalId, string Title, double Hours, double TotalHours, bool Reached, ObjectRefDto? Item,
     string? Skill, string? RowId, TrainSpotDto? Combat, ObjectRefDto? Enemy, double Kills, OptimizeCandidateDto? Loadout,
@@ -86,7 +87,7 @@ public sealed record PlanStepDto(string GoalId, string Title, double Hours, doub
     IReadOnlyList<PlanQuantityDto> FromBank, IReadOnlyList<string> Notes, IReadOnlyList<PlanStepDto> Children,
     IReadOnlyList<CalcOptionDto>? Options = null, IReadOnlyList<PlanQuantityDto>? Free = null, IReadOnlyList<PlanQuantityDto>? Currencies = null,
     double Wait = 0, string? Lane = null, double Quantity = 0, IReadOnlyDictionary<string, double>? Advances = null, PlanUnlockDto? Unlock = null,
-    string? Task = null, double? Left = null);
+    string? Task = null, double? Left = null, double Unlucky = 0);
 
 /// <summary>The level that opens a step that can't be done yet: of a skill (its calculator key; Now: the one you have), for Action (with its icon). The closest one when there are several ways.</summary>
 public sealed record PlanUnlockDto(string Skill, ObjectRefDto SkillRef, int Level, int Now, string Action, string? Icon);
@@ -599,7 +600,18 @@ internal sealed class PlannerView(Lookups lk, SaveWatcher? save, CalcView calc, 
                 .Select(n => $"{n} can kill you if you leave it running: its hits get past your auto-eat."), .. s.Notes],
         s.Children.Select(c => Step(c, rates, options)).ToList(), HuntingOptions(s, rates, options?.GetValueOrDefault("hunting")),
         Quantities(s.Free), Quantities(s.Currencies), s.Wait, s.Lane, s.Quantity, s.Advances.Count > 0 ? s.Advances : null,
-        s.Reached ? null : Unlock(s.Sources.Where(o => !o.Available && o.Skill is not null && o.Key.StartsWith("row:", StringComparison.Ordinal)).Select(o => (o.Skill!, o.Key[(o.Key.IndexOf('/') + 1)..]))));
+        s.Reached ? null : Unlock(s.Sources.Where(o => !o.Available && o.Skill is not null && o.Key.StartsWith("row:", StringComparison.Ordinal)).Select(o => (o.Skill!, o.Key[(o.Key.IndexOf('/') + 1)..]))), Unlucky: Unlucky(s));
+
+    /// <summary>What a step for an item can take on top of its average: a drop that is one in hundreds comes when it comes.</summary>
+    private double Unlucky(PlanStep s)
+    {
+        if (s.ItemId is not { } item || !s.Produced.TryGetValue(item, out double made) || made <= 0 || s.Hours <= 0) return 0;
+        double late = 1;
+        if (s.Enemy is { } foe) late = lk.Data.Get("Enemy", foe) is { } enemy && Melvor.Calc.DropOdds.Of(enemy, item) is { } odds ? odds.Unlucky(made, sure: Melvor.Calc.DropOdds.Mostly) : 1;
+        else if (s.Segments.Sum(x => x.Actions) is > 0 and var actions && made / actions is < 0.5 and var each) late = Melvor.Calc.DropOdds.Slow(made, 1 - each, Melvor.Calc.DropOdds.Mostly);
+        double more = s.Hours * (late - 1);
+        return late >= 1.05 && more >= 0.02 ? more : 0;
+    }
 
     /// <summary>The closest of these calculator rows that a level would open, and nothing but a level (or what the plan makes first, <see cref="MadeFirst"/>).</summary>
     private PlanUnlockDto? Unlock(IEnumerable<(string Skill, string Row)> rows)
