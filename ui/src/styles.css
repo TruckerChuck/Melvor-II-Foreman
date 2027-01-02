@@ -9695,3 +9695,5 @@ button.sync-badge:focus-visible,
   .plan-list .plan-goal-state { grid-column: 2; justify-items: start; text-align: left; }
   .plan-list .plan-limit { grid-column: 2; }
 }
+.plan-details > .plan-now { margin-bottom: 12px; }
+.plan-details > .planner-card { border: 0; padding: 4px 2px; }
