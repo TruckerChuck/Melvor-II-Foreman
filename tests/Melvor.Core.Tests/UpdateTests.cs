@@ -142,6 +142,16 @@ public class UpdateTests
         Assert.Null(c.Pending);
     }
 
+    // Published by hand, a release is out some minutes before its downloads are: it was offered, with a button that did nothing.
+    [Fact]
+    public async Task A_release_without_its_download_is_not_offered_yet()
+    {
+        var (c, _) = Checker("0.1.0", Release("v0.2.0", asset: UpdateChecker.LinuxAssetName));
+        var info = await c.CheckAsync(false);
+        Assert.False(info.Available);
+        Assert.Null(info.Error);
+    }
+
     [Fact]
     public async Task DownloadsOnlyFromThisRepo()
     {
