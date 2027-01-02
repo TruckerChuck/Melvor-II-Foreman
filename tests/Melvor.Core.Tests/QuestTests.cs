@@ -84,3 +84,38 @@ public class ConditionGroupTests
         Assert.Equal(false, s.AllMet(Group(wc2)));                // one condition on its own = that condition
     }
 }
+
+/// <summary>The Quests page, on a made-up quest: no one's game or save.</summary>
+public class QuestWordsTests
+{
+    // They read "Mining mine rock Stone Debris" and "Firemaking burn recipe Treant Remains": the game's own names for the kind of goal.
+    [Theory]
+    [InlineData("MiningMineRock", "Recipe", "Mine")]
+    [InlineData("WoodcuttingCutTree", "Recipe", "Cut")]
+    [InlineData("FiremakingBurnRecipe", "Recipe", "Burn")]
+    [InlineData("ArtisanCreateRecipe", "Recipe", "Make")]
+    [InlineData("ThievingPickpocketTarget", "Target", "Pickpocket")]
+    [InlineData("HuntingTrapAnimal", "Animal", "Catch")]
+    [InlineData("FarmingPlantRecipe", "Recipe", "Plant")]
+    [InlineData("AgilityCompleteCourse", "Course", "Complete")]
+    [InlineData("AstrologyObserveEvent", "Event", "Observe")]
+    [InlineData("CombatKillEnemy", "Enemy", "Kill")]
+    // A kind of goal that's new still says something.
+    [InlineData("SomethingNew", "Item", "Something new")]
+    public void A_quest_says_what_to_do_in_plain_words(string type, string key, string verb)
+    {
+        using var data = new GameData();
+        data.AddPackage(JsonSerializer.SerializeToUtf8Bytes(new
+        {
+            Namespace = "MelvorBase",
+            Objects = new Dictionary<string, object>
+            {
+                ["EntityConfig"] = new[] { new { Id = "Quests", Quests = new[] { new { Id = "MelvorBase:First" } } } },
+                ["Quest"] = new[] { new { Id = "First", DisplayName = "First", Steps = new[] { new { TasksInOrder = new[] { new { Goals = new[] { new { Type = "MelvorBase:" + type, Data = new Dictionary<string, object> { ["MaxProgress"] = 3, [key] = "MelvorBase:Thing" } } } } } } } } },
+            },
+        }));
+        var lk = new Melvor.Host.Lookups(data, ReverseIndex.Build(data));
+        var quest = Assert.Single(new Melvor.Host.QuestView(lk, null) { Unlocks = new Melvor.Host.Unlocks(lk, null) }.List());
+        Assert.Equal((verb, 3), (quest.Steps[0].Goals[0].Before, (int)quest.Steps[0].Goals[0].Quantity!));
+    }
+}

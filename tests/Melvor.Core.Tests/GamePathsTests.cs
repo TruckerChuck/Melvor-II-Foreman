@@ -178,6 +178,36 @@ public sealed class GamePathsTests : IDisposable
         await app.StopAsync();
     }
 
+    // The goals are kept by the address the window opens. Opened again right after closing it, or a second time, the app took any other free port, and the
+    // Planner was empty.
+    [Fact]
+    public async Task The_window_keeps_its_address_and_opens_once()
+    {
+        int port = FreePort();
+        using (var closing = new TcpListener(IPAddress.Loopback, port))
+        {
+            closing.Start();
+            // Just closed: it is waited for.
+            _ = Task.Run(async () => { await Task.Delay(600); closing.Stop(); });
+            Assert.Equal(port, AppStartup.AppPort(TimeSpan.FromSeconds(5), port));
+        }
+        using (var other = new TcpListener(IPAddress.Loopback, port))
+        {
+            // Another program's: the next one, and that again the next time.
+            other.Start();
+            int next = AppStartup.AppPort(TimeSpan.Zero, port);
+            Assert.InRange(next, port + 1, port + 3);
+            Assert.Equal(next, AppStartup.AppPort(TimeSpan.Zero, port));
+        }
+        Assert.False(AppStartup.IsOpen(port));
+        var paths = new GamePaths(new SettingsFile(Settings), () => null, Dir("saves"));
+        await using var app = ToolHost.Build(new ToolHostOptions { CacheRoot = Path.Combine(_dir, "cache"), Paths = paths, Port = port });
+        await app.StartAsync();
+        Assert.True(AppStartup.IsOpen(port));
+        await app.StopAsync();
+        Assert.False(AppStartup.IsOpen(port));
+    }
+
     private static int FreePort()
     {
         using var l = new TcpListener(IPAddress.Loopback, 0);

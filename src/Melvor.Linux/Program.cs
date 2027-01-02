@@ -44,7 +44,12 @@ internal static class Program
             () => GameLocator.FindGameDir(), GameLocator.DefaultUserDataSteamDir());
 
         bool relaunched = args.Contains(AppStartup.RestartFlag) || args.Contains(AppStartup.AfterUpdateFlag);
-        int port = AppStartup.AppPort(relaunched ? TimeSpan.FromSeconds(5) : TimeSpan.Zero);
+        if (!relaunched && AppStartup.IsOpen())
+        {
+            Console.Error.WriteLine(AppStartup.AlreadyOpen);
+            return 0;
+        }
+        int port = AppStartup.AppPort(AppStartup.PortWait);
         string appVersion = AppVersion.Of(typeof(Program).Assembly);
         var relaunchArgs = args.Where(a => a is "--portable" or BrowserFlag).ToList();
         PhotinoWindow? window = null;

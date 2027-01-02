@@ -173,10 +173,63 @@ public class GameQueueTests
             $$"""{ "planId": "p1", "title": "Smithing 30", "state": "running", "text": "", "at": 1, "count": 4, "share": 0.5, "written": "{{DateTime.UtcNow:O}}" }""");
         var now = new QueueView(null, null, folder).Get();
         Assert.True(now.Playing);
+        Assert.Null(now.Doing!.Times);
         Assert.Equal(("running", 1, 4, 0.5), (now.Doing!.State, now.Doing.At, now.Doing.Count, now.Doing.Share));
         // Nothing heard for a while: the game is closed.
         File.WriteAllText(Path.Combine(folder, "status.json"), """{ "planId": "p1", "state": "running", "written": "2026-01-01T00:00:00Z" }""");
         Assert.False(new QueueView(null, null, folder).Get().Playing);
+        Directory.Delete(folder, true);
+    }
+
+    [Fact]
+    public void Clearing_the_list_sends_one_with_nothing_in_it()
+    {
+        string folder = Temp();
+        var view = new QueueView(null, null, folder);
+        Assert.Null(view.Send(new QueueSendDto("x", [new QueueStepDto("smithing", "a", "A", "out", 0)])));
+        void Says(string id) => File.WriteAllText(Path.Combine(folder, "status.json"), $$"""{ {{id}} "state": "running", "written": "{{DateTime.UtcNow.AddSeconds(-60):O}}" }""");
+        using (var sent = JsonDocument.Parse(File.ReadAllText(Path.Combine(folder, "queue.json")))) Says($"\"planId\": \"{sent.RootElement.GetProperty("id").GetString()}\",");
+        Assert.NotNull(view.Get().Doing);
+        Assert.Null(view.Clear());
+        // The game is closed and still has it, so it only forgets it when it opens.
+        var now = view.Get();
+        Assert.Equal((true, null, null), (now.Clearing, now.Doing, now.List));
+        Assert.Empty(view.Left().Steps);
+        using (var sent = JsonDocument.Parse(File.ReadAllText(Path.Combine(folder, "queue.json")))) Assert.Equal(0, sent.RootElement.GetProperty("steps").GetArrayLength());
+        Says("");
+        Assert.False(view.Get().Clearing);
+        Directory.Delete(folder, true);
+    }
+
+    [Fact]
+    public void A_time_limit_waits_for_a_queue_that_keeps_to_it()
+    {
+        string folder = Temp();
+        Assert.Contains("time limit", new QueueView(null, null, folder).Send(new QueueSendDto("x", [new QueueStepDto("smithing", "a", "A", "out", 0, Group: "g", Limit: 5)])));
+        Assert.Empty(Directory.GetFiles(folder));
+        // Without one, what the list is made of still goes along, to know it again.
+        Assert.Null(new QueueView(null, null, folder).Send(new QueueSendDto("x", [new QueueStepDto("smithing", "a", "A", "out", 0, Group: "g", Tools: [new("Tool", "MelvorBase:Hammer")])])));
+        Assert.Equal("g", Assert.Single(new QueueView(null, null, folder).Get().List!.Steps).Group);
+        // No queue there that can put a tool on, so none is asked to.
+        Assert.DoesNotContain("Hammer", File.ReadAllText(Path.Combine(folder, "queue.json")));
+        Directory.Delete(folder, true);
+    }
+
+    // The first list ever sent, or one sent after the last was cleared: the Planner said nothing of it until the game was open.
+    [Fact]
+    public void A_list_waits_for_a_game_that_has_none()
+    {
+        string folder = Temp();
+        var view = new QueueView(null, null, folder);
+        Assert.Null(view.Get().Doing);
+        Assert.Null(view.Send(new QueueSendDto("Smithing 30", [new QueueStepDto("smithing", "a", "A", "out", 0)])));
+        Assert.False(view.Get().Doing!.Taken);
+        string idle(int seconds) => $$"""{ "state": "idle", "written": "{{DateTime.UtcNow.AddSeconds(seconds):O}}" }""";
+        File.WriteAllText(Path.Combine(folder, "status.json"), idle(-60));
+        Assert.False(view.Get().Doing!.Taken);
+        // The game has been open with it since, and it was cleared there.
+        File.WriteAllText(Path.Combine(folder, "status.json"), idle(5));
+        Assert.Null(view.Get().Doing);
         Directory.Delete(folder, true);
     }
 

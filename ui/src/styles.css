@@ -9662,3 +9662,38 @@ button.sync-badge:focus-visible,
 .game-now-list .is-short .game-now-mark { color: var(--warn, #e0a030); }
 .queue-sent { color: var(--good, #6fbf73); }
 .queue-error { color: var(--bad, #e06c5c); }
+.plan-list .plan-goal { grid-template-columns: 20px minmax(0, 1.6fr) minmax(0, 1fr) auto auto; }
+.plan-list-acts { display: flex; align-items: center; gap: 8px; margin-left: auto; }
+.plan-list-changed { margin: 0; color: var(--warn, #e0a030); }
+.plan-goal-body { display: grid; gap: 4px; justify-items: start; min-width: 0; }
+.plan-goal-body > .planner-tab-track { width: 100%; }
+.plan-goal-main.is-plain { cursor: default; }
+.plan-list .plan-goal-state { display: grid; justify-items: end; text-align: right; gap: 2px; }
+.plan-list .plan-goal.is-stuck .plan-goal-state { justify-items: start; text-align: left; }
+.plan-goal-time { color: var(--text); font-variant-numeric: tabular-nums; }
+.plan-list .plan-goal.is-now { background: color-mix(in srgb, var(--accent-strong) 8%, transparent); }
+.plan-list .plan-goal.is-done .plan-goal-name { color: var(--text-muted); font-weight: 500; }
+.plan-limit { display: inline-flex; align-items: center; gap: 5px; color: var(--text-faint); font-size: .92em; }
+.plan-limit .input { width: 52px; }
+.plan-limit.is-set { color: var(--text); }
+.plan-list-then { padding: 9px 0 0 32px; border-top: 1px solid var(--border); display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.plan-list-then .select { width: auto; max-width: 100%; }
+.plan-list-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; }
+.plan-list-foot .select { width: auto; }
+.plan-list-foot:empty { display: none; }
+.plan-saved { min-width: 320px; }
+.plan-saved .queue-row .input { flex: 1; min-width: 0; }
+.plan-report { border-left: 3px solid var(--accent-strong); }
+.plan-report p { margin: 0; }
+.plan-report-list { margin: 0; padding: 0; list-style: none; display: grid; gap: 5px; }
+.plan-report-list li { display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; gap: 8px; align-items: baseline; }
+.plan-report-list .is-short .game-now-mark { color: var(--warn, #e0a030); }
+.plan-report-items { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
+.plan-report-items span { display: inline-flex; align-items: center; gap: 5px; }
+@media (max-width: 900px) {
+  .plan-list .plan-goal { grid-template-columns: 20px minmax(0, 1fr) auto; }
+  .plan-list .plan-goal-state { grid-column: 2; justify-items: start; text-align: left; }
+  .plan-list .plan-limit { grid-column: 2; }
+}
+.plan-details > .plan-now { margin-bottom: 12px; }
+.plan-details > .planner-card { border: 0; padding: 4px 2px; }

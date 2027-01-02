@@ -21,13 +21,38 @@ export interface WhatsNew {
 }
 
 export const WHATS_NEW: WhatsNew = {
-  version: "1.10.2",
-  title: "Melvor II Foreman 1.10.2",
-  intro: "Run in game changes your gear for each fight.",
+  version: "1.11.0",
+  title: "Melvor II Foreman 1.11.0",
+  intro: "One list for everything, and a report in the morning.",
   sections: [
     {
+      heading: "New in 1.11.0",
+      items: [
+        "One list. Goals, Slayer, dungeons and money are in one place on the Planner's first page, in the order they're done. Change it there, send it from there, and see there how the game is getting on with it.",
+        "Your best tools and potions go on for every job by themselves, out of your bank. You can leave out the potions, or turn it off.",
+        "Since you were last here: what got done and when, levels, new items, and what was left out and why. One button sends what's left again.",
+        "Honest times for drops: the average, and how long it can take with bad luck. Give a line \"at most\" so many hours, and the game moves on when they're up.",
+        "Fill my night: say how many hours, and it adds the closest guild ranks and levels.",
+        "Save a list under a name and open it again with one press. Clear the game's list from here.",
+        "Sell or keep holds back what your goals need, and says which goal.",
+        "The tools and the time limit need the new queue in your game: close the game, press Start in game on your list, then Update the queue. Then send your list again.",
+      ],
+    },
+    {
+      heading: "Fixed in 1.10.3",
+      items: [
+        "A plan that ends with an item no longer goes on making more of it when it's done. One crossbow is one, and your bars stay yours. Only training a skill still goes on by itself, unless you pick something else under When it's done.",
+        "A fight for as many as food and ammo allow ends when they're gone. It went back to make more every time, so whatever came after it never started.",
+        "The queue in your game has an update. A list you clear there stays cleared, where it came back the next time you opened the game. A list for another character starts when you play that one. It comes with the same update.",
+        "Sell or keep no longer tells you to sell gear that is also a tool, or a piece of a set, because something else is better at only one of those.",
+        "Opening the app right after closing it, or a second time, showed an empty Planner. Your goals were still there, in the other window. Now it waits for the one that's closing, and says so when it's already open.",
+        "Planner: names with a number in them work in the search, like \"slow potion p2\" and \"2h sword\". The times it says you'll be done keep up while the page is open. Adding goals quickly can't leave it on \"Planning\" for good. And a goal's page counts all the food in your bank, where it said none was left for the next goal.",
+        "The app no longer closes by itself when the game is just writing your save.",
+        "Quests say what to do in plain words.",
+      ],
+    },
+    {
       heading: "Fixed in 1.10.2",
-      tone: "hotfix",
       items: [
         "When a goal ends with a fight, your character no longer stays in that fight once you have the drop. It goes on with what makes the most gold, unless you pick something else under When it's done. Send your list again: the one in your game still has the old choice.",
         "Arrows, runes and food are made for the whole fight. For the first of a drop that comes several at a time, like 1 to 3 Pumpkins, the Planner counted on half the kills it takes. And one rare drop often takes longer than its average, so there's more made for that too.",

@@ -27,7 +27,7 @@ namespace Godot { public class Texture2D; }
 namespace GamesByMalcs.Melvor2.Core
 {
     public class ValueChangedEventArgs<T> : EventArgs;
-    public static class Constants { public const string GameVersion = "test"; }
+    public static class Constants { public const string GameVersion = "test"; public const double TickInterval = 1000; }
 }
 
 namespace GamesByMalcs.Melvor2.Localization
@@ -173,6 +173,37 @@ namespace GamesByMalcs.Melvor2.Components.ItemEquipping
     }
 }
 
+// The toolbelt: these names aren't in the queue's DLL, which looks them up. They are the ones two other mods for this game use.
+namespace GamesByMalcs.Melvor2.Components.Toolbelt
+{
+    public class ToolbeltSlot : NamespacedObject { public string Fits { get; init; } = ""; public ConditionGroup UnlockRequirements { get; } = new(); }
+    public class ToolbeltItem(Item item) { public Item Item => item; }
+    public interface IActiveToolbeltSlot { ToolbeltSlot Slot { get; } ToolbeltItem? Equipped { get; } int Quantity { get; } }
+    public class ActiveToolbeltSlot(ToolbeltSlot slot) : IActiveToolbeltSlot { ToolbeltSlot IActiveToolbeltSlot.Slot => slot; public ToolbeltSlot Of => slot; public ToolbeltItem? Equipped { get; set; } public int Quantity { get; set; } }
+    public class ToolbeltComponent : GameComponent
+    {
+        public List<ActiveToolbeltSlot> All { get; } = [];
+        public Dictionary<Item, string> Kinds { get; } = [];
+        public List<IActiveToolbeltSlot> GetAvailableSlotsForItem(Item item) => [.. All.Where(s => s.Of.Fits == Kinds.GetValueOrDefault(item))];
+    }
+}
+namespace GamesByMalcs.Melvor2.Components.ToolbeltEquipping
+{
+    using GamesByMalcs.Melvor2.Components.Toolbelt;
+    public class ToolbeltEquippingComponent(ToolbeltComponent belt, TrackableInventory bank) : BaseEquippingComponent
+    {
+        public ToolbeltComponent Toolbelt => belt;
+        public void EquipItem(Item item, int n, ToolbeltSlot slot)
+        {
+            var s = belt.All.Single(x => x.Of == slot);
+            if (!slot.UnlockRequirements.AreMet) return;
+            if (s.Equipped is { } old && old.Item != item) { bank.Add(old.Item, s.Quantity); s.Quantity = 0; }
+            bank.Add(item, -n);
+            (s.Equipped, s.Quantity) = (new(item), s.Quantity + n);
+        }
+    }
+}
+
 namespace GamesByMalcs.Melvor2.Components.MagicSpells
 {
     public class MagicSpell : NamespacedObject;
@@ -253,9 +284,12 @@ namespace GamesByMalcs.Melvor2
         private List<ITickingEntity> TickingEntities { get; set; } = [];
         public DataRegistry<GameEntity> Entities { get; } = new();
         public DataManager Data { get; } = new();
-        public string CharacterName => "Test";
+        public string CharacterName { get; set; } = "Test";
+        public DateTime LoadedSaveTimestamp { get; set; } = DateTime.UtcNow;
         public ActiveActionManager ActionManager { get; }
         public Game() => ActionManager = new(() => Entities.GetAllObjects().SelectMany(e => e.Components.Values).OfType<ActionComponent>().Any(a => a.IsStarted));
         public void Tick() { foreach (var t in TickingEntities) t.Tick(); }
     }
 }
+
+namespace GamesByMalcs.Melvor2.Saves { public static class SaveManager { public static Guid ActiveSaveId { get; set; } } }

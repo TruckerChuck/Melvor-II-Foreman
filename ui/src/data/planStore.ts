@@ -629,6 +629,8 @@ export function duplicateTab(tab: string) {
 
 let jobId: string | undefined;
 let timer: number | undefined;
+/** Counts the plans asked for: an answer to an earlier one that comes in late is about goals that changed since. */
+let asked = 0;
 
 function stop() {
   if (timer !== undefined) window.clearTimeout(timer);
@@ -644,7 +646,11 @@ function poll(id: string, key: string, version: string, delay: number) {
       apply(s, key, version);
       if (!s.finished) poll(id, key, version, 250);
     } catch (e) {
-      if (jobId === id) set({ error: e instanceof Error ? e.message : "Lost the plan job" });
+      // It isn't running any more, as far as anyone can tell: no bar that never ends.
+      if (jobId === id) {
+        jobId = undefined;
+        set({ status: undefined, error: e instanceof Error ? e.message : "Lost the plan job" });
+      }
     }
   }, delay);
 }
@@ -702,7 +708,9 @@ export async function checkSave(version: string) {
 
 /** Works the plan out on the host (cancelling a run in progress). */
 export async function computePlan(version: string) {
+  const mine = ++asked;
   await ensureLists();
+  if (mine !== asked) return;
   const goals = activeGoals(state.goals, state.meta);
   const always = state.alwaysBestLoadout;
   const { whitelist, blacklist, overnight, fightSupplies, farming, mergeShared, loadout } = state;
@@ -718,15 +726,20 @@ export async function computePlan(version: string) {
   set({ error: undefined });
   try {
     const s = await api.planStart(goals, always, whitelist, blacklist, overnight, fightSupplies, farming, mergeShared, loadout);
+    if (mine !== asked) {
+      void api.planCancel(s.jobId).catch(() => undefined);
+      return;
+    }
     jobId = s.jobId;
     apply(s, key, version);
     if (!s.finished) poll(s.jobId, key, version, 60);
   } catch (e) {
-    set({ error: e instanceof Error ? e.message : "Failed" });
+    if (mine === asked) set({ status: undefined, error: e instanceof Error ? e.message : "Failed" });
   }
 }
 
 export function cancelPlan() {
+  asked++;
   stop();
   if (jobId) void api.planCancel(jobId).catch(() => undefined);
   jobId = undefined;

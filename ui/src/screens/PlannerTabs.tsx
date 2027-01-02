@@ -234,6 +234,35 @@ export function GoalDot({ color, size = 9 }: { color: string; size?: number }) {
   return <span className="planner-dot" style={{ background: color, width: size, height: size }} aria-hidden="true" />;
 }
 
+/** The goals marked done, to look at or take back. Nothing when there are none. */
+export function DoneGoals({ tabs, name }: { tabs: PlanTab[]; name: (t: PlanTab) => string }) {
+  const done = tabs.filter((t) => t.meta.done);
+  if (!done.length) return null;
+  return (
+    <Popover label={`Done (${done.length}) ▾`} className="btn btn--ghost btn--small" align="right" data-help="planner.done">
+      {(close) =>
+        done.map((t) => (
+          <div key={t.id} className="planner-pop-row">
+            <button
+              type="button"
+              className="planner-pop-item"
+              onClick={() => {
+                close();
+                selectTab(t.id);
+              }}
+            >
+              <GoalDot color={t.meta.color} /> {name(t)}
+            </button>
+            <button type="button" className="btn btn--ghost btn--small" title="Back into the plan" onClick={() => setGoalMeta(t.id, { done: false })}>
+              Undo
+            </button>
+          </div>
+        ))
+      }
+    </Popover>
+  );
+}
+
 /** Overview, one tab per goal (drag to reorder), "+ Goal", and the goals marked done. */
 export function GoalTabs({
   tabs,
@@ -249,7 +278,6 @@ export function GoalTabs({
   const { lookup } = useGameData();
   const [drag, setDrag] = useState<number | undefined>();
   const [over, setOver] = useState<number | undefined>();
-  const done = tabs.filter((t) => t.meta.done);
   const active = tabs.filter((t) => !t.meta.done);
 
   // Tabs that don't fit the strip go into "More ▾": widths are measured while a tab is shown and remembered.
@@ -298,7 +326,7 @@ export function GoalTabs({
         className={`planner-tab planner-tab--overview${tab === "overview" ? " is-active" : ""}`}
         onClick={() => selectTab("overview")}
       >
-        <span className="planner-tab-name">☰ To do</span>
+        <span className="planner-tab-name">☰ My list</span>
       </button>
       <div className="planner-tabs-strip" ref={strip}>
         {shown.map((t) => {
@@ -374,29 +402,7 @@ export function GoalTabs({
             }
           </Popover>
         ) : null}
-        {done.length ? (
-          <Popover label={`Done (${done.length}) ▾`} className="btn btn--ghost btn--small" align="right" data-help="planner.done">
-            {(close) =>
-              done.map((t) => (
-                <div key={t.id} className="planner-pop-row">
-                  <button
-                    type="button"
-                    className="planner-pop-item"
-                    onClick={() => {
-                      close();
-                      selectTab(t.id);
-                    }}
-                  >
-                    <GoalDot color={t.meta.color} /> {tabName(t, skills, lookup)}
-                  </button>
-                  <button type="button" className="btn btn--ghost btn--small" title="Back into the plan" onClick={() => setGoalMeta(t.id, { done: false })}>
-                    Undo
-                  </button>
-                </div>
-              ))
-            }
-          </Popover>
-        ) : null}
+        <DoneGoals tabs={tabs} name={(t) => tabName(t, skills, lookup)} />
       </div>
     </nav>
   );

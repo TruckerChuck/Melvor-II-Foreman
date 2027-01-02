@@ -63,9 +63,13 @@ public sealed class Runner
     /// <summary>How far the step at hand is, worked out on the tick: the window can't look in the bank while the other thread fills it.</summary>
     private double _share;
     private int _measured, _beats;
+    /// <summary>The game's time: now, or in the time away as far as it has got.</summary>
+    private DateTime _clock = DateTime.UtcNow;
+    /// <summary>How long a tick is, in milliseconds.</summary>
+    private double _tick = 1000.0 / 60;
 
     /// <summary>The step at hand in the game: its skill, what to do, and the item it is for. Food: what the skill eats, for the skills that can hurt.</summary>
-    private sealed record Live(ActionComponent Skill, SkillActions Actions, object Target, ExperienceComponent? Xp, Item? Item, FoodComponent? Food, Step Step, List<ActiveMasteryGuildTask> Tasks)
+    private sealed record Live(GameEntity Entity, ActionComponent Skill, SkillActions Actions, object Target, ExperienceComponent? Xp, Item? Item, FoodComponent? Food, Step Step, List<ActiveMasteryGuildTask> Tasks)
     {
         public bool HasFood => Food?.SelectedFood is { } food && Food.Inventory.GetQuantity(food.Item) > 0;
         public bool On => Skill.IsStarted && Actions.IsOn(Target);
@@ -94,6 +98,8 @@ public sealed class Runner
             // A new list, not a change to the old one: the game may be going through it right now.
             field.SetValue(game, new List<ITickingEntity>(ticking) { new Ticker(this) });
             _game = game;
+            _clock = game.LoadedSaveTimestamp.ToUniversalTime();
+            if (typeof(Game).Assembly.GetType("GamesByMalcs.Melvor2.Core.Constants")?.GetField("TickInterval", BindingFlags.Static | BindingFlags.Public)?.GetValue(null) is IConvertible ms && ms.ToDouble(null) is >= 1 and <= 1000 and var tick) _tick = tick;
             Listen(true);
             Say("idle", "");
         }
@@ -123,7 +129,7 @@ public sealed class Runner
             _live = _after = null;
             _share = 0;
             _plan = plan;
-            _now = from?.Copy() ?? new Progress { PlanId = plan.Id };
+            _now = from?.Copy() ?? new Progress { PlanId = plan.Id, Began = _clock };
             if (_now.At > plan.Steps.Count || _now.Jobs.Any(j => j.Step < 0 || j.Step >= plan.Steps.Count)) _now = new Progress { PlanId = plan.Id };
             if (from is null && plan.Start) Go();
             else if (_now.Running) { _fresh = true; _live = Find(plan.Steps.ElementAtOrDefault(_now.Jobs.LastOrDefault()?.Step ?? _now.At)); Say("running", ""); }
@@ -140,7 +146,7 @@ public sealed class Runner
         lock (_lock)
         {
             if (_plan is null || _game is null || _plan.Steps.Count == 0) return;
-            if (_now.At >= _plan.Steps.Count) _now = new Progress { PlanId = _plan.Id };
+            if (_now.At >= _plan.Steps.Count) _now = new Progress { PlanId = _plan.Id, Began = _clock };
             _now.Running = _fresh = true;
             _now.Died = false;
             _after = null;
@@ -192,7 +198,7 @@ public sealed class Runner
     {
         lock (_lock)
         {
-            return new Status { Character = _game?.CharacterName, PlanId = _plan?.Id, Title = _plan?.Title ?? "", State = _state, Text = _text, At = _now.At, Count = _plan?.Steps.Count(s => !s.Then) ?? 0, Then = _plan?.Steps.ElementAtOrDefault(_now.At) is { Then: true } then ? then.Name : null, Ended = [.. _now.Ended], Share = _share };
+            return new Status { Character = _game?.CharacterName, PlanId = _plan?.Id, Title = _plan?.Title ?? "", State = _state, Text = _text, At = _now.At, Count = _plan?.Steps.Count(s => !s.Then) ?? 0, Then = _plan?.Steps.ElementAtOrDefault(_now.At) is { Then: true } then ? then.Name : null, Ended = [.. _now.Ended], Began = _now.Began, Times = [.. _now.Times], Notes = [.. _now.Notes], Share = _share };
         }
     }
 
@@ -202,6 +208,7 @@ public sealed class Runner
     {
         lock (_lock)
         {
+            _clock = Away ? _clock.AddMilliseconds(_tick) : DateTime.UtcNow;
             if (_stop is { } stop)
             {
                 _stop = null;
@@ -224,6 +231,8 @@ public sealed class Runner
     {
         if (!_now.Running && _after is not null) After();
         if (!_now.Running || _plan is null || _game is null) return;
+        _now.Spent += _tick;
+        if (TimeUp()) { MoveOn(); Begin(); return; }
         if (!_fresh && _now.Jobs.LastOrDefault() is { Begun: true } job)
         {
             if ((_live ??= Find(_plan.Steps[job.Step])) is not { } live) End("isn't in this game version");
@@ -276,13 +285,34 @@ public sealed class Runner
     /// <summary>What comes after the job at hand.</summary>
     private Step? Next() => _plan?.Steps.ElementAtOrDefault(_now.Jobs.Count > 1 ? _now.Jobs[^2].Step : _now.At + 1);
 
+    /// <summary>The line at hand has had all the hours it gets. Not when what it is doing is there just now: that counts.</summary>
+    private bool TimeUp() => _plan!.Steps.ElementAtOrDefault(_now.At) is { Limit: > 0, Then: false, Group: { } group } step && group == _now.Group && _now.Spent >= step.Limit * 3_600_000
+        && !(_now.Jobs is [{ Begun: true } job] && _live is { } live && Reached(job, live));
+
+    /// <summary>Leaves the rest of that line for what it is: one drop that won't come doesn't take the whole night.</summary>
+    private void MoveOn()
+    {
+        var line = _plan!.Steps[_now.At];
+        if (_live is { Skill.IsStarted: true } live) live.Skill.TryStop(true);
+        _fresh = false;
+        _now.Jobs.Clear();
+        while (_plan.Steps.ElementAtOrDefault(_now.At) is { Then: false } step && step.Group == line.Group)
+            End(FormattableString.Invariant($"moved on after {line.Limit:0.#} h"));
+    }
+
     /// <summary>Starts the first thing from here on that can be.</summary>
     private void Begin()
     {
         // Every turn starts something, ends a step or goes back for materials, and going back takes progress each time: this is only a guard.
         for (int guard = 0; guard < 2000 && _plan is not null && _now.At < _plan.Steps.Count; guard++)
         {
-            if (_now.Jobs.Count == 0) _now.Jobs.Add(new Job { Step = _now.At });
+            if (_now.Jobs.Count == 0)
+            {
+                string? group = _plan.Steps[_now.At].Group;
+                if (group is null || group != _now.Group) (_now.Group, _now.Spent) = (group, 0);
+                else if (TimeUp()) { MoveOn(); continue; }
+                _now.Jobs.Add(new Job { Step = _now.At });
+            }
             var job = _now.Jobs[^1];
             _live = Find(_plan.Steps[job.Step]);
             if (_live is not { } live) { End("isn't in this game version"); continue; }
@@ -297,6 +327,7 @@ public sealed class Runner
             if (live.Actions is Fights) Fights.Take((Fights.Target)live.Target, live.Step);
             if (live.Actions is Fights dresser && Dress(dresser, (Fights.Target)live.Target, live.Step, first) is { } naked) { End(naked); continue; }
             if (live.Actions is Fights fights && fights.Danger((Fights.Target)live.Target, live.Step, _plan) is { } why) { Out(job, live, why, fights.Gone); continue; }
+            if (live.Actions is not Fights && Belts.Put(live.Entity, live.Skill, live.Step.Tools, _game!.Data.GetDataRegistryOutput<Item>()) is { } note) Note($"{live.Step.Name}: {note}");
             if (live.Short is { } gone) { if (live.On) live.Skill.TryStop(true); RanOut(job, live, gone); continue; }
             if (!live.Ready)
             {
@@ -355,6 +386,8 @@ public sealed class Runner
         if (gone is { Length: > 0 }) needs = needs.Where(n => _plan.Steps[n].Item == gone).ToList();
         // A task that is only halfway is something done too.
         double did = job.Actions + (live.Actions is Fights f ? f.Part((Fights.Target)live.Target) : 0);
+        // "Until it runs out" is done when it has: with more made each time it would never be. Nothing done at all is said, though.
+        if (step.Stop == "out") { End(did > 0 ? null : why); return; }
         if (needs.Count == 0 || did <= job.Stuck || _now.Jobs.Count > 8)
         {
             bool nothing = live.Have <= job.Had;
@@ -379,10 +412,16 @@ public sealed class Runner
         if (_now.Jobs.Count == 0)
         {
             _now.Ended.Add(why);
+            _now.Times.Add(_clock);
             _now.At++;
         }
         if (why is not null) Log.Write($"{_plan?.Steps.ElementAtOrDefault(step)?.Name}: {why}");
         Version++;
+    }
+
+    private void Note(string text)
+    {
+        if (_now.Notes.Count < 20 && !_now.Notes.Contains(text)) _now.Notes.Add(text);
     }
 
     private void Finish()
@@ -585,7 +624,7 @@ public sealed class Runner
                 Item? item = null;
                 if (step.Item is { } id && !_game.Data.GetDataRegistryOutput<Item>().TryGetObjectById(id, out item)) return null;
                 var trains = step.Trains is { } t && _game.Entities.TryGetObjectById(t, out var trained) ? trained : entity;
-                return new Live(skill, actions, target, (trains as ILeveledEntity<ExperienceComponent>)?.Experience, item, entity.Components.Values.OfType<FoodComponent>().FirstOrDefault(), step, Guild(step));
+                return new Live(entity, skill, actions, target, (trains as ILeveledEntity<ExperienceComponent>)?.Experience, item, entity.Components.Values.OfType<FoodComponent>().FirstOrDefault(), step, Guild(step));
             }
         return null;
     }

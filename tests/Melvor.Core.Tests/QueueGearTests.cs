@@ -119,6 +119,17 @@ public class QueueGearTests
         return game.Plans.Status(id)?.Result ?? throw new InvalidOperationException(game.Plans.Status(id)?.Error);
     }
 
+    // A goal's page said "0 Fish left" for the next goal with a bank full of them: it only knew the bank of what the steps are about, not of what they eat.
+    [Fact]
+    public void A_plan_knows_what_it_began_with_of_all_it_uses()
+    {
+        using var game = new MadeUpGame(MadeUpGame.With(new() { ["Bow"] = 1, ["Arrow"] = 20, ["Log"] = 500 }, worn: new() { ["Weapon"] = ("Bow", 1), ["Ammo"] = ("Arrow", 300) }, fish: 700));
+        var fight = Plan(game, "Gel");
+        Assert.Equal(700, fight.Stock!["MelvorBase:Fish"]);
+        // The arrows you wear count: the plan shoots those first.
+        Assert.Equal(320, fight.Stock["MelvorBase:Arrow"]);
+    }
+
     // A bow without arrows kills nothing, and the Planner took that for all you could do: what only monsters drop was out of reach.
     [Fact]
     public void The_planner_gets_a_drop_with_gear_from_the_bank_when_what_you_wear_kills_nothing()

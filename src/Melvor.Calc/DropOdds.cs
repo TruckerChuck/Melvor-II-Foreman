@@ -77,16 +77,18 @@ public sealed record DropOdds(IReadOnlyList<DropRoll> Rolls)
     /// How many times longer than the average it takes when it goes badly: 19 times in 20 it's done by then. 3 for one rare drop, hardly more than 1
     /// for hundreds of them, or for what every kill gives.
     /// </summary>
-    public double Unlucky(double amount, double perKill = 0)
-    {
-        double misses = 1 - Chance, drops = Kills(amount, perKill) * Chance;
-        return misses <= 1e-9 || drops <= 0 ? 1 : Late(drops / misses);
-    }
+    public double Unlucky(double amount, double perKill = 0, double sure = Sure) => Slow(Kills(amount, perKill) * Chance, 1 - Chance, sure);
+
+    /// <summary>The same for anything that takes so many drops, each with so much of a chance to miss.</summary>
+    public static double Slow(double drops, double misses, double sure) => misses <= 1e-9 || drops <= 0 ? 1 : Late(drops / misses, sure);
+
+    /// <summary>How sure: over by then 19 times in 20 (<see cref="Sure"/>), or 9 in 10 (<see cref="Mostly"/>).</summary>
+    public const double Sure = 1.645, Mostly = 1.2816;
 
     /// <summary>The time until the n-th of something that comes at random, against its average (Wilson and Hilferty's rule for a gamma distribution).</summary>
-    internal static double Late(double n)
+    internal static double Late(double n, double sure)
     {
         double a = 1 / (9 * Math.Max(1, n));
-        return Math.Max(1, Math.Pow(1 - a + 1.645 * Math.Sqrt(a), 3));
+        return Math.Max(1, Math.Pow(1 - a + sure * Math.Sqrt(a), 3));
     }
 }

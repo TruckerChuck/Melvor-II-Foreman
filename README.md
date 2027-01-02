@@ -27,12 +27,13 @@ game's own formulas (ported from the game code).
 - **Sell or keep**: your bank, sorted into what you're done with and what you still need for quests, guild tasks, upgrades and things
   you never made.
 - **What you still have to find**: every monster's drops and dungeon's reward marked with what you've already had.
-- **A Planner that says what to do now**: type a goal ("herblore 45", "adamant crossbow"), and it lists the steps in order, ticks them
-  off as you play, and tells you which level a locked goal needs.
+- **A Planner that is one list**: type a goal ("herblore 45", "adamant crossbow"), put Slayer tasks, dungeon runs or something for money in between,
+  and it works out the steps, follows along as you play, and tells you which level a locked goal needs. It fills a night with the closest guild ranks
+  and levels, says how long a drop can take with bad luck, keeps lists under a name, and reports in the morning what got done.
 - **What next**: your next goals, quickest first. Gear to put on, levels that open something better (click one for the fastest
   way there), the closest guild ranks with their quickest tasks, and shop upgrades that pay off.
-- **Run in game**: a goal's steps, or your whole plan with Slayer tasks and dungeon runs in between, sent to the game, which does them one after another by itself, also while it's
-  closed, and goes on with what makes the most gold when it's done. It puts on the best safe set from your bank for each fight, and makes the food, arrows and runes that would run out first. Each Slayer task gets its own set too, and a fight that runs out of food, arrows or runes all the same goes back to make more (with the newest queue in the game: an older one leaves that fight out). Fights that could kill you aren't sent. It needs a small queue in the game ([mod/ForemanQueue](mod/ForemanQueue/README.md)): one click adds it, one click takes it out, and no game file is changed. Not made
+- **Run in game**: that list, sent to the game, which does it from the top down by itself, also while it's
+  closed, and goes on with what makes the most gold when it's done. It puts on your best tools and potions for every job and the best safe set from your bank for each fight, moves on when a line has had the hours you gave it, and makes the food, arrows and runes that would run out first. Each Slayer task gets its own set too, and a fight that runs out of food, arrows or runes all the same goes back to make more (with the newest queue in the game: an older one leaves that fight out). Fights that could kill you aren't sent. It needs a small queue in the game ([mod/ForemanQueue](mod/ForemanQueue/README.md)): one click adds it, one click takes it out, and no game file is changed. Not made
   or approved by the Melvor team.
 - **Fastest way to a level**, on top of every calculator: what to do from which level, what to get for it first and how long it takes.
 - **While you're away** (on Live & Stats): what your character will have done when you're back, and what to leave running.

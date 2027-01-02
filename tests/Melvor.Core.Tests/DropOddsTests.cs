@@ -65,6 +65,15 @@ public class DropOddsTests
     }
 
     [Fact]
+    public void One_time_in_ten_it_takes_more_than_twice_the_average()
+    {
+        // One thing that comes at random: e^-2.3 is a tenth.
+        Assert.Equal(Math.Log(10), Odds(0.001, 1, 1).Unlucky(1, sure: DropOdds.Mostly), 0.05);
+        Assert.Equal(1.42, DropOdds.Slow(10, 1, DropOdds.Mostly), 0.01);
+        Assert.Equal(1, DropOdds.Slow(10, 0, DropOdds.Mostly));
+    }
+
+    [Fact]
     public void A_monsters_drops_are_read_from_its_tables()
     {
         using var game = new MadeUpGame(MadeUpGame.With());

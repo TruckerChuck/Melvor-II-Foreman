@@ -22,6 +22,27 @@ public class UpdateTests
         Assert.Equal(new AppVersion(major, minor, patch, pre), AppVersion.Parse(tag));
     }
 
+    // 1.10.2 went out as V1.10.2 first: the release was there, and nothing was ever built for it.
+    [Theory]
+    [InlineData("v1.10.3", true)]
+    [InlineData("V1.10.3", true)]
+    [InlineData("1.10.3", true)]
+    [InlineData("old", false)]
+    public void A_release_is_built_for_a_tag_however_its_v_is_written(string tag, bool built)
+    {
+        var root = new DirectoryInfo(AppContext.BaseDirectory);
+        while (root is not null && !File.Exists(Path.Combine(root.FullName, "Melvor.slnx"))) root = root.Parent;
+        Assert.NotNull(root);
+        string on = File.ReadLines(Path.Combine(root.FullName, ".github", "workflows", "release.yml")).Single(l => l.TrimStart().StartsWith("tags:"));
+        var patterns = System.Text.RegularExpressions.Regex.Matches(on, "\"([^\"]+)\"").Select(m => "^" + m.Groups[1].Value.Replace(".", "\\.").Replace("*", "[^/]*") + "$").ToList();
+        Assert.Equal(built, patterns.Any(p => System.Text.RegularExpressions.Regex.IsMatch(tag, p)));
+        if (!built) return;
+        // And the version stamped on it is a number: the build refuses "V1.10.3".
+        string strip = System.Text.RegularExpressions.Regex.Match(File.ReadAllText(Path.Combine(root.FullName, "tools", "publish.sh")), @"\$\{MELVOR_VERSION#([^}]+)\}").Groups[1].Value;
+        Assert.Equal("1.10.3", System.Text.RegularExpressions.Regex.Replace(tag, "^" + strip, ""));
+        Assert.Equal(new AppVersion(1, 10, 3, null), AppVersion.Parse(tag));
+    }
+
     [Theory]
     [InlineData("")]
     [InlineData("latest")]
@@ -119,6 +140,16 @@ public class UpdateTests
         Assert.True(info.Available);
         Assert.False(info.CanAutoUpdate);
         Assert.Null(c.Pending);
+    }
+
+    // Published by hand, a release is out some minutes before its downloads are: it was offered, with a button that did nothing.
+    [Fact]
+    public async Task A_release_without_its_download_is_not_offered_yet()
+    {
+        var (c, _) = Checker("0.1.0", Release("v0.2.0", asset: UpdateChecker.LinuxAssetName));
+        var info = await c.CheckAsync(false);
+        Assert.False(info.Available);
+        Assert.Null(info.Error);
     }
 
     [Fact]

@@ -7,9 +7,7 @@ import { IconPicker, itemChoice } from "../components/IconPicker";
 import { enemyPickerOptions } from "../components/combat/enemyOptions";
 import { ItemIcon } from "../components/ItemIcon";
 import { ObjectRefChip } from "../components/ObjectRefChip";
-import { InGameNow } from "../components/InGameNow";
 import { RunInGame } from "../components/RunInGame";
-import { RunPlanInGame } from "../components/RunPlanInGame";
 import { JobProgress } from "../components/combat/JobProgress";
 import { useGameData } from "../data/GameDataContext";
 import { useNavigation } from "../data/Navigation";
@@ -43,7 +41,8 @@ import { formatHours, formatNumber } from "../lib/format";
 import { rankItems } from "../lib/rankItems";
 import { ProgressBar, Quantities } from "./PlannerCommon";
 import { goalTitle, LiveContext, n, pathIndex, planHours, stepFraction, stepIsNow, tabName, tabStats, trackNodes, type LiveInfo, type TabStats } from "./plannerLogic";
-import { GoalSearch, PlanIdeas, PlannerFront, stopOf, StopNote } from "./PlannerFront";
+import { GoalSearch, PlannerFront } from "./PlannerFront";
+import { StopNote, stopOf } from "./StopNote";
 import { PlannerOverview } from "./PlannerOverview";
 import { indexTab, tabRoots } from "./plannerFlat";
 import { GoalSide, GoalSteps, PlanLedger, PlannerViewToggle, type OtherGoal } from "./PlannerSteps";
@@ -127,6 +126,8 @@ export function PlannerScreen({
   const goals = activeGoals(plan.goals, plan.meta);
   const key = planKey(goals, plan.alwaysBestLoadout, plan.whitelist, plan.blacklist, plan.overnight, plan.fightSupplies, plan.farming, plan.mergeShared, plan.loadout);
   const [confirmBest, setConfirmBest] = useState(false);
+  /** The goals whose plan you cancelled. */
+  const [cancelled, setCancelled] = useState<string>();
   const [listsOpen, setListsOpen] = useState(false);
   const [farmOpen, setFarmOpen] = useState(false);
   useEffect(() => {
@@ -185,7 +186,7 @@ export function PlannerScreen({
             needs (up to 4 enemies per item). Each search takes several seconds, so this can slow the Planner down significantly — the
             first time, and again whenever your combat levels or gear change.
           </p>
-          <p className="sim-hint">Without it, fights use your current gear, and “Find best loadout” searches only the enemies you pick.</p>
+          <p className="sim-hint">Without it, a fight uses what you wear when that wins it, and “Find best loadout” searches only the enemies you pick.</p>
         </ConfirmDialog>
       ) : null}
       {listsOpen ? <ListsDialog onClose={() => setListsOpen(false)} /> : null}
@@ -198,7 +199,6 @@ export function PlannerScreen({
           </p>
         </div>
         <div className="planner-header-actions">
-          <RunPlanInGame tabs={tabs} steps={steps} name={(t) => tabName(t, skills.value ?? [], lookup)} stale={stale} />
           <PlanOptions onBest={() => setConfirmBest(true)} onLists={() => setListsOpen(true)} onFarming={() => setFarmOpen(true)} />
           <AddGoalMenu skills={skills.value ?? []} label="More kinds of goals ▾" className="btn" data-help="planner.add" />
         </div>
@@ -206,7 +206,7 @@ export function PlannerScreen({
       <div className="plan-search-wrap">
         <GoalSearch skills={skills.value ?? []} />
       </div>
-      {tabs.length ? <GoalTabs tabs={tabs} stats={stats} skills={skills.value ?? []} /> : null}
+      {current ? <GoalTabs tabs={tabs} stats={stats} skills={skills.value ?? []} /> : null}
       <div className="planner-scroll" key={plan.tab}>
         {drift.length && !running ? (
           <div className="planner-savechanged" data-help="planner.refresh">
@@ -226,41 +226,39 @@ export function PlannerScreen({
                   : plan.status!.phase === "optimizing"
                     ? `Finding the best loadout… ${plan.status!.done} / ${plan.status!.total}`
                     : `Planning… ${plan.status!.done} / ${plan.status!.total} goals`}{" "}
-              <button type="button" className="btn btn--ghost btn--small" onClick={() => cancelPlan()}>
+              <button type="button" className="btn btn--ghost btn--small" onClick={() => (setCancelled(key), cancelPlan())}>
                 Cancel
               </button>
             </JobProgress>
           </div>
         ) : null}
         {plan.error ? <p className="planner-error">{plan.error}</p> : null}
-        {current ? null : <InGameNow />}
-        {tabs.length === 0 ? (
-          <div className="planner-start">
-            <p className="plan-start-text">
-              No goals yet. Type one above, like a level you want, an item to make or a monster to farm. “+ Plan” on the other pages adds one too.
-            </p>
-            <PlanIdeas />
+        {stale && !running && tabs.length > 0 && (plan.error || cancelled === key) ? (
+          <div className="planner-savechanged" data-help="planner.recompute">
+            These goals aren't worked out yet.
+            <button type="button" className="btn btn--ghost btn--small" onClick={() => void computePlan(version)}>
+              Work it out
+            </button>
           </div>
-        ) : (
-          <LiveContext.Provider value={shownLive}>
-            {current ? (
-              <GoalTabView
-                key={current.id}
-                tab={current}
-                tabs={tabs}
-                stats={stats.get(current.id)}
-                steps={steps}
-                result={stale ? undefined : plan.result}
-                skills={skills.value ?? []}
-                onOpenCalc={onOpenCalc}
-              />
-            ) : (
-              <PlannerFront tabs={tabs} stats={stats} skills={skills.value ?? []} steps={steps} live={shownLive} stale={stale}>
-                <PlannerOverview tabs={tabs} stats={stats} skills={skills.value ?? []} result={plan.result} />
-              </PlannerFront>
-            )}
-          </LiveContext.Provider>
-        )}
+        ) : null}
+        <LiveContext.Provider value={shownLive}>
+          {current ? (
+            <GoalTabView
+              key={current.id}
+              tab={current}
+              tabs={tabs}
+              stats={stats.get(current.id)}
+              steps={steps}
+              result={stale ? undefined : plan.result}
+              skills={skills.value ?? []}
+              onOpenCalc={onOpenCalc}
+            />
+          ) : (
+            <PlannerFront tabs={tabs} stats={stats} skills={skills.value ?? []} steps={steps} live={shownLive} stale={stale}>
+              <PlannerOverview tabs={tabs} stats={stats} skills={skills.value ?? []} result={plan.result} />
+            </PlannerFront>
+          )}
+        </LiveContext.Provider>
       </div>
     </div>
   );
@@ -331,7 +329,7 @@ function GoalTabView({
   const others: OtherGoal[] = active.filter((t) => t !== tab).map((t) => ({ tab: t, name: tabName(t, skills, lookup), index: indexes.get(t.id)! }));
   const nextTab = index >= 0 ? active[index + 1] : undefined;
   const next = nextTab ? others.find((o) => o.tab === nextTab) : undefined;
-  const left = useMemo(() => leftAfter(tabs, steps, result?.startBank ?? {}), [tabs, steps, result]);
+  const left = useMemo(() => leftAfter(tabs, steps, result?.stock ?? result?.startBank ?? {}), [tabs, steps, result]);
   const roots = done ? [] : tabRoots(tab, steps);
   const stop = stopOf(roots);
   const mine = indexes.get(tab.id)!;
@@ -430,7 +428,7 @@ function GoalTabView({
 
       {done ? null : view === "materials" ? (
         roots.length ? (
-          <PlanLedger steps={roots} startBank={result?.startBank} />
+          <PlanLedger steps={roots} startBank={result?.stock ?? result?.startBank} />
         ) : (
           <p className="planner-hint">Nothing to list yet.</p>
         )

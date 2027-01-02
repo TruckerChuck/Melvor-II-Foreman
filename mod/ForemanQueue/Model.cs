@@ -52,6 +52,12 @@ public sealed class Step
     public bool Bait { get; set; }
     /// <summary>For Hunting: the trap to use (null: trapless wherever it's unlocked, else the one you picked).</summary>
     public string? Trap { get; set; }
+    /// <summary>The line of Foreman's list it belongs to. Steps of one line follow each other.</summary>
+    public string? Group { get; set; }
+    /// <summary>So many hours for all steps of its line together, and then on with the next line (0: as long as it takes).</summary>
+    public double Limit { get; set; }
+    /// <summary>For a skill: what to put on its toolbelt first.</summary>
+    public List<Worn> Tools { get; set; } = [];
 }
 
 /// <summary>Stack: something that is used up, like arrows.</summary>
@@ -113,9 +119,22 @@ public sealed class Progress
     public List<Job> Jobs { get; set; } = [];
     /// <summary>How each step before At ended (null: reached; else why not).</summary>
     public List<string?> Ended { get; set; } = [];
+    /// <summary>When each of them ended, by the game's time: in the time away, that is when it would have been.</summary>
+    public List<DateTime> Times { get; set; } = [];
+    public DateTime? Began { get; set; }
+    /// <summary>The line of the list it is on, and the time that took so far, in milliseconds.</summary>
+    public string? Group { get; set; }
+    public double Spent { get; set; }
+    /// <summary>What didn't go the way the list says, but didn't stop anything either.</summary>
+    public List<string> Notes { get; set; } = [];
     /// <summary>The save this belongs to.</summary>
     public DateTime Saved { get; set; }
-    public Progress Copy() => new() { PlanId = PlanId, Running = Running, At = At, Died = Died, Dressed = Dressed, Baited = Baited, Jobs = [.. Jobs.Select(j => j.Copy())], Ended = [.. Ended], Saved = Saved };
+    public Progress Copy()
+    {
+        var copy = (Progress)MemberwiseClone();
+        (copy.Jobs, copy.Ended, copy.Times, copy.Notes) = ([.. Jobs.Select(j => j.Copy())], [.. Ended], [.. Times], [.. Notes]);
+        return copy;
+    }
 }
 
 /// <summary>A step being done, wholly or (Part) a little more of it for a later one.</summary>
@@ -158,6 +177,10 @@ public sealed class Status
     /// <summary>0 to 1: the current step.</summary>
     public double Share { get; set; }
     public List<string?> Ended { get; set; } = [];
+    /// <summary>When the list began, when each of those steps ended, and what didn't go as the list says.</summary>
+    public DateTime? Began { get; set; }
+    public List<DateTime> Times { get; set; } = [];
+    public List<string> Notes { get; set; } = [];
     public DateTime Written { get; set; }
 }
 

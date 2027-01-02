@@ -122,10 +122,13 @@ public sealed class UpdateChecker
         bool newer = latest.CompareTo(_currentVersion) > 0;
 
         UpdatePlan? plan = null;
+        // A release is there minutes before its downloads are built: nothing to get yet.
+        bool there = false;
         if (newer && r.TryGetProperty("assets", out var assets) && assets.ValueKind == JsonValueKind.Array)
             foreach (var a in assets.EnumerateArray())
             {
                 if (Str(a, "name") != _asset) continue;
+                there = true;
                 string? download = Str(a, "browser_download_url");
                 string? digest = Str(a, "digest");
                 long size = a.TryGetProperty("size", out var s) && s.TryGetInt64(out long n) ? n : 0;
@@ -136,7 +139,7 @@ public sealed class UpdateChecker
                     plan = new UpdatePlan(latest.ToString(), download, digest["sha256:".Length..].ToLowerInvariant(), size);
                 break;
             }
-        return (Info(latest.ToString(), newer, notes, url, published, _canInstall && plan is not null, null), plan);
+        return (Info(latest.ToString(), newer && there, notes, url, published, _canInstall && plan is not null, null), plan);
     }
 
     private UpdateInfoDto Info(string? latest, bool available, string? notes, string? url, string? published, bool canAuto, string? error) =>

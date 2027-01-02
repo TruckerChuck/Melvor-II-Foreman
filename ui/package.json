@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc -b && node scripts/check-help.mjs && node scripts/check-cat.mjs && node scripts/check-queue.mjs && vite build",
+    "build": "tsc -b && node scripts/check-help.mjs && node scripts/check-cat.mjs && node scripts/check-queue.mjs && node scripts/check-plan.mjs && vite build",
     "lint": "eslint .",
     "typecheck": "tsc -b",
     "preview": "vite preview"

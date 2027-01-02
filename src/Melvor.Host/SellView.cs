@@ -14,7 +14,15 @@ namespace Melvor.Host;
 /// </summary>
 public sealed record SellItemDto(ObjectRefDto Item, double Quantity, double Owned, double Gold, string Why, string? Note, double? BackHours, double? GoldHours);
 
-/// <summary>What something is still needed for: Kind is quest, make, build, guild or use; Quantity: how many of it (null: no set number).</summary>
+/// <summary>What a goal of the Planner takes from the bank (Guild: a guild task or rank, which is counted for the guild too).</summary>
+public sealed record SellGoalDto(string Name, IReadOnlyList<SellGoalItemDto> Items, bool Guild = false);
+
+public sealed record SellGoalItemDto(string Item, double Quantity);
+
+/// <summary>POST /api/sell: the Planner's goals live in its page, so the page says what they take.</summary>
+public sealed record SellRequestDto(IReadOnlyList<SellGoalDto>? Goals);
+
+/// <summary>What something is still needed for: Kind is goal, quest, make, build, guild or use; Quantity: how many of it (null: no set number).</summary>
 public sealed record KeepReasonDto(string Kind, string Text, double? Quantity);
 
 /// <summary>Something to hold on to: how many, what they'd sell for, and what for.</summary>
@@ -33,17 +41,19 @@ public sealed record LaterItemDto(ObjectRefDto Item, double Quantity, double Gol
 /// </summary>
 internal sealed partial class NextView
 {
-    private (SaveFile Save, SellDto Dto)? _sell;
+    private (SaveFile Save, string Goals, SellDto Dto)? _sell;
 
-    /// <summary>Null without a save. Worked out once per save read.</summary>
-    public SellDto? SellOrKeep()
+    /// <summary>Null without a save. Worked out once per save read and set of goals.</summary>
+    public SellDto? SellOrKeep(IReadOnlyList<SellGoalDto>? goals = null)
     {
+        goals ??= [];
+        string key = JsonSerializer.Serialize(goals);
         if (save?.Current is not { } current || calc.State is not { } state) return null;
         lock (_gate)
         {
-            if (_sell is { } c && ReferenceEquals(c.Save, current)) return c.Dto;
-            var dto = PassFor(current, state).SellOrKeep(current);
-            _sell = (current, dto);
+            if (_sell is { } c && ReferenceEquals(c.Save, current) && c.Goals == key) return c.Dto;
+            var dto = PassFor(current, state).SellOrKeep(current, goals);
+            _sell = (current, key, dto);
             return dto;
         }
     }
@@ -87,6 +97,23 @@ internal sealed partial class NextView
             double missing = Math.Max(0, before + quantity - have) - Math.Max(0, before - have);
             if (missing > 1e-9)
                 foreach (var (input, each) in Materials(item)) Want(input, missing * each, kind, text, depth + 1);
+        }
+
+        /// <summary>
+        /// What the Planner's goals take. The plan has the steps for what the bank is short of, so nothing is added to it here; and what a guild goal
+        /// takes is what its tasks were counted for already.
+        /// </summary>
+        private void WantGoals(IReadOnlyList<SellGoalDto> goals)
+        {
+            foreach (var goal in goals)
+                foreach (var (item, quantity) in goal.Items)
+                {
+                    double own = quantity - (goal.Guild ? neededFor.GetValueOrDefault(item)?.Where(r => r.Key.Kind == "guild").Sum(r => r.Value) ?? 0 : 0);
+                    if (own > 1e-9) needed[item] = needed.GetValueOrDefault(item) + own;
+                    if (quantity <= 1e-9) continue;
+                    if (!neededFor.TryGetValue(item, out var why)) neededFor[item] = why = [];
+                    why[("goal", goal.Name)] = why.GetValueOrDefault(("goal", goal.Name)) + quantity;
+                }
         }
 
         private readonly Dictionary<string, IReadOnlyDictionary<string, double>> materials = new(StringComparer.Ordinal);
@@ -275,54 +302,12 @@ internal sealed partial class NextView
 
         // ---------- gear ----------
 
-        private Dictionary<string, double> Stats(JsonElement eq)
+        /// <summary>True when b is in everything as good as a, and you can wear it. Of two that are the same, the one you wear, or else one of them, stays.</summary>
+        private bool Outdoes(string b, string a, HashSet<string> worn)
         {
-            var all = new Dictionary<string, double>(StringComparer.Ordinal);
-            if (!eq.TryGetProperty("Stats", out var s) || s.ValueKind != JsonValueKind.Object) return all;
-            foreach (var x in Each(s, "Stats"))
-                if (ActionCtx.Str(x, "Stat") is { } stat) all[stat] = (stat == "MelvorBase:AttackInterval" ? -1 : 1) * ActionCtx.Num(x, "Value");
-            foreach (var p in s.EnumerateObject().Where(p => p.Name != "Stats"))
-                if (p.Value.ValueKind == JsonValueKind.Number) all[p.Name] = p.Value.GetDouble();
-                else if (p.Value.ValueKind == JsonValueKind.Array)
-                    foreach (var x in p.Value.EnumerateArray().Where(x => x.ValueKind == JsonValueKind.Object))
-                        all[p.Name + string.Concat(x.EnumerateObject().Where(k => k.Value.ValueKind == JsonValueKind.String).Select(k => k.Value.GetString()))] = ActionCtx.Num(x, "Value");
-            return all;
-        }
-
-        private static string Raw(JsonElement o, string key) => o.TryGetProperty(key, out var x) && x.ValueKind is not (JsonValueKind.Null or JsonValueKind.False) && !(x.ValueKind == JsonValueKind.Array && x.GetArrayLength() == 0) ? x.GetRawText() : "";
-
-        /// <summary>True when b goes in the same place, does everything a does and nothing worse, and you can wear it.</summary>
-        private bool Outdoes(string b, string a)
-        {
-            if (a == b || lk.Data.Get("Item", a) is not { } low || lk.Data.Get("Item", b) is not { } high || v.mastery.EquipBlock(b) is not null) return false;
-            if (Cap(low, "Equipment") is { } x && Cap(high, "Equipment") is { } y)
-            {
-                if (new[] { "Type", "OccupiesSlots", "AmmoType" }.Any(k => Raw(x, k) != Raw(y, k)) || Raw(x, "Bonuses") != "" || Raw(x, "Attacks") != "" ) return false;
-                if ((Cap(low, "Weapon")?.GetRawText() ?? "") != (Cap(high, "Weapon")?.GetRawText() ?? "")) return false;
-                var (s, t) = (Stats(x), Stats(y));
-                return s.Keys.Union(t.Keys).All(k => t.GetValueOrDefault(k) >= s.GetValueOrDefault(k));
-            }
-            if (Cap(low, "Toolbelt") is { } p && Cap(high, "Toolbelt") is { } q)
-            {
-                if (Raw(p, "FitsInSlot") != Raw(q, "FitsInSlot")) return false;
-                var (s, t) = (Bonuses(p), Bonuses(q));
-                return s is not null && t is not null && s.All(k => t.TryGetValue(k.Key, out double n) && Math.Sign(n) == Math.Sign(k.Value) && Math.Abs(n) >= Math.Abs(k.Value));
-            }
-            return false;
-        }
-
-        /// <summary>A toolbelt item's bonuses: what each changes and for what, and by how much.</summary>
-        private static Dictionary<string, double>? Bonuses(JsonElement tb)
-        {
-            var all = new Dictionary<string, double>(StringComparer.Ordinal);
-            if (!tb.TryGetProperty("Bonuses", out var b) || b.ValueKind != JsonValueKind.Object) return null;
-            foreach (var group in b.EnumerateObject().Where(g => g.Value.ValueKind == JsonValueKind.Array))
-                foreach (var x in group.Value.EnumerateArray())
-                {
-                    string key = group.Name + string.Concat(x.EnumerateObject().Where(k => k.Name != "Value").Select(k => k.Name + k.Value.GetRawText()));
-                    all[key] = all.GetValueOrDefault(key) + ActionCtx.Num(x, "Value");
-                }
-            return all;
+            if (a == b || lk.Data.Get("Item", a) is not { } low || lk.Data.Get("Item", b) is not { } high || !SellGear.Covers(high, low)
+                || SellGear.Sets(lk.Data, a).Except(SellGear.Sets(lk.Data, b), StringComparer.Ordinal).Any() || v.mastery.EquipBlock(b) is not null) return false;
+            return !SellGear.Covers(low, high) || (worn.Contains(a) == worn.Contains(b) ? string.CompareOrdinal(b, a) < 0 : worn.Contains(b));
         }
 
         private double Heals(string item) => Cap(lk.Data.Get("Item", item), "Food") is { } food ? ActionCtx.Num(food, "BaseHealing") : 0;
@@ -357,11 +342,15 @@ internal sealed partial class NextView
 
         // ---------- the bank, sorted ----------
 
-        public SellDto SellOrKeep(SaveFile current)
+        public SellDto SellOrKeep(SaveFile current, IReadOnlyList<SellGoalDto> goals)
         {
+            needed.Clear();
+            neededFor.Clear();
+            live.Clear();
             WantQuests(current);
             WantGuild();
             WantNew(current);
+            WantGoals(goals);
 
             var gold = CalcView.SkillKeys.Where(s => !Passive(s.Key)).Select(s => Now(s.Key)).Where(b => b.GpRow is not null).MaxBy(b => b.Gp);
             double rate = gold?.Gp ?? 0;
@@ -378,17 +367,17 @@ internal sealed partial class NextView
             foreach (var (id, count) in bank.Where(b => b.Value > 0))
             {
                 if (lk.Data.Get("Item", id) is not { } item || v.Sell(id) is not (> 0 and var price)) continue;
-                var why = neededFor.GetValueOrDefault(id)?.OrderBy(r => r.Key.Kind == "quest" ? 0 : 1).ThenByDescending(r => r.Value)
+                var why = neededFor.GetValueOrDefault(id)?.OrderBy(r => r.Key.Kind switch { "goal" => 0, "quest" => 1, _ => 2 }).ThenByDescending(r => r.Value)
                     .Select(r => new KeepReasonDto(r.Key.Kind, r.Key.Text, Math.Ceiling(r.Value - 1e-6))).ToList() ?? [];
                 double held = Math.Min(count, Math.Ceiling(needed.GetValueOrDefault(id) - 1e-6)), spare = count - held;
                 string? reason = null, use = running.Contains(id) ? "You're using these right now" : live.GetValueOrDefault(id);
                 double? back = null, earn = rate > 0 ? count * price / rate : null;
-                bool quest = why.Any(w => w.Kind == "quest"), gearLike = (Cap(item, "Equipment") ?? Cap(item, "Toolbelt")) is not null && Inherent(item) is null;
+                bool quest = why.Any(w => w.Kind is "goal" or "quest"), gearLike = (Cap(item, "Equipment") ?? Cap(item, "Toolbelt")) is not null && Inherent(item) is null;
 
                 if (gearLike)
                 {
                     // Gear: one is enough, and none when something you own does it all and better.
-                    if (spare > 0 && mine.FirstOrDefault(b => Outdoes(b, id)) is { } better) reason = $"Your {lk.NameOf("Item", better)} does it all, and better";
+                    if (spare > 0 && mine.FirstOrDefault(b => Outdoes(b, id, worn)) is { } better) reason = $"Your {lk.NameOf("Item", better)} does it all, and {(SellGear.Covers(item, lk.Data.Get("Item", better)!) ? "just as well" : "better")}";
                     else if (worn.Contains(id)) reason = "You're wearing one";
                     else if (held == 0)
                     {

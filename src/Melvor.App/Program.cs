@@ -39,10 +39,15 @@ internal static class Program
         var paths = new GamePaths(new SettingsFile(ToolHost.DefaultSettingsPath(cacheRoot)),
             () => GameLocator.FindGameDir(SteamRoots()), GameLocator.DefaultUserDataSteamDir());
 
-        // Just updated or restarted: the previous process is exiting, but give its port a moment so the UI keeps its
-        // origin (and with it localStorage: theme, settings).
+        // The previous process can still be exiting (an update, a restart, or opened again right after closing it): give its port a moment, so the UI
+        // keeps its origin (and with it localStorage: your goals, theme, settings).
         bool relaunched = args.Contains(AppStartup.AfterUpdateFlag) || args.Contains(AppStartup.RestartFlag);
-        int port = AppStartup.AppPort(relaunched ? TimeSpan.FromSeconds(5) : TimeSpan.Zero);
+        if (!relaunched && AppStartup.IsOpen())
+        {
+            MessageBox.Show(AppStartup.AlreadyOpen, "Melvor II Foreman", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return 0;
+        }
+        int port = AppStartup.AppPort(AppStartup.PortWait);
         string appVersion = AppVersion.Of(typeof(Program).Assembly);
         MainForm? form = null;
         var relaunchArgs = args.Where(a => a == "--portable").ToList();

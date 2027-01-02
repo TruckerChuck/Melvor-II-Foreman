@@ -23,8 +23,12 @@ public sealed class Link(Runner runner, string folder)
     /// <summary>The game can save from another thread than it is played on.</summary>
     private readonly object _gate = new();
     private readonly List<Progress> _snapshots = [];
-    private DateTime _seen;
+    /// <summary>queue.json as it was looked at last, and for which save.</summary>
+    private (DateTime At, string? Save) _seen;
+    private int _tries;
     private string? _taken;
+    /// <summary>The list this save has, or had until it was cleared.</summary>
+    private string? _own;
     private Game? _game;
     private (int Version, DateTime At) _written;
 
@@ -47,14 +51,17 @@ public sealed class Link(Runner runner, string folder)
     {
         _game = game;
         _snapshots.Clear();
+        _own = null;
         runner.Bind(game);
-        if (Read(RunningFile(game), Json.Default.ListProgress) is { Count: > 0 } snapshots && Read(PlanFile(game), Json.Default.Plan) is { } plan)
+        if (Read(PlanFile(game), Json.Default.Plan) is { } plan)
         {
-            _taken = plan.Id;
             var saved = game.LoadedSaveTimestamp.ToUniversalTime();
-            var mine = snapshots.Where(s => s.PlanId == plan.Id).ToList();
+            var mine = (Read(RunningFile(game), Json.Default.ListProgress) ?? []).Where(s => s.PlanId == plan.Id).ToList();
+            // No steps: it was cleared, and that is how it stays, also when Foreman's file is still there.
+            if (mine.Count > 0 || plan.Steps.Count == 0) _own = _taken = plan.Id;
             _snapshots.AddRange(mine);
-            if (mine.Where(s => (s.Saved - saved).Duration() <= SameSave).OrderBy(s => (s.Saved - saved).Duration()).FirstOrDefault() is { } same) runner.Load(plan, same);
+            if (plan.Steps.Count == 0) { }
+            else if (mine.Where(s => (s.Saved - saved).Duration() <= SameSave).OrderBy(s => (s.Saved - saved).Duration()).FirstOrDefault() is { } same) runner.Load(plan, same);
             else if (mine.LastOrDefault() is { } last)
             {
                 // Another save than the ones it knows (an older backup, say): it doesn't start by itself.
@@ -73,9 +80,10 @@ public sealed class Link(Runner runner, string folder)
 
     private void ClosedNow()
     {
+        // What Foreman shows while no save is open: how this one was left.
+        WriteStatus();
         _game = null;
         runner.Unbind();
-        WriteStatus();
     }
 
     /// <summary>The game wrote its save: keep where the queue is, together with it.</summary>
@@ -86,7 +94,16 @@ public sealed class Link(Runner runner, string folder)
 
     private void SavedNow()
     {
-        if (_game is not { } game || runner.Snapshot() is not { } now) return;
+        if (_game is not { } game) return;
+        if (runner.Snapshot() is not { } now)
+        {
+            // Cleared: the save must not bring the list back, and neither must Foreman's file.
+            if (_own is not { } gone || Read(PlanFile(game), Json.Default.Plan) is { Steps.Count: 0 } known && known.Id == gone) return;
+            _snapshots.Clear();
+            Write(PlanFile(game), new Plan { Id = gone }, Json.Default.Plan);
+            Write(RunningFile(game), _snapshots, Json.Default.ListProgress);
+            return;
+        }
         now.Progress.Saved = DateTime.UtcNow;
         _snapshots.RemoveAll(s => s.PlanId != now.Plan.Id);
         _snapshots.Add(now.Progress);
@@ -105,6 +122,7 @@ public sealed class Link(Runner runner, string folder)
 
     private void LookNow()
     {
+        if (_game is null) return;
         Take();
         var status = runner.Version;
         if (status != _written.Version || DateTime.UtcNow - _written.At > TimeSpan.FromSeconds(5)) WriteStatus();
@@ -112,18 +130,18 @@ public sealed class Link(Runner runner, string folder)
 
     private void Take()
     {
-        if (_game is null) return;
-        try
-        {
-            var at = File.Exists(Sent) ? File.GetLastWriteTimeUtc(Sent) : default;
-            if (at == _seen) return;
-            _seen = at;
-        }
+        (DateTime, string?) now;
+        try { now = (File.Exists(Sent) ? File.GetLastWriteTimeUtc(Sent) : default, SaveId()); }
         catch (IOException) { return; }
         catch (UnauthorizedAccessException) { return; }
-        if (Read(Sent, Json.Default.Plan) is not { } plan || plan.Id == "" || plan.Id == _taken || !Sound(plan)) return;
-        if (plan.Character is { } who && SaveId() is { } mine && !string.Equals(who, mine, StringComparison.OrdinalIgnoreCase)) return;
-        _taken = plan.Id;
+        if (now == _seen) return;
+        // Foreman, or a virus scanner, can have it open just now: it isn't done with until it was read, or can't be.
+        var plan = Read(Sent, Json.Default.Plan);
+        if (plan is null && File.Exists(Sent) && ++_tries < 5) return;
+        (_seen, _tries) = (now, 0);
+        if (plan is null || plan.Id == "" || plan.Id == _taken || !Sound(plan)) return;
+        if (plan.Character is { } who && now.Item2 is { } mine && !string.Equals(who, mine, StringComparison.OrdinalIgnoreCase)) return;
+        _own = _taken = plan.Id;
         _snapshots.Clear();
         if (plan.Steps.Count == 0) runner.Clear();
         else runner.Load(plan);
@@ -133,7 +151,7 @@ public sealed class Link(Runner runner, string folder)
     /// <summary>Only what a plan can hold: it's a file, so it is checked before anything is done with it.</summary>
     private static bool Sound(Plan p) => p is { V: 1, Steps: { Count: <= 500 } } && p.Steps.All(s => s is { Skill.Length: > 0 and < 200, Row.Length: > 0 and < 200 }
         && s.Stop is "xp" or "level" or "gain" or "actions" or "out" && double.IsFinite(s.Amount) && s.Makes is >= 0 and < 1e15 && s.Amount is >= 0 and < 1e15 && (s.Stop != "gain" || s.Item is { Length: > 0 }) && s.Needs is { Count: <= 50 }
-        && s.Fight is null or "enemy" or "dungeon" or "slayer" && s is { Safe.Count: <= 500, Risky.Count: <= 500 }) && p.Gear is { Count: <= 50 };
+        && s.Fight is null or "enemy" or "dungeon" or "slayer" && s is { Safe.Count: <= 500, Risky.Count: <= 500, Tools.Count: <= 50, Limit: >= 0 and < 10_000 }) && p.Gear is { Count: <= 50 };
 
     /// <summary>The loaded save's id, as its file is named (null: this game version doesn't say).</summary>
     private static string? SaveId() =>

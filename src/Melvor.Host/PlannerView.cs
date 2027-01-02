@@ -78,6 +78,7 @@ public sealed record PlanQuantityDto(ObjectRefDto Item, double Quantity);
 /// combat goal searched (enemy, loadout, XP per hour). Options: the calculator options that shape this step's rows (hunting:
 /// the trap of each trap type it uses, trapless, bait), with the goal's choices selected; null when the step has none.
 /// Task: the guild task its goal is for, and Left: what that still counted to when this was planned (a goal's own step only).
+/// Unlucky: how many hours longer than its own hours it takes when its drops come late, which 1 time in 10 is even more (0: luck hardly matters).
 /// </summary>
 public sealed record PlanStepDto(string GoalId, string Title, double Hours, double TotalHours, bool Reached, ObjectRefDto? Item,
     string? Skill, string? RowId, TrainSpotDto? Combat, ObjectRefDto? Enemy, double Kills, OptimizeCandidateDto? Loadout,
@@ -86,7 +87,7 @@ public sealed record PlanStepDto(string GoalId, string Title, double Hours, doub
     IReadOnlyList<PlanQuantityDto> FromBank, IReadOnlyList<string> Notes, IReadOnlyList<PlanStepDto> Children,
     IReadOnlyList<CalcOptionDto>? Options = null, IReadOnlyList<PlanQuantityDto>? Free = null, IReadOnlyList<PlanQuantityDto>? Currencies = null,
     double Wait = 0, string? Lane = null, double Quantity = 0, IReadOnlyDictionary<string, double>? Advances = null, PlanUnlockDto? Unlock = null,
-    string? Task = null, double? Left = null);
+    string? Task = null, double? Left = null, double Unlucky = 0);
 
 /// <summary>The level that opens a step that can't be done yet: of a skill (its calculator key; Now: the one you have), for Action (with its icon). The closest one when there are several ways.</summary>
 public sealed record PlanUnlockDto(string Skill, ObjectRefDto SkillRef, int Level, int Now, string Action, string? Icon);
@@ -97,6 +98,7 @@ public sealed record PlanShoppingDto(ObjectRefDto Item, double Quantity, double?
 /// <summary>
 /// InputSkills/UsesCombat: what of the save the plan depends on beyond the bank and the skills it levels itself (those are
 /// its progress); InputSignature: their state when it was computed (compare with GET /api/plan/inputs to know whether a save re-read changes the plan).
+/// Stock: what it began with of everything its steps make or spend, with the ammo and potions you wear.
 /// </summary>
 public sealed record PlanResultDto(IReadOnlyList<PlanStepDto> Steps, double TotalHours, IReadOnlyList<PlanSkillChangeDto> Skills,
     IReadOnlyList<PlanShoppingDto> Shopping, IReadOnlyList<PlanQuantityDto> BankChange, IReadOnlyList<string> Notes,
@@ -104,7 +106,7 @@ public sealed record PlanResultDto(IReadOnlyList<PlanStepDto> Steps, double Tota
     IReadOnlyList<PlanQuantityDto>? Free = null, IReadOnlyList<PlanQuantityDto>? Currencies = null,
     IReadOnlyList<PlanPassiveDto>? Passive = null, IReadOnlyList<PlanUpkeepDto>? RanchUpkeep = null,
     IReadOnlyList<PlanSkillChangeDto>? Techniques = null, IReadOnlyList<PlanDemandDto>? Demand = null,
-    IReadOnlyList<PlanSharedStepDto>? SharedSteps = null, PlanBaselineDto? Baseline = null, double? UnmergedHours = null);
+    IReadOnlyList<PlanSharedStepDto>? SharedSteps = null, PlanBaselineDto? Baseline = null, double? UnmergedHours = null, IReadOnlyDictionary<string, double>? Stock = null);
 
 /// <summary>
 /// What the save held when the plan was computed: XP per skill (entity id) and the bank count of every item a step
@@ -208,7 +210,7 @@ internal sealed class PlannerView(Lookups lk, SaveWatcher? save, CalcView calc, 
                 planned = [.. first, .. goals];
                 result = new Planner(rates, state.Xp, bank, cancel, lists, req.Overnight, req.FightSupplies, techniques).Run(planned, progress);
             }
-            var dto = Dto(WithFirst(result), rates, planned, state, Key) with { UnmergedHours = plain };
+            var dto = Dto(WithFirst(result), rates, planned, state, Key, bank) with { UnmergedHours = plain };
             dto = dto with { Steps = dto.Steps.Select(s => tasks.TryGetValue(s.GoalId, out var t) ? s with { Task = t.Item1, Left = t.Count } : s).ToList() };
             return new JobStatusDto<PlanResultDto>(job.Id, "done", goals.Count, goals.Count, 1, 0, true, null, dto);
         });
@@ -246,7 +248,7 @@ internal sealed class PlannerView(Lookups lk, SaveWatcher? save, CalcView calc, 
             false, belts, Setup(null), bank, loadout) { Way = Route };
         var lists = new PlanLists(new HashSet<string>(StringComparer.Ordinal), DefaultLists().Blacklist.Select(i => i.Id).ToHashSet(StringComparer.Ordinal));
         var result = new Planner(rates, state.Xp, bank, CancellationToken.None, lists, false, false, save.Current.ReadAgilityTechniques()).Run(goals, null);
-        return Dto(result, rates, goals, state, id => id).Steps;
+        return Dto(result, rates, goals, state, id => id, bank).Steps;
     }
 
     /// <summary>The pickaxes whose damaged form only drops from geodes (Smithing repairs it): both forms are blacklisted by default.</summary>
@@ -448,7 +450,7 @@ internal sealed class PlannerView(Lookups lk, SaveWatcher? save, CalcView calc, 
 
     private PlanSkillChangeDto Skill(PlanSkillChange s) => new(SkillRef(s.Skill), s.FromLevel, s.ToLevel, s.XpGained, s.StartXp);
 
-    private PlanResultDto Dto(PlanResult r, Rates rates, IReadOnlyList<PlanGoal> goals, PlayerState state, Func<string, string> goalKey)
+    private PlanResultDto Dto(PlanResult r, Rates rates, IReadOnlyList<PlanGoal> goals, PlayerState state, Func<string, string> goalKey, IReadOnlyDictionary<string, double> bank)
     {
         // Skills whose level shaped the plan: every skill a step levelled or used (their start level sets the rates).
         var skills = new HashSet<string>(StringComparer.Ordinal);
@@ -505,7 +507,8 @@ internal sealed class PlannerView(Lookups lk, SaveWatcher? save, CalcView calc, 
                 x.Skill is null ? null : SkillRef(x.Skill).Name, x.Enemy is null ? x.CombatSpot is null ? null : _combatCache.GetValueOrDefault(x.CombatSpot)?.Enemy : EnemyRef(x.Enemy),
                 x.PerGoal.ToDictionary(kv => kv.Key, kv => new PlanSharedShareDto(kv.Value.Hours, kv.Value.Actions, kv.Value.Kills, kv.Value.Quantity)), x.Hours)).ToList(),
             new PlanBaselineDto(new Dictionary<string, double>(state.Xp, StringComparer.Ordinal),
-                touched.ToDictionary(i => i, i => (double)(save?.Bank.GetValueOrDefault(i) ?? 0), StringComparer.Ordinal)));
+                touched.ToDictionary(i => i, i => (double)(save?.Bank.GetValueOrDefault(i) ?? 0), StringComparer.Ordinal)),
+            Stock: touched.ToDictionary(i => i, i => bank.GetValueOrDefault(i), StringComparer.Ordinal));
     }
 
     private static readonly string[] UpkeepOrder = ["Food", "Treats", "Maintenance", "Replacements"];
@@ -597,7 +600,18 @@ internal sealed class PlannerView(Lookups lk, SaveWatcher? save, CalcView calc, 
                 .Select(n => $"{n} can kill you if you leave it running: its hits get past your auto-eat."), .. s.Notes],
         s.Children.Select(c => Step(c, rates, options)).ToList(), HuntingOptions(s, rates, options?.GetValueOrDefault("hunting")),
         Quantities(s.Free), Quantities(s.Currencies), s.Wait, s.Lane, s.Quantity, s.Advances.Count > 0 ? s.Advances : null,
-        s.Reached ? null : Unlock(s.Sources.Where(o => !o.Available && o.Skill is not null && o.Key.StartsWith("row:", StringComparison.Ordinal)).Select(o => (o.Skill!, o.Key[(o.Key.IndexOf('/') + 1)..]))));
+        s.Reached ? null : Unlock(s.Sources.Where(o => !o.Available && o.Skill is not null && o.Key.StartsWith("row:", StringComparison.Ordinal)).Select(o => (o.Skill!, o.Key[(o.Key.IndexOf('/') + 1)..]))), Unlucky: Unlucky(s));
+
+    /// <summary>What a step for an item can take on top of its average: a drop that is one in hundreds comes when it comes.</summary>
+    private double Unlucky(PlanStep s)
+    {
+        if (s.ItemId is not { } item || !s.Produced.TryGetValue(item, out double made) || made <= 0 || s.Hours <= 0) return 0;
+        double late = 1;
+        if (s.Enemy is { } foe) late = lk.Data.Get("Enemy", foe) is { } enemy && Melvor.Calc.DropOdds.Of(enemy, item) is { } odds ? odds.Unlucky(made, sure: Melvor.Calc.DropOdds.Mostly) : 1;
+        else if (s.Segments.Sum(x => x.Actions) is > 0 and var actions && made / actions is < 0.5 and var each) late = Melvor.Calc.DropOdds.Slow(made, 1 - each, Melvor.Calc.DropOdds.Mostly);
+        double more = s.Hours * (late - 1);
+        return late >= 1.05 && more >= 0.02 ? more : 0;
+    }
 
     /// <summary>The closest of these calculator rows that a level would open, and nothing but a level (or what the plan makes first, <see cref="MadeFirst"/>).</summary>
     private PlanUnlockDto? Unlock(IEnumerable<(string Skill, string Row)> rows)
