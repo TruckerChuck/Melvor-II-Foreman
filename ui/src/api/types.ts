@@ -2093,6 +2093,8 @@ export interface PlanResult {
   inputSignature: string;
   /** Bank count of every item a step is about, when the plan was computed (for live progress). */
   startBank: Record<string, number>;
+  /** What it began with of everything its steps make or spend, with the ammo and potions you wear (a plan kept from before 1.10.3 has none). */
+  stock?: Record<string, number>;
   /** Whitelisted items the whole plan used (free). */
   free?: PlanQuantity[];
   /** Currencies the whole plan spends (shop purchases: GP, taken as free). */

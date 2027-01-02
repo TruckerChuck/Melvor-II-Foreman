@@ -341,7 +341,7 @@ function GoalTabView({
   const others: OtherGoal[] = active.filter((t) => t !== tab).map((t) => ({ tab: t, name: tabName(t, skills, lookup), index: indexes.get(t.id)! }));
   const nextTab = index >= 0 ? active[index + 1] : undefined;
   const next = nextTab ? others.find((o) => o.tab === nextTab) : undefined;
-  const left = useMemo(() => leftAfter(tabs, steps, result?.startBank ?? {}), [tabs, steps, result]);
+  const left = useMemo(() => leftAfter(tabs, steps, result?.stock ?? result?.startBank ?? {}), [tabs, steps, result]);
   const roots = done ? [] : tabRoots(tab, steps);
   const stop = stopOf(roots);
   const mine = indexes.get(tab.id)!;
@@ -440,7 +440,7 @@ function GoalTabView({
 
       {done ? null : view === "materials" ? (
         roots.length ? (
-          <PlanLedger steps={roots} startBank={result?.startBank} />
+          <PlanLedger steps={roots} startBank={result?.stock ?? result?.startBank} />
         ) : (
           <p className="planner-hint">Nothing to list yet.</p>
         )

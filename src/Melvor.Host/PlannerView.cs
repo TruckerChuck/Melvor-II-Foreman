@@ -97,6 +97,7 @@ public sealed record PlanShoppingDto(ObjectRefDto Item, double Quantity, double?
 /// <summary>
 /// InputSkills/UsesCombat: what of the save the plan depends on beyond the bank and the skills it levels itself (those are
 /// its progress); InputSignature: their state when it was computed (compare with GET /api/plan/inputs to know whether a save re-read changes the plan).
+/// Stock: what it began with of everything its steps make or spend, with the ammo and potions you wear.
 /// </summary>
 public sealed record PlanResultDto(IReadOnlyList<PlanStepDto> Steps, double TotalHours, IReadOnlyList<PlanSkillChangeDto> Skills,
     IReadOnlyList<PlanShoppingDto> Shopping, IReadOnlyList<PlanQuantityDto> BankChange, IReadOnlyList<string> Notes,
@@ -104,7 +105,7 @@ public sealed record PlanResultDto(IReadOnlyList<PlanStepDto> Steps, double Tota
     IReadOnlyList<PlanQuantityDto>? Free = null, IReadOnlyList<PlanQuantityDto>? Currencies = null,
     IReadOnlyList<PlanPassiveDto>? Passive = null, IReadOnlyList<PlanUpkeepDto>? RanchUpkeep = null,
     IReadOnlyList<PlanSkillChangeDto>? Techniques = null, IReadOnlyList<PlanDemandDto>? Demand = null,
-    IReadOnlyList<PlanSharedStepDto>? SharedSteps = null, PlanBaselineDto? Baseline = null, double? UnmergedHours = null);
+    IReadOnlyList<PlanSharedStepDto>? SharedSteps = null, PlanBaselineDto? Baseline = null, double? UnmergedHours = null, IReadOnlyDictionary<string, double>? Stock = null);
 
 /// <summary>
 /// What the save held when the plan was computed: XP per skill (entity id) and the bank count of every item a step
@@ -208,7 +209,7 @@ internal sealed class PlannerView(Lookups lk, SaveWatcher? save, CalcView calc, 
                 planned = [.. first, .. goals];
                 result = new Planner(rates, state.Xp, bank, cancel, lists, req.Overnight, req.FightSupplies, techniques).Run(planned, progress);
             }
-            var dto = Dto(WithFirst(result), rates, planned, state, Key) with { UnmergedHours = plain };
+            var dto = Dto(WithFirst(result), rates, planned, state, Key, bank) with { UnmergedHours = plain };
             dto = dto with { Steps = dto.Steps.Select(s => tasks.TryGetValue(s.GoalId, out var t) ? s with { Task = t.Item1, Left = t.Count } : s).ToList() };
             return new JobStatusDto<PlanResultDto>(job.Id, "done", goals.Count, goals.Count, 1, 0, true, null, dto);
         });
@@ -246,7 +247,7 @@ internal sealed class PlannerView(Lookups lk, SaveWatcher? save, CalcView calc, 
             false, belts, Setup(null), bank, loadout) { Way = Route };
         var lists = new PlanLists(new HashSet<string>(StringComparer.Ordinal), DefaultLists().Blacklist.Select(i => i.Id).ToHashSet(StringComparer.Ordinal));
         var result = new Planner(rates, state.Xp, bank, CancellationToken.None, lists, false, false, save.Current.ReadAgilityTechniques()).Run(goals, null);
-        return Dto(result, rates, goals, state, id => id).Steps;
+        return Dto(result, rates, goals, state, id => id, bank).Steps;
     }
 
     /// <summary>The pickaxes whose damaged form only drops from geodes (Smithing repairs it): both forms are blacklisted by default.</summary>
@@ -448,7 +449,7 @@ internal sealed class PlannerView(Lookups lk, SaveWatcher? save, CalcView calc, 
 
     private PlanSkillChangeDto Skill(PlanSkillChange s) => new(SkillRef(s.Skill), s.FromLevel, s.ToLevel, s.XpGained, s.StartXp);
 
-    private PlanResultDto Dto(PlanResult r, Rates rates, IReadOnlyList<PlanGoal> goals, PlayerState state, Func<string, string> goalKey)
+    private PlanResultDto Dto(PlanResult r, Rates rates, IReadOnlyList<PlanGoal> goals, PlayerState state, Func<string, string> goalKey, IReadOnlyDictionary<string, double> bank)
     {
         // Skills whose level shaped the plan: every skill a step levelled or used (their start level sets the rates).
         var skills = new HashSet<string>(StringComparer.Ordinal);
@@ -505,7 +506,8 @@ internal sealed class PlannerView(Lookups lk, SaveWatcher? save, CalcView calc, 
                 x.Skill is null ? null : SkillRef(x.Skill).Name, x.Enemy is null ? x.CombatSpot is null ? null : _combatCache.GetValueOrDefault(x.CombatSpot)?.Enemy : EnemyRef(x.Enemy),
                 x.PerGoal.ToDictionary(kv => kv.Key, kv => new PlanSharedShareDto(kv.Value.Hours, kv.Value.Actions, kv.Value.Kills, kv.Value.Quantity)), x.Hours)).ToList(),
             new PlanBaselineDto(new Dictionary<string, double>(state.Xp, StringComparer.Ordinal),
-                touched.ToDictionary(i => i, i => (double)(save?.Bank.GetValueOrDefault(i) ?? 0), StringComparer.Ordinal)));
+                touched.ToDictionary(i => i, i => (double)(save?.Bank.GetValueOrDefault(i) ?? 0), StringComparer.Ordinal)),
+            Stock: touched.ToDictionary(i => i, i => bank.GetValueOrDefault(i), StringComparer.Ordinal));
     }
 
     private static readonly string[] UpkeepOrder = ["Food", "Treats", "Maintenance", "Replacements"];
