@@ -9,6 +9,8 @@ using GamesByMalcs.Melvor2.Components.Equipment;
 using GamesByMalcs.Melvor2.Components.Inventories;
 using GamesByMalcs.Melvor2.Components.ItemEquipping;
 using GamesByMalcs.Melvor2.Components.SlayerTasks;
+using GamesByMalcs.Melvor2.Components.Toolbelt;
+using GamesByMalcs.Melvor2.Components.ToolbeltEquipping;
 using GamesByMalcs.Melvor2.Data;
 using GamesByMalcs.Melvor2.Data.Items;
 using GamesByMalcs.Melvor2.Entities;
@@ -63,6 +65,10 @@ internal sealed class World
     /// <summary>What a monster drops: that many of it, every so many kills.</summary>
     public Dictionary<string, (string Item, int Count, int Every)> Drops { get; } = [];
     private readonly Dictionary<string, int> _killed = [];
+    /// <summary>The kitchen's toolbelt: a potion and two tools.</summary>
+    public ToolbeltComponent Belt { get; } = new();
+    public Dictionary<string, GameComponent> Kitchen { get; }
+    public string Tools => string.Join(" ", Belt.All.Select(s => s.Equipped is { } e ? $"{e.Item.Id}{(s.Quantity > 1 ? s.Quantity : "")}" : "-"));
     private readonly Maker _maker;
     private readonly Dictionary<string, Enemy> _enemies = new[] { "Shell", "Cloth", "Wisp" }.ToDictionary(e => e, e => new Enemy { Id = e });
     private readonly SlayerMaster _ann = new() { Id = "Ann" };
@@ -71,7 +77,7 @@ internal sealed class World
     {
         var slots = new DataRegistry<EquipmentSlot>();
         foreach (string s in new[] { "Weapon", "Ammo" }) slots.All[s] = new() { Id = s };
-        foreach (string i in new[] { "Sword", "Mallet", "Bow", "Arrow", "Fish", "Pumpkin", "Gel", "Map" }) Items.All[i] = new() { Id = i };
+        foreach (string i in new[] { "Sword", "Mallet", "Bow", "Arrow", "Fish", "Pumpkin", "Gel", "Map", "Brew", "Tonic", "Knife", "Spoon" }) Items.All[i] = new() { Id = i };
         var stances = new DataRegistry<AttackStance>();
         foreach (string s in new[] { "Stab", "Crush", "Accurate" }) stances.All[s] = new() { Id = s };
         Game.Data.Registries[typeof(EquipmentSlot)] = slots;
@@ -93,7 +99,10 @@ internal sealed class World
         Combat.SlayerTasks!.All[_ann] = new(_ann, meadow, new(tasks.Select(t => (_enemies[t.Enemy], t.Length))));
         _maker = new Maker { Inventory = Bank };
         Game.Entities.All["Combat"] = Combat;
-        Game.Entities.All["Cooking"] = new GameEntity { Id = "Cooking", Components = new(new Dictionary<string, GameComponent> { ["Action"] = _maker }) };
+        foreach (var (slot, fits) in new[] { ("Potion", "Potion"), ("Tool1", "Tool"), ("Tool2", "Tool") }) Belt.All.Add(new(new ToolbeltSlot { Id = slot, Fits = fits }));
+        foreach (var (tool, kind) in new[] { ("Brew", "Potion"), ("Tonic", "Potion"), ("Knife", "Tool"), ("Spoon", "Tool") }) Belt.Kinds[Items.All[tool]] = kind;
+        Kitchen = new() { ["Action"] = _maker, ["ToolbeltEquipping"] = new ToolbeltEquippingComponent(Belt, Bank) { Inventory = Bank } };
+        Game.Entities.All["Cooking"] = new GameEntity { Id = "Cooking", Components = new(Kitchen) };
         Runner.PlayedOn = Environment.CurrentManagedThreadId;
         Runner.Bind(Game);
     }

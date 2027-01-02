@@ -132,4 +132,21 @@ public sealed class LinkTests : IDisposable
         Assert.Equal("paused", Open(Ann, "Ann", TimeSpan.FromDays(1)).World.Runner.Status().State);
         Assert.NotEmpty(JsonDocument.Parse(File.ReadAllText(Path.Combine(_folder, "running-Ann.json"))).RootElement.EnumerateArray());
     }
+
+    // Foreman clears the list by sending one with nothing in it, also while the game is closed.
+    [Fact]
+    public void Foreman_can_clear_the_list()
+    {
+        Send("list", Ann);
+        var (w, link) = Open(Ann, "Ann");
+        link.Saved();
+        link.Closed();
+        Link.Write(Sent, new Plan { Id = "nothing", Character = Ann.ToString() }, Json.Default.Plan);
+        Open(Ann, "Ann", link: link, world: w);
+        Assert.Null(w.Runner.Current);
+        link.Saved();
+        link.Closed();
+        var (again, _) = Open(Ann, "Ann");
+        Assert.Null(again.Runner.Current);
+    }
 }

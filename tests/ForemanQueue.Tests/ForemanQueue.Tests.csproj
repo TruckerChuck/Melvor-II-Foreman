@@ -13,6 +13,6 @@
     <PackageReference Include="xunit.runner.visualstudio" Version="3.1.4" />
   </ItemGroup>
   <ItemGroup>
-    <Compile Include="../../mod/ForemanQueue/Model.cs;../../mod/ForemanQueue/Fights.cs;../../mod/ForemanQueue/Runner.cs;../../mod/ForemanQueue/Link.cs;../../mod/ForemanQueue/Log.cs" LinkBase="Queue" />
+    <Compile Include="../../mod/ForemanQueue/Model.cs;../../mod/ForemanQueue/Fights.cs;../../mod/ForemanQueue/Runner.cs;../../mod/ForemanQueue/Link.cs;../../mod/ForemanQueue/Belts.cs;../../mod/ForemanQueue/Log.cs" LinkBase="Queue" />
   </ItemGroup>
 </Project>

@@ -165,4 +165,92 @@ public class RunnerTests
         Assert.Equal([null, null, null], w.Runner.Status().Ended);
         Assert.InRange(w.Kills.Count, 100, 130);
     }
+
+    private static Step In(string group, double ticks, Step step) { (step.Group, step.Limit) = (group, ticks / 3600); return step; }
+
+    // A tick is a second here. A drop that won't come, with what it needs made first, and a fight after it.
+    [Fact]
+    public void A_goal_with_a_time_limit_is_left_when_its_time_is_up()
+    {
+        var w = With();
+        var drop = new Step { Skill = "Combat", Fight = "enemy", Row = "Shell", Area = "Meadow", Name = "Shell", Stop = "gain", Item = "Pumpkin", Amount = 1, Needs = [0] };
+        w.Runner.Load(List(In("a", 100, Cook(50)), In("a", 100, drop), In("a", 100, Cook(20, "Gel")), new Step { Skill = "Combat", Fight = "enemy", Row = "Cloth", Area = "Meadow", Name = "Cloth", Stop = "actions", Amount = 7 }));
+        w.Run(130);
+        var s = w.Runner.Status();
+        Assert.Null(s.Ended[0]);
+        Assert.StartsWith("moved on after", s.Ended[1]);
+        // What came after the drop was for that goal too.
+        Assert.StartsWith("moved on after", s.Ended[2]);
+        Assert.InRange(w.Kills.Count(k => k.StartsWith("Shell")), 85, 97);
+        Assert.Equal(7, w.Kills.Count(k => k.StartsWith("Cloth")));
+        Assert.Equal(0, w.Count("Gel"));
+        Assert.Equal(4, s.Times.Count);
+        Assert.NotNull(s.Began);
+    }
+
+    [Fact]
+    public void A_goal_that_is_there_in_time_ends_as_always_and_the_next_has_its_own_time()
+    {
+        var w = With();
+        w.Runner.Load(List(In("a", 12, Cook(100, "Gel")), In("b", 12, Cook(100, "Map"))));
+        w.Run(60);
+        Assert.Equal([null, null], w.Runner.Status().Ended);
+        Assert.Equal((100, 100), (w.Count("Gel"), w.Count("Map")));
+    }
+
+    [Fact]
+    public void The_time_a_goal_had_is_kept_with_the_save()
+    {
+        var w = With();
+        var plan = List(In("a", 50, Cook(10_000, "Gel")));
+        w.Runner.Load(plan);
+        w.Run(30);
+        var kept = w.Runner.Snapshot()!.Value.Progress;
+        var later = With();
+        later.Runner.Load(plan, kept);
+        later.Run(100);
+        Assert.InRange(later.Count("Gel"), 150, 250);
+        Assert.StartsWith("moved on after", later.Runner.Status().Ended[0]);
+    }
+
+    private static Worn Tool(string id, string slot, bool stack = false) => new() { Id = id, Name = id, Slot = slot, Stack = stack };
+
+    [Fact]
+    public void Tools_and_potions_go_on_before_a_step_and_others_before_the_next()
+    {
+        var w = With();
+        foreach (var (item, n) in new[] { ("Brew", 30), ("Tonic", 5), ("Knife", 1), ("Spoon", 1) }) w.Have(item, n);
+        var first = Cook(50, "Gel");
+        first.Tools = [Tool("Brew", "Potion", true), Tool("Knife", "Tool2")];
+        var second = Cook(50, "Map");
+        second.Tools = [Tool("Tonic", "Potion", true), Tool("Knife", "Tool2"), Tool("Spoon", "Tool1")];
+        w.Runner.Load(List(first, second));
+        w.Run(3);
+        Assert.Equal("Brew30 - Knife", w.Tools);
+        w.Run(20);
+        Assert.Equal("Tonic5 Spoon Knife", w.Tools);
+        Assert.Equal(30, w.Count("Brew"));
+        Assert.Equal([null, null], w.Runner.Status().Ended);
+        Assert.Empty(w.Runner.Status().Notes);
+    }
+
+    [Fact]
+    public void A_tool_that_is_gone_or_a_game_without_this_toolbelt_stops_nothing()
+    {
+        var w = With();
+        var step = Cook(50, "Gel");
+        step.Tools = [Tool("Knife", "Tool1")];
+        w.Runner.Load(List(step));
+        w.Run(20);
+        Assert.Equal([null], w.Runner.Status().Ended);
+        Assert.Contains("Knife didn't go on", Assert.Single(w.Runner.Status().Notes));
+
+        var other = With();
+        other.Have("Knife", 1);
+        other.Kitchen.Remove("ToolbeltEquipping");
+        other.Runner.Load(List(step));
+        other.Run(20);
+        Assert.Equal([null], other.Runner.Status().Ended);
+        Assert.Contains("another toolbelt", Assert.Single(other.Runner.Status().Notes));
+    }
 }
