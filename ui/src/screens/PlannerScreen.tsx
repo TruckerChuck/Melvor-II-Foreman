@@ -127,6 +127,8 @@ export function PlannerScreen({
   const goals = activeGoals(plan.goals, plan.meta);
   const key = planKey(goals, plan.alwaysBestLoadout, plan.whitelist, plan.blacklist, plan.overnight, plan.fightSupplies, plan.farming, plan.mergeShared, plan.loadout);
   const [confirmBest, setConfirmBest] = useState(false);
+  /** The goals whose plan you cancelled. */
+  const [cancelled, setCancelled] = useState<string>();
   const [listsOpen, setListsOpen] = useState(false);
   const [farmOpen, setFarmOpen] = useState(false);
   useEffect(() => {
@@ -185,7 +187,7 @@ export function PlannerScreen({
             needs (up to 4 enemies per item). Each search takes several seconds, so this can slow the Planner down significantly — the
             first time, and again whenever your combat levels or gear change.
           </p>
-          <p className="sim-hint">Without it, fights use your current gear, and “Find best loadout” searches only the enemies you pick.</p>
+          <p className="sim-hint">Without it, a fight uses what you wear when that wins it, and “Find best loadout” searches only the enemies you pick.</p>
         </ConfirmDialog>
       ) : null}
       {listsOpen ? <ListsDialog onClose={() => setListsOpen(false)} /> : null}
@@ -226,13 +228,21 @@ export function PlannerScreen({
                   : plan.status!.phase === "optimizing"
                     ? `Finding the best loadout… ${plan.status!.done} / ${plan.status!.total}`
                     : `Planning… ${plan.status!.done} / ${plan.status!.total} goals`}{" "}
-              <button type="button" className="btn btn--ghost btn--small" onClick={() => cancelPlan()}>
+              <button type="button" className="btn btn--ghost btn--small" onClick={() => (setCancelled(key), cancelPlan())}>
                 Cancel
               </button>
             </JobProgress>
           </div>
         ) : null}
         {plan.error ? <p className="planner-error">{plan.error}</p> : null}
+        {stale && !running && tabs.length > 0 && (plan.error || cancelled === key) ? (
+          <div className="planner-savechanged" data-help="planner.recompute">
+            These goals aren't worked out yet.
+            <button type="button" className="btn btn--ghost btn--small" onClick={() => void computePlan(version)}>
+              Work it out
+            </button>
+          </div>
+        ) : null}
         {current ? null : <InGameNow />}
         {tabs.length === 0 ? (
           <div className="planner-start">
